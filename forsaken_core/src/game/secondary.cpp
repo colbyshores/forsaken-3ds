@@ -40,6 +40,11 @@ constexpr auto MISSILE_SPEED = ( MAXMOVESPEED * 1.6F ); // Ship Speed * 1.6
 /* Missiles and mines leave the ship this far out along their launch or drop
    direction. */
 constexpr float SEC_LAUNCH_OFFSET = ( 75.0F * GLOBAL_SCALE );
+#ifdef EDITION_REMASTER
+/* items an enemy's scatter missile knocks out of the ship: the count
+ * kexPuppet::OnScatter (0x0072a010) passes to kexPlayer::ScatterItems */
+constexpr int16_t KEX_SCATTER_ITEMS = 10;
+#endif
 
 
 #include "ui/localtitle.h"
@@ -2659,9 +2664,10 @@ bool ProcessMines( u_int16_t i )
 			 * does: the Scatter particle's object impact carries
 			 * WeaponDamage params[6] = 1, on which EVENT_WeaponDamage
 			 * (0x006fa6b0) calls the hit object's OnScatter
-			 * (kexPuppet::OnScatter 0x0072a010 -> ScatterItems). The 1998
-			 * engine has no enemy that fires one; the ship-owned path below
-			 * would read Ships[] with an enemy index. */
+			 * (kexPuppet::OnScatter 0x0072a010 -> ScatterItems, at most
+			 * KEX_SCATTER_ITEMS items: scatter_items_kex). The 1998 engine
+			 * has no enemy that fires one; the ship-owned path below would
+			 * read Ships[] with an enemy index. */
 			if( SecBulls[ i ].OwnerType == OWNER_ENEMY )
 			{
 				if( ( HitTarget == WhoIAm ) && !CheatFlags.GodMode )
@@ -2670,7 +2676,7 @@ bool ProcessMines( u_int16_t i )
 					TempVector.y = ( Enemies[ SecBulls[ i ].Owner ].Object.Pos.y - Ships[ WhoIAm ].Object.Pos.y );
 					TempVector.z = ( Enemies[ SecBulls[ i ].Owner ].Object.Pos.z - Ships[ WhoIAm ].Object.Pos.z );
 					NormaliseVector( &TempVector );
-					ScatterWeapons( &TempVector, MAXSCATTERED );
+					Secondaries.scatter_items_kex( &TempVector, KEX_SCATTER_ITEMS );
 					PlayPannedSfx( SFX_Scattered, Ships[ HitTarget ].Object.Group , &Ships[ HitTarget ].Object.Pos, 0.0F );
 				}
 				DestroySecondary( i, &Int_Point );
@@ -4847,6 +4853,159 @@ void SecondaryWeapons::scatter_weapons( VECTOR * Dir, int16_t MaxPickupsAllowed 
 	Ships[ WhoIAm ].Primary = PULSAR;
 	Ships[ WhoIAm ].Secondary = MUGMISSILE;
 }
+
+#ifdef EDITION_REMASTER
+/* The weapon a KEX secondary slot holds and the 1998 pickup that stands
+ * for it (the pickups generate_pickups drops). */
+struct SCATTERKEXSECONDARY {
+	int8_t	Weapon;
+	int8_t	Pickup;
+};
+
+/* Forsaken Remastered's droppable weapons in its slot order (the
+ * selectSlot values of defs/primaryWeaponInfo.txt and
+ * secondaryWeaponInfo.txt; the Pulsar is bDefault and never dropped).
+ * KEX has no Thief missile or Spider mine slot, so those are kept. */
+static constexpr int8_t ScatterKexPrimaries[] = {
+	SUSS_GUN, TRANSPULSE_CANNON, TROJAX, LASER, PYROLITE_RIFLE
+};
+static constexpr SCATTERKEXSECONDARY ScatterKexSecondaries[] = {
+	{ MUGMISSILE, PICKUP_Mugs },
+	{ SOLARISMISSILE, PICKUP_HeatseakerPickup },
+	{ SCATTERMISSILE, PICKUP_Scatter },
+	{ MULTIPLEMISSILE, PICKUP_Launcher },
+	{ GRAVGONMISSILE, PICKUP_Gravgon },
+	{ TITANSTARMISSILE, PICKUP_TitanStar },
+	{ PURGEMINE, PICKUP_PurgePickup },
+	{ PINEMINE, PICKUP_PinePickup },
+	{ QUANTUMMINE, PICKUP_QuantumPickup },
+};
+
+/* throw one pickup out of the local ship, as scatter_weapons does; KEX
+ * counts every item it scatters whether or not the pickup spawns */
+static void ScatterKexDrop( VECTOR * Dir, int16_t PickupNum, int16_t & Total )
+{
+	VECTOR		DirVector;
+	float		Speed;
+	float		LifeCount;
+	u_int16_t	i;
+
+	DirVector.x = ( Dir->x + Random_Jitter() );
+	DirVector.y = ( Dir->y + Random_Jitter() );
+	DirVector.z = ( Dir->z + Random_Jitter() );
+	NormaliseVector( &DirVector );
+	if( MyGameStatus != STATUS_SinglePlayer ) LifeCount = (float) ( Random_Range( 600 ) + 600 );
+	else LifeCount = -1.0F;
+	Speed = ( (float) Random_Range( (u_int16_t) ( PICKUP_SPEED / 2.0F ) ) ) + ( PICKUP_SPEED / 2.0F );
+	i = InitOnePickup( &Ships[ WhoIAm ].Object.Pos, Ships[ WhoIAm ].Object.Group, &DirVector, Speed, PickupNum, WhoIAm, ++Ships[ WhoIAm ].PickupIdCount, -1, false, LifeCount, INDEX_NONE );
+	if( ( i != INDEX_NONE ) && ( i != (u_int16_t) -2 ) )
+		DropPickupSend( &Ships[ WhoIAm ].Object.Pos, Ships[ WhoIAm ].Object.Group, &DirVector, Speed, PickupNum, Ships[ WhoIAm ].PickupIdCount, -1, false, LifeCount, INDEX_NONE );
+	Total++;
+}
+
+/*===================================================================
+	Procedure	:	Scatter the local ship's items the way Forsaken
+				:	Remastered does when a scatter missile hits it
+	Input		:	VECTOR	*	Direction to throw them
+				:	int16_t		Most items to throw out
+	Output		:	Nothing
+
+	kexPlayer::ScatterItems (0x0071ec40), which kexPuppet::OnScatter
+	(0x0072a010) calls with 10. Items go in this order, each only while
+	fewer than MaxItems have gone: every primary but the Pulsar; a shield
+	pickup if the ship has shield and hull left; each secondary that has
+	ammo, in slot order (one pickup, and the whole weapon and its ammo go);
+	power pods (the power level drops by each one thrown); nitro (one
+	pickup per 50 fuel, and all the fuel goes even past the cap); the
+	stealth mantle and pickup invulnerability (lost even past the cap);
+	orbit pulsars (only the ones thrown go). Weapons past the cap stay.
+	The multiplayer-only golden pod, bounty and flag steps are left out:
+	enemies, and so this hit, only exist in single player.
+===================================================================*/
+void SecondaryWeapons::scatter_items_kex( VECTOR * Dir, int16_t MaxItems )
+{
+	int16_t		Total = 0;
+	int			Count;
+	int8_t		Weapon;
+	u_int16_t	Orb;
+
+	PickupState.delay_regen( 5.0F * ANIM_SECOND );
+
+	for( Count = 0; Count < (int) ( sizeof( ScatterKexPrimaries ) / sizeof( ScatterKexPrimaries[ 0 ] ) ); Count++ )
+	{
+		Weapon = ScatterKexPrimaries[ Count ];
+		if( ( Total < MaxItems ) && Primaries.got_weapon( Weapon ) )
+		{
+			ScatterKexDrop( Dir, PICKUP_Trojax + ( Weapon - 1 ), Total );
+			Primaries.take_weapon( Weapon );
+		}
+	}
+
+	if( ( Total < MaxItems ) && ( Ships[ WhoIAm ].Object.Shield > 0.0F ) && ( Ships[ WhoIAm ].Object.Hull > 0.0F ) )
+		ScatterKexDrop( Dir, PICKUP_Shield, Total );
+
+	for( Count = 0; Count < (int) ( sizeof( ScatterKexSecondaries ) / sizeof( ScatterKexSecondaries[ 0 ] ) ); Count++ )
+	{
+		Weapon = ScatterKexSecondaries[ Count ].Weapon;
+		if( ( Total < MaxItems ) && SecondaryWeaponsGot[ Weapon ] && ( SecondaryAmmo[ Weapon ] >= 1 ) )
+		{
+			ScatterKexDrop( Dir, ScatterKexSecondaries[ Count ].Pickup, Total );
+			SecondaryAmmo[ Weapon ] = 0;
+			SecondaryWeaponsGot[ Weapon ] = 0;
+		}
+	}
+
+	while( ( Total < MaxItems ) && Ships[ WhoIAm ].Object.PowerLevel )
+	{
+		Ships[ WhoIAm ].Object.PowerLevel--;
+		ScatterKexDrop( Dir, PICKUP_PowerPod, Total );
+	}
+
+	while( NitroFuel > 0.0F )
+	{
+		if( Total < MaxItems )
+		{
+			ScatterKexDrop( Dir, PICKUP_Nitro, Total );
+			NitroFuel -= 50.0F;
+		}
+		else
+		{
+			NitroFuelUsed += NitroFuel;
+			NitroFuel = 0.0F;
+		}
+	}
+	NitroFuel = 0.0F;
+
+	if( Ships[ WhoIAm ].Object.Flags & SHIP_Stealth )
+	{
+		if( Total < MaxItems ) ScatterKexDrop( Dir, PICKUP_Mantle, Total );
+		Ships[ WhoIAm ].Object.Flags &= ~SHIP_Stealth;
+		Ships[ WhoIAm ].StealthTime = 0.0F;
+	}
+
+	if( Ships[ WhoIAm ].Invul && PickupState.invul_from_pickup() )
+	{
+		if( Total < MaxItems ) ScatterKexDrop( Dir, PICKUP_Inv, Total );
+		Ships[ WhoIAm ].Invul = false;
+		Ships[ WhoIAm ].InvulTimer = 0.0F;
+		PickupState.end_pickup_invul();
+	}
+
+	while( ( Total < MaxItems ) && Ships[ WhoIAm ].NumMultiples )
+	{
+		ScatterKexDrop( Dir, PICKUP_Orb, Total );
+		Orb = --Ships[ WhoIAm ].NumMultiples;
+		if( Ships[ WhoIAm ].OrbModels[ Orb ] != INDEX_NONE )
+		{
+			KillUsedModel( Ships[ WhoIAm ].OrbModels[ Orb ] );
+			Ships[ WhoIAm ].OrbModels[ Orb ] = INDEX_NONE;
+		}
+	}
+
+	if( !Primaries.got_weapon( Ships[ WhoIAm ].Primary ) ) Ships[ WhoIAm ].Primary = PULSAR;
+	if( !SecondaryAmmo[ Ships[ WhoIAm ].Secondary ] ) Ships[ WhoIAm ].Secondary = MUGMISSILE;
+}
+#endif
 
 /*===================================================================
 	Procedure	:	Create List of Pickups from secondary weapons

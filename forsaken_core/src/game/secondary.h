@@ -411,6 +411,9 @@ class SecondaryWeapons {
 	[[gnu::always_inline]] inline void explode( u_int16_t OwnerType, u_int16_t Owner, u_int16_t ID, float ShockwaveSize );
 	[[gnu::always_inline]] inline void kill_owners( u_int16_t Owner );
 	[[gnu::always_inline]] inline void scatter_weapons( VECTOR * Dir, int16_t MaxPickupsAllowed );
+#ifdef EDITION_REMASTER
+	void scatter_items_kex( VECTOR * Dir, int16_t MaxItems );
+#endif
 	[[gnu::always_inline]] inline int16_t generate_pickups( int16_t NumAllowed );
 	[[gnu::always_inline]] inline int16_t cur_ammo();
 	[[gnu::always_inline]] inline void select_control();
