@@ -5258,7 +5258,7 @@ bool EnemyPool::preload()
 		break;
 
 	case ENEMY_Boss_Ramqan:
-		RamqanSetupComponents( Enemy, Comp );
+		RamqanLoadSetup( Enemy, Comp );
 		break;
 #endif
 

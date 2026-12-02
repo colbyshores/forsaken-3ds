@@ -4,7 +4,7 @@
  * closes back to SCAN when the player is lost. AI_UPDATEGUNS, called by most
  * modes, aims each GUNOBJECT at the target with look-ahead and fires it on
  * reload (single shots or bursts); it fires only while AI_ICANSEEPLAYER is
- * set, except for SPLINE and JUMP_AI enemies.
+ * set, except for SPLINE enemies.
  */
 
 #include	<stdio.h>
@@ -113,7 +113,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 	while( GObject )
 	{
 
-		if( TObject && ( (Enemy->AIFlags & AI_ICANSEEPLAYER) || (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_SPLINE) || (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_JUMP_AI) ) )
+		if( TObject && ( (Enemy->AIFlags & AI_ICANSEEPLAYER) || (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_SPLINE) ) )
 		{
 			FirePosPnt = EnemyTypes[Enemy->Type].GunFirePoints[GObject->GunNum>>1];
 			ApplyMatrix( &GObject->Mat , &FirePosPnt->Points[GObject->FirePosCount] , &FireOffset );
