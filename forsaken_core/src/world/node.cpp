@@ -611,6 +611,60 @@ void UpdateNearestOpenNode( OBJECT * Object )
 		}
 	}
 }
+/*===================================================================
+	Procedure	:		Save the node flags
+	Input		:		FILE * fp
+	Output		:		FILE * fp
+	Notes		:		Trigger events 25 / 26 clear and set the disabled bit
+						(0x20) during play, and nothing else in the save
+						records it. Forsaken Remastered saves every node's
+						flags (operator<<= on kexForsakenNode, 0x698760).
+						Written as the node count (i32), then each node's
+						u16 Flags in array order.
+===================================================================*/
+FILE * SaveNodeFlags( FILE * fp )
+{
+	int32_t	Num;
+	int32_t	i;
+
+	if( fp )
+	{
+		Num = NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0;
+		fwrite( &Num, sizeof( Num ), 1, fp );
+
+		for( i = 0; i < Num; i++ )
+			fwrite( &NodeNetworkHeader.FirstNode[ i ].Flags, sizeof( u_int16_t ), 1, fp );
+	}
+
+	return( fp );
+}
+
+/*===================================================================
+	Procedure	:		Load the node flags
+	Input		:		FILE * fp
+	Output		:		FILE * fp (nullptr, closed, if the node count differs)
+===================================================================*/
+FILE * LoadNodeFlags( FILE * fp )
+{
+	int32_t	Num;
+	int32_t	i;
+
+	if( fp )
+	{
+		file_read( &Num, sizeof( Num ), 1, fp );
+
+		if( Num != ( NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0 ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
+
+		for( i = 0; i < Num; i++ )
+			file_read( &NodeNetworkHeader.FirstNode[ i ].Flags, sizeof( u_int16_t ), 1, fp );
+	}
+
+	return( fp );
+}
 #endif
 
 /*===================================================================

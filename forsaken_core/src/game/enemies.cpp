@@ -9429,6 +9429,9 @@ bool EnemyPool::save( FILE * fp )
 		fwrite( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		fwrite( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		fwrite( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+#ifdef EDITION_REMASTER
+		fwrite( &Enemies[i].HoldAtDisabledNode, sizeof( Enemies[i].HoldAtDisabledNode ), 1, fp );
+#endif
 	}
 
 
@@ -9687,6 +9690,9 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		file_read( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		file_read( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+#ifdef EDITION_REMASTER
+		file_read( &Enemies[i].HoldAtDisabledNode, sizeof( Enemies[i].HoldAtDisabledNode ), 1, fp );
+#endif
 
 		if( Enemies[i].Alive || (Enemies[i].Status & ENEMY_STATUS_Enable) )
 		{
