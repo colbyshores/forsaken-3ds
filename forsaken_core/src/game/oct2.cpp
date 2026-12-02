@@ -4038,7 +4038,7 @@ void DisplayNetworkInfo()
 
 		// print name
 		if( TeamGame )
-			Print4x5Text( &Names[ShipID][0], left_offset, top_offset, TeamCol[TeamNumber[ShipID]]);
+			Print4x5Text( &Names[ShipID][0], left_offset, top_offset, TeamColOf(TeamNumber[ShipID]));
 		else
 			Print4x5Text( &Names[ShipID][0], left_offset, top_offset,  WHITE );
 
@@ -4125,7 +4125,7 @@ void ShowGameStats()
 			if (!FlashName && GetPlayerByRank(i) == WhoIAm)
 				color = WHITE;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			// x axis
 			int xpos = left_offset + name_width + (i * col_width);
@@ -4157,7 +4157,7 @@ void ShowGameStats()
 			else if (player_left(GetPlayerByRank(i)))
 				color = DARKGRAY;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			// print name
 			Print4x5Text( (char*) &Names[GetPlayerByRank(i)], xpos, top_offset, color );
@@ -4244,7 +4244,7 @@ void ShowGameStats()
 			if (!FlashName && GetPlayerByRank(i) == WhoIAm)
 				color = WHITE;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			//
 			// print line

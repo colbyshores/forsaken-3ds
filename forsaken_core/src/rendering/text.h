@@ -98,6 +98,10 @@ int Printint16_t( int16_t num , int x , int y , int color );
 extern const char *TeamName[ MAX_TEAMS ];
 extern u_int8_t Colourtrans[ MAXFONTCOLOURS ][ 3 ];
 extern int TeamCol[ MAX_TEAMS ];
+// A player's team name and colour. TeamNumber[] holds 255 for a player
+// with no team (and comes off the network), so it is not an index as is.
+const char * TeamNameOf( int team );
+int TeamColOf( int team );
 extern char * StatusTab[ 256 ];
 void MessageQuePrintAll( void );
 extern int FontWidth;

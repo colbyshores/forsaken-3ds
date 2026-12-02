@@ -334,11 +334,11 @@ void GoalZones::set_team_goals( u_int16_t *TeamGoals )
 		else
 			Goal[ j ].state = GOALSTATE_Off;
 	}
-	for ( j = 0; j < MAX_TEAMS; j++ )
+	for ( j = 0; j < NumGoals; j++ )
 	{
 		DebugPrintf( "Goal[ %d ].team = %d(%s)\n",
 			j, Goal[ j ].team,
-			( Goal[ j ].team >= 0 ) ? TeamName[ Goal[ j ].team ] : "none" );
+			( Goal[ j ].team >= 0 && Goal[ j ].team < MAX_TEAMS ) ? TeamName[ Goal[ j ].team ] : "none" );
 	}
 }
 

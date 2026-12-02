@@ -64,6 +64,16 @@ const char *TeamName[ MAX_TEAMS ] = // team colour names should match TeamCol[] 
 	LT_TEAM_4  // yellow
 };
 
+const char * TeamNameOf( int team )
+{
+	return ( team >= 0 && team < MAX_TEAMS ) ? TeamName[ team ] : "";
+}
+
+int TeamColOf( int team )
+{
+	return ( team >= 0 && team < MAX_TEAMS ) ? TeamCol[ team ] : GRAY;
+}
+
 int FontWidth = 8;
 int FontHeight = 8;
 
@@ -760,7 +770,7 @@ void HudText::print_score_sort()
 				if( ( TeamNumber[WhoIAm] == TeamNumber[i] || SwitchedToWatchMode)
 						&& (GameStatus[i] == STATUS_Normal) && (Ships[i].Object.Mode != LIMBO_MODE) )
 				{
-					col = ( WhoIAm == i ) ? 0 : TeamCol[ TeamNumber[ i ] ];
+					col = ( WhoIAm == i ) ? 0 : TeamColOf( TeamNumber[ i ] );
 					Print4x5Text( &Names[i][0] , FontWidth , e*(FontHeight+1)+(FontHeight*4) , col );
 
 					Print4x5TextSmall( &Mloadheader.Group[Ships[i].Object.Group].name[0] , 8+(FontWidth*8), e*(FontHeight+1)+(FontHeight*4)+((FontHeight-8.0F)/2.0F), 2 );

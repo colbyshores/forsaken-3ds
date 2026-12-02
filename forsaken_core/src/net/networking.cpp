@@ -2751,7 +2751,7 @@ void ReceiveGameMessages( void )
 			PlaySfx( SFX_OtherTeamGotFlag , FlagVolume );
 		return;
 	case TEXTMSGTYPE_ScoredWithFlag:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_HAVE_SCORED, TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_HAVE_SCORED, TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		if ( TeamNumber[ WhoIAm ] == TeamNumber[ TextMsg->WhoIAm ] )
 			PlaySfx( SFX_MyTeamScored, FlagVolume );
 		else
@@ -2761,16 +2761,16 @@ void ReceiveGameMessages( void )
 		return;
 	case TEXTMSGTYPE_ReturningFlag:
 		if ( TextMsg->WhoIAm != WhoIAm )
-			AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_ARE_RETURNING_THEIR_FLAG,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ]);
+			AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_ARE_RETURNING_THEIR_FLAG,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ));
 		return;
 	case TEXTMSGTYPE_ReturnedFlag:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_BEEN_RETURNED,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_BEEN_RETURNED,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_FlagDriftedIn:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_DRIFTED_INTO_THEIR_GOAL,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_DRIFTED_INTO_THEIR_GOAL,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_FlagEscaped:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_ESCAPED_FROM_THEIR_GOAL, TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_ESCAPED_FROM_THEIR_GOAL, TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_BountyMessage:
 		AddColourMessageToQue(MsgColours.FlagMessageColour, "%s %s", Names[ TextMsg->WhoIAm ] , HAS_GOT_THE_BOUNTY);
