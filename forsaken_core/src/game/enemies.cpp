@@ -8980,6 +8980,36 @@ u_int16_t FindDuplicateModel( int8_t * Filename, int16_t NumModels )
 	Input		:	ENEMY * Enemy
 	Output		:	bool Destroyed
 ===================================================================*/
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:	Forsaken Remastered's no-death state
+	Input		:	ENEMY * Enemy ( its shield already reduced )
+	Output		:	bool	true: the enemy survives at 1 shield
+	Notes		:	kexForsakenEnemy::OnDamage @0x5ec150: while the component
+					animation has state 8 (PROPSTATE_NoDeath) active, damage that
+					leaves no shield leaves 1 and fires the enemy's trigger mod
+					once. KEX sends every damage source through OnDamage, so every
+					site that lowers an enemy's shield calls this before its
+					death test. Boss_DreadNaught's "shields reactivate" phase
+					depends on it.
+===================================================================*/
+bool EnemyNoDeathClamp( ENEMY * Enemy )
+{
+	if( ( Enemy->Object.Shield > 0.0F ) || !Enemy->Object.Components ||
+		!CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_NoDeath ) )
+		return false;
+
+	Enemy->Object.Shield = 1.0F;
+	if( Enemy->TriggerModPtr != nullptr )
+	{
+		ApplyTriggerMod( Enemy->TriggerModPtr );
+		Enemy->TriggerModPtr = nullptr;
+		Enemy->TriggerMod = INDEX_NONE;
+	}
+	return true;
+}
+#endif
+
 bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR * Dir, float Speed , u_int16_t Owner , u_int16_t OwnerType )
 {
 	u_int16_t Random;
@@ -8998,22 +9028,8 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 	}
 
 #ifdef EDITION_REMASTER
-	/* Forsaken Remastered's state 8 (kexForsakenEnemy::OnDamage @0x5ec150):
-	 * while the component animation has it active, a hit that would leave
-	 * no shield leaves 1 and fires the enemy's trigger mod once instead.
-	 * Boss_DreadNaught's "shields reactivate" phase depends on it. */
-	if( ( Enemy->Object.Shield <= 0.0F ) && Enemy->Object.Components &&
-		CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_NoDeath ) )
-	{
-		Enemy->Object.Shield = 1.0F;
-		if( Enemy->TriggerModPtr != nullptr )
-		{
-			ApplyTriggerMod( Enemy->TriggerModPtr );
-			Enemy->TriggerModPtr = nullptr;
-			Enemy->TriggerMod = INDEX_NONE;
-		}
+	if( EnemyNoDeathClamp( Enemy ) )
 		return false;
-	}
 #endif
 
 	if( Enemy->Type == 	ENEMY_Boss_FleshMorph )

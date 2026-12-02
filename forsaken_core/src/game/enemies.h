@@ -449,6 +449,9 @@ void ObjectForceExternalOneOff( OBJECT * Object, VECTOR *force );
 BYTE BodgePrimaryWeapon( BYTE Weapon, u_int16_t Pickup );
 u_int16_t FindDuplicateModel( int8_t * Filename, int16_t NumModels );
 bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR * Dir, float Speed ,u_int16_t Owner , u_int16_t OwnerType);
+#ifdef EDITION_REMASTER
+bool EnemyNoDeathClamp( ENEMY * Enemy );
+#endif
 void ObjectRotateExternal( OBJECT * Object, VECTOR *Pos, VECTOR *point, VECTOR *dir, float force , float Radius );
 void ReleaseAllEnemies( void );
 void DispUntriggeredNMEs( void );
