@@ -1,0 +1,73 @@
+; automap.v.pica -- vertex shader of the bottom-screen level map.
+;
+; One shader for every map draw (rendering/c3d/14_automap.inc):
+;   fills      triangles of the level's surfaces, translucent
+;   edges      index pairs, expanded to screen-space ribbons by
+;              automap.g.pica (this shader's outputs are its inputs)
+;   marker     the bike arrow, buttons: the same path with flat colours
+;
+; Input  v0 = (x, y, z, c): i16 quantised position and the 0..255 height
+;             palette coordinate (GPU_SHORT x4, see amap_format.h VERTEX)
+; Output outpos = mvp * (x, y, z, 1)      (map camera, orthographic, tilted
+;                                          for the portrait bottom target)
+;        outclr = palette(c) * brightness, alpha = base alpha * depth fade
+;
+; Palette: c/255 runs pal0 -> pal0+pal01 over its lower half and on by
+; pal12 over the upper half (red -> amber -> green). Depth fade: the map's
+; view depth relative to the bike (depth row, pre-divided by the fade span)
+; dims distant layers to params.z at the least, so nearby outlines stay
+; legible through the translucent shells.
+;
+; Register layout: c0..c63 belong to render_c3d.v.pica (its projection,
+; modelView, ambient, lights and constant) and are never touched here, so
+; switching programs leaves the game shader's uniforms intact. This shader
+; declares no .constf: every value it needs is a uniform the renderer sets
+; after binding the program.
+
+.fvec reserved[64]
+.fvec mvp[4]        ; c64..c67
+.fvec depthRow      ; c68  dot with (x,y,z,1) = view depth / fade span
+.fvec pal0          ; c69  palette at c = 0
+.fvec pal01         ; c70  palette(127.5) - palette(0)
+.fvec pal12         ; c71  palette(255) - palette(127.5)
+.fvec params        ; c72  (base alpha, brightness, minimum fade, 2/255)
+.fvec consts        ; c73  (0, 1, 0, 0)
+
+.out outpos position
+.out outclr color
+
+.alias inpos v0
+
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w, consts.yyyy
+
+	dp4 outpos.x, mvp[0], r0
+	dp4 outpos.y, mvp[1], r0
+	dp4 outpos.z, mvp[2], r0
+	dp4 outpos.w, mvp[3], r0
+
+	; fade = max(minimum, 1 - |depth|)
+	dp4 r1.x, depthRow, r0
+	max r1.x, r1.x, -r1.x
+	add r1.x, consts.yyyy, -r1.x
+	max r1.x, params.zzzz, r1.x
+
+	; t2 = c * 2/255 in [0, 2]; a = min(t2, 1); b = max(t2 - 1, 0)
+	mul r2.x, params.wwww, inpos.wwww
+	min r3.x, consts.yyyy, r2.x
+	add r2.x, -consts.yyyy, r2.x
+	max r3.y, consts.xxxx, r2.x
+
+	mul r4, pal01, r3.xxxx
+	add r4, pal0, r4
+	mul r5, pal12, r3.yyyy
+	add r4, r5, r4
+
+	mul r4.xyz, params.yyyy, r4
+	min r4.xyz, consts.yyyy, r4
+	mul r4.w, params.xxxx, r1.x
+
+	mov outclr, r4
+	end
+.end

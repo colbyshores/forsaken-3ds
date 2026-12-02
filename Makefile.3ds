@@ -212,9 +212,24 @@ $(SHADER_HEADER): $(SHADER_SHBIN)
 	@cd $(SHADER_DIR)/.. && xxd -i shaders/render_c3d.shbin | \
 	  sed 's/shaders_render_c3d_shbin/render_c3d_shbin/g' > $@
 
-# Force render_c3d.o to depend on the shader header so editing .pica triggers
+# The bottom-screen map's shaders: one vertex shader and the geometry shader
+# that turns its edges into ribbons, in one shbin (DVLE 0 and 1).
+AMAP_SHADER_PICA   := $(SHADER_DIR)/automap.v.pica $(SHADER_DIR)/automap.g.pica
+AMAP_SHADER_SHBIN  := $(SHADER_DIR)/automap.shbin
+AMAP_SHADER_HEADER := $(PLAT_SRCDIR)/rendering/automap_shbin.h
+
+$(AMAP_SHADER_SHBIN): $(AMAP_SHADER_PICA)
+	@echo "Compiling map shaders $^..."
+	@$(DEVKITPRO)/tools/bin/picasso -o $@ $^
+
+$(AMAP_SHADER_HEADER): $(AMAP_SHADER_SHBIN)
+	@echo "Generating $@..."
+	@cd $(SHADER_DIR)/.. && xxd -i shaders/automap.shbin | \
+	  sed 's/shaders_automap_shbin/automap_shbin/g; s/^unsigned char/alignas(4) unsigned char/' > $@
+
+# Force render_c3d.o to depend on the shader headers so editing .pica triggers
 # both the shader rebuild and the renderer source recompile.
-$(BUILD)/render_c3d.o: $(SHADER_HEADER)
+$(BUILD)/render_c3d.o: $(SHADER_HEADER) $(AMAP_SHADER_HEADER)
 
 # Build a physical copy of romfs (resolving all symlinks) once
 # After copying, lowercase all file/directory names so convert_path() lookups work

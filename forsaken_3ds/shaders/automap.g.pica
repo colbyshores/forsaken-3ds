@@ -1,0 +1,62 @@
+; automap.g.pica -- geometry shader of the bottom-screen level map: edges.
+;
+; Each primitive is one edge: the two vertex shader outputs of its end
+; points (v0 / v1 = clip position / colour of A, v2 / v3 of B). It emits a
+; quad (two triangles) around the segment, offset on both sides by half the
+; ribbon width along the segment's screen-space normal, so the line keeps
+; the same width in pixels at any zoom and any slope. The map projection is
+; orthographic (w = 1), so clip x / y scale straight to pixels: `screen`
+; holds the bottom target's half size in pixels along clip x and y and its
+; reciprocal. A segment that projects to a point (length below the guard)
+; collapses to nothing.
+;
+; Geometry shader uniforms are a register file of their own; the game's
+; shader has none.
+
+.gsh point c0
+
+.fvec screen        ; c0  (pixels per clip unit x, y, and their reciprocals)
+.fvec width         ; c1  (half width in pixels, squared-length guard, 0, 0)
+.fvec gconsts       ; c2  (0, 1, 0, 0)
+
+.out outpos position
+.out outclr color
+
+.entry gmain
+.proc gmain
+	; d = B - A in pixels (one input register per instruction)
+	mov r3, v2
+	add r0, r3, -v0
+	mul r0.xy, screen.xyxy, r0
+	mov r0.zw, gconsts.xxxx
+	dp4 r1.x, r0, r0
+	max r1.x, width.yyyy, r1.x
+	rsq r1.x, r1.x
+	mul r0.xy, r0, r1.xxxx
+
+	; n = (-d.y, d.x) * half width, back to clip units
+	mov r2.x, -r0.y
+	mov r2.y, r0.x
+	mul r2.xy, width.xxxx, r2
+	mul r2.xy, screen.zwzw, r2
+	mov r2.zw, gconsts.xxxx
+
+	; strip A+n, A-n, B+n, B-n as two triangles
+	setemit 0
+	add outpos, v0, r2
+	mov outclr, v1
+	emit
+	setemit 1
+	add outpos, v0, -r2
+	mov outclr, v1
+	emit
+	setemit 2, prim
+	add outpos, v2, r2
+	mov outclr, v3
+	emit
+	setemit 0, prim invert
+	add outpos, v2, -r2
+	mov outclr, v3
+	emit
+	end
+.end
