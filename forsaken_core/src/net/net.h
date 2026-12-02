@@ -71,7 +71,12 @@ int  network_join( char* address, int port );
 void network_host();
 
 void network_pump();	// process network routines, fire events, marshal packets
-void network_cleanup();	// stop and cleanup networking
+void network_cleanup();	// stop and cleanup networking (safe to repeat; deferred to the end of network_pump when called from an event)
+
+// Where other players reach this machine once network_setup has bound: its
+// LAN IPv4 address in dotted form ("" when it has none, e.g. no Wi-Fi) and
+// the bound UDP port. false before network_setup.
+bool network_local_address( char * ip, size_t ip_size, int * port );
 
 /*
  *  Players

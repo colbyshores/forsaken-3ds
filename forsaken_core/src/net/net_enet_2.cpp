@@ -26,6 +26,10 @@
 #include "enet/enet.h"
 #include <stdio.h>
 #include <string.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 // debug print f
 #include "util/util.h"
@@ -42,9 +46,19 @@ constexpr int HIGHEST_ID = 255;
  *
  */
 
-// state flags
+// What the backend holds, each released on its own (enet_cleanup), so a
+// setup that failed part-way and a repeated cleanup both unwind exactly what
+// exists, in reverse order:
+//   initialized        enet_initialize succeeded
+//   enet_host          the host, its socket and, on its peers, our peer data
 static int initialized;
 ENetHost* enet_host = nullptr;
+
+// network_pump is delivering events; a network_cleanup called from one of
+// them (the game tearing the session down) is done when the pump unwinds,
+// since the pump is still inside enet_host_service on enet_host.
+static bool pumping = false;
+static bool cleanup_deferred = false;
 
 // the host player
 static ENetPeer* host;
@@ -126,27 +140,38 @@ static void init_connected_list( network_peer_data_t * peer_data )
 		peer_data->connected_peers[x] = nullptr;
 }
 
-static void init_peer( ENetPeer * peer )
+// false only when the first init of a peer cannot allocate its data
+static bool init_peer( ENetPeer * peer )
 {
 	network_peer_data_t * data = (network_peer_data_t*)peer->data;
 	if( data == nullptr ) // first init
 	{
-		peer->data = malloc( sizeof(network_peer_data_t) );
-		data = (network_peer_data_t*)peer->data;
+		data = (network_peer_data_t*)malloc( sizeof(network_peer_data_t) );
+		if( data == nullptr )
+			return false;
 		data->connected_peers = (ENetPeer**)malloc( sizeof(void*) * max_peers );
+		if( data->connected_peers == nullptr )
+		{
+			free( data );
+			return false;
+		}
+		peer->data = data;
 	}
 	init_connected_list( data );
 	data->state = UNUSED;
 	data->player = nullptr;
 	data->connect_port = 0;
 	data->id = NO_ID;
+	return true;
 }
 
-static void init_peers( void )
+static bool init_peers( void )
 {
 	size_t x;
 	for( x = 0; x < enet_host->peerCount; x++ )
-		init_peer( &enet_host->peers[x] );
+		if( ! init_peer( &enet_host->peers[x] ) )
+			return false;
+	return true;
 }
 
 static void cleanup_peer( ENetPeer * peer )
@@ -207,12 +232,19 @@ static peer_id_t find_free_id( void )
  *
  */
 
+// the host (closing its socket), then ENet
 static void enet_cleanup( void )
 {
-	initialized = 0;
-	enet_host_destroy( enet_host );
-	enet_host = nullptr;
-	enet_deinitialize();
+	if( enet_host != nullptr )
+	{
+		enet_host_destroy( enet_host );
+		enet_host = nullptr;
+	}
+	if( initialized )
+	{
+		enet_deinitialize();
+		initialized = 0;
+	}
 	DebugPrintf("network: enet cleanup finished\n");
 }
 
@@ -224,6 +256,7 @@ static network_return_t enet_setup( char* str_address, int port )
 	{
 		if (enet_initialize() != 0)
 		{
+			enet_cleanup();
 			return NETWORK_ERROR_INIT;
 		}
 		initialized = 1;
@@ -244,12 +277,19 @@ static network_return_t enet_setup( char* str_address, int port )
 
 	if ( enet_host == nullptr )
 	{
+		enet_cleanup();
 		return NETWORK_ERROR_BIND;
 	}
 
 	DebugPrintf("network: enet setup initializing peers\n");
 
-	init_peers();
+	if( ! init_peers() )
+	{
+		DebugPrintf("network: no memory for the peer data\n");
+		cleanup_peers();
+		enet_cleanup();
+		return NETWORK_ERROR_INIT;
+	}
 
 	DebugPrintf("network: enet setup finished\n");
 
@@ -419,6 +459,9 @@ static network_player_t * create_player( ENetPeer * peer )
 {
 	network_peer_data_t * peer_data = (network_peer_data_t*)peer->data;
 	network_player_t * player = (network_player_t*)malloc( sizeof( network_player_t ) );
+
+	if( player == nullptr )
+		return nullptr;
 
 	// name
 	set_player_name( player->name, "NULL" );
@@ -640,6 +683,13 @@ static void new_connection( ENetPeer * peer )
 
 	// create the player structure
 	peer_data->player = create_player( peer );
+	if( peer_data->player == nullptr )
+	{
+		DebugPrintf("network: no memory for a new connection, dropping it\n");
+		enet_peer_disconnect_now( peer, I_QUIT );
+		init_peer( peer );
+		return;
+	}
 
 	// tell player my id
 	if( peer != host )
@@ -754,7 +804,8 @@ static void new_connection( ENetPeer * peer )
 
 static void lost_connection( ENetPeer * peer, enet_uint32 data )
 {
-	char* reason = (char*)&data;
+	// the disconnect data: reason in the low byte, a player id in the next
+	unsigned char reason[2] = { (unsigned char)( data & 0xff ), (unsigned char)( ( data >> 8 ) & 0xff ) };
 	network_peer_data_t * peer_data = (network_peer_data_t*)peer->data;
 
 	// print debug info
@@ -1341,6 +1392,7 @@ static void pump_synchers( void )
 		ENetAddress address2 = seen_address;	// a copy: address keeps the port the host saw
 		address2.port = packet->connect_port;
 		ENetBuffer buffer;
+		buffer.data = nullptr;	// an empty datagram: nothing is read
 		buffer.dataLength = 0;
 		int i;
 		for(i=0; i<4; i++)
@@ -1496,13 +1548,24 @@ void network_host( void )
 
 void network_cleanup( void )
 {
-	if( enet_host == nullptr ) return;
+	if( pumping )
+	{
+		// an event handler is ending the session: finish when the pump unwinds
+		DebugPrintf("network: cleanup requested during pump, deferred\n");
+		cleanup_deferred = true;
+		network_state = NETWORK_DISCONNECTED;
+		return;
+	}
 	DebugPrintf("network: cleanup\n");
-	enet_host_flush(enet_host); // send any pending packets
-	disconnect_all();
-	destroy_players();
-	cleanup_peers();
+	if( enet_host != nullptr )
+	{
+		enet_host_flush(enet_host); // send any pending packets
+		disconnect_all();
+		destroy_players();
+		cleanup_peers();
+	}
 	enet_cleanup();
+	host = nullptr;
 	network_state = NETWORK_DISCONNECTED;
 	my_id = NO_ID;
 	i_am_host = 0;
@@ -1513,7 +1576,7 @@ void network_send(
 	network_flags_t flags, int channel
 	)
 {
-	if( enet_host == nullptr ) return;
+	if( enet_host == nullptr || player == nullptr || player->data == nullptr ) return;
 	enet_send( (ENetPeer*) player->data, data, size,
 		convert_flags(flags), channel, (flush_t)(flags & NETWORK_FLUSH) );
 }
@@ -1550,8 +1613,9 @@ void network_broadcast( void* data, int size, network_flags_t flags, int channel
 void network_pump()
 {
 	ENetEvent event;
-	if( enet_host == nullptr ) return;
-	while( enet_host_service( enet_host, &event, 0 ) > 0 )
+	if( enet_host == nullptr || pumping ) return;
+	pumping = true;
+	while( ! cleanup_deferred && enet_host_service( enet_host, &event, 0 ) > 0 )
 	{
 		switch (event.type)
 		{
@@ -1568,9 +1632,49 @@ void network_pump()
 			break;
 		}
 	}
+	pumping = false;
+	if( cleanup_deferred )
+	{
+		cleanup_deferred = false;
+		network_cleanup();
+		return;
+	}
 	update_players();
 	if( i_am_host)
 		pump_synchers();
+}
+
+bool network_local_address( char * ip, size_t ip_size, int * port )
+{
+	if( ip_size > 0 )
+		ip[0] = 0;
+	if( enet_host == nullptr )
+		return false;
+	if( port )
+		*port = enet_host->address.port ? enet_host->address.port : my_local_port;
+	if( ip_size == 0 )
+		return true;
+	{
+		// the first IPv4 address of an interface that is up and not loopback
+		struct ifaddrs * list = nullptr;
+		if( getifaddrs( &list ) == 0 )
+		{
+			for( struct ifaddrs * a = list; a != nullptr; a = a->ifa_next )
+			{
+				if( a->ifa_addr == nullptr || a->ifa_addr->sa_family != AF_INET )
+					continue;
+				if( !( a->ifa_flags & IFF_UP ) || ( a->ifa_flags & IFF_LOOPBACK ) )
+					continue;
+				struct sockaddr_in sin;
+				memcpy( &sin, a->ifa_addr, sizeof( sin ) );
+				if( inet_ntop( AF_INET, &sin.sin_addr, ip, (socklen_t) ip_size ) != nullptr )
+					break;
+				ip[0] = 0;
+			}
+			freeifaddrs( list );
+		}
+	}
+	return true;
 }
 
 void network_set_player_name( char* name )

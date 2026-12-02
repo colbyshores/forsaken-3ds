@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -92,8 +92,16 @@ else
 	@echo "test_net_wire: devkitARM not found at $(DEVKITARM); 3DS layout NOT checked"
 endif
 
+# test_net_transport: the real ENet backend (net_enet_2.cpp, system libenet)
+# in several processes on loopback -- a 3-way mesh with data on channels 1
+# and 2, host migration, bind failure and retry, cleanup from inside an
+# event. Transport only; no game.
+test_net_transport: test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(CORE)/net/net_enet_2.h $(CORE)/net/net.h $(CORE)/net/p2p_wire.h
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags libenet) -DNET_ENET_2 -o $@ test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(shell pkg-config --libs libenet)
+	./test_net_transport
+
 clean:
 	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
-	rm -f test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+	rm -f test_net_transport test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport
