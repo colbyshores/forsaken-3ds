@@ -2323,6 +2323,9 @@ char NodeName[256];
 	{
 		if(WhoIAm >= MAX_PLAYERS)
 		{
+			// refused: leave the session (and on 3DS the socket service)
+			// before the error screen, so the next attempt starts clean
+			network_cleanup();
 			switch(WhoIAm)
 			{
 			case MAX_PLAYERS:
@@ -2330,7 +2333,7 @@ char NodeName[256];
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+1:
-				PrintErrorMessage ( "You Dont have the level they are playing", 3, nullptr, ERROR_USE_MENUFUNCS );
+				PrintErrorMessage ( "You do not have the level the host is playing", 3, nullptr, ERROR_USE_MENUFUNCS );
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+2:
@@ -2338,7 +2341,7 @@ char NodeName[256];
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+3:
-				PrintErrorMessage ( "You do have the right version", 3, nullptr, ERROR_USE_MENUFUNCS );
+				PrintErrorMessage ( "Your game version does not match the host's", 3, nullptr, ERROR_USE_MENUFUNCS );
 				MyGameStatus = STATUS_Title;
 				break;
 			default:
@@ -2358,7 +2361,8 @@ char NodeName[256];
 	if( GetPlayerNumCount2 <= 0.0F )
 	{
 		// Time is Up No Player Number was got so quit back to the title screen...
-		PrintErrorMessage ( "Couldnt Get a Player Number", 3, nullptr, ERROR_USE_MENUFUNCS );
+		network_cleanup();
+		PrintErrorMessage ( "The host did not give you a ship slot", 3, nullptr, ERROR_USE_MENUFUNCS );
 		MyGameStatus = STATUS_Title;
 		return;
 	}
