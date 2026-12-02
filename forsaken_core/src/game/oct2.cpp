@@ -1210,7 +1210,6 @@ void DrawSimplePanel()
 		{
 			ScoreSort();
 			PrintScoreSort();
-			CheckMetKillLimit();
 		}
 
 		// show long message history
@@ -3973,6 +3972,17 @@ bool MainGame( void )
 
 	if( MyGameStatus == STATUS_QuitCurrentGame )
 		return true;
+
+	/* The score order and the host's kill-limit rule, once per update and
+	 * whatever the HUD shows: they ran inside DrawSimplePanel, which a
+	 * hidden panel, the 3DS controls overlay and the 3DS map panel skip,
+	 * and which stereo runs once per eye. CheckMetKillLimit reads the
+	 * players by rank. */
+	if( (NamesAreLegal != 0) || IsHost )
+	{
+		ScoreSort();
+		CheckMetKillLimit();
+	}
 
 	memset( (void*) &IsGroupVisible[0] , 0 , MAXGROUPS * sizeof(u_int16_t) );
 	cral += (framelag*2.0F);
