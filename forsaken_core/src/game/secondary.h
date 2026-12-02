@@ -390,6 +390,11 @@ class SecondaryWeapons {
 	 * polys are gone. */
 	[[gnu::always_inline]] void forget_target_polys() { u_int16_t i; HitBox = INDEX_NONE; for( i = 0; i < 4; i++ ) TargScrPolys[ i ] = INDEX_NONE; }
 
+#ifdef EDITION_REMASTER
+	/* KEX's "just scattered" timer is running (scatter_items_kex). */
+	[[gnu::always_inline]] bool just_scattered() { return KexScatterTimer > 0.0F; }
+#endif
+
 	/* The C API (InitSecBulls, FireSecondary and the rest) forwards to these,
 	 * one forwarder each, and other files and secondary.cpp itself call the
 	 * C API. They are always_inline so each forwarder keeps the body, with no

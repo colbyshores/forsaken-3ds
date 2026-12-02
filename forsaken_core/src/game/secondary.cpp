@@ -661,6 +661,11 @@ void SecondaryWeapons::init()
 
 	FirstSecBullUsed = INDEX_NONE;
 	FirstSecBullFree = 0;
+#ifdef EDITION_REMASTER
+	/* kexPuppet::Reborn clears it (kexPuppet::Reset, 0x00729950) when a
+	 * game starts and when the player enters a level. */
+	KexScatterTimer = 0.0F;
+#endif
 
 	SetupSecBullGroups();
 
