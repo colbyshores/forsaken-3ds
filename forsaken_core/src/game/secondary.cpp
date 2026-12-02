@@ -2653,6 +2653,30 @@ bool ProcessMines( u_int16_t i )
 			break;
 
 		case SCATTERMISSILE:
+#ifdef EDITION_REMASTER
+			/* An enemy's scatter missile (Boss_Ramqan's right cannon)
+			 * knocks the local ship's weapons out, as Forsaken Remastered
+			 * does: the Scatter particle's object impact carries
+			 * WeaponDamage params[6] = 1, on which EVENT_WeaponDamage
+			 * (0x006fa6b0) calls the hit object's OnScatter
+			 * (kexPuppet::OnScatter 0x0072a010 -> ScatterItems). The 1998
+			 * engine has no enemy that fires one; the ship-owned path below
+			 * would read Ships[] with an enemy index. */
+			if( SecBulls[ i ].OwnerType == OWNER_ENEMY )
+			{
+				if( ( HitTarget == WhoIAm ) && !CheatFlags.GodMode )
+				{
+					TempVector.x = ( Enemies[ SecBulls[ i ].Owner ].Object.Pos.x - Ships[ WhoIAm ].Object.Pos.x );
+					TempVector.y = ( Enemies[ SecBulls[ i ].Owner ].Object.Pos.y - Ships[ WhoIAm ].Object.Pos.y );
+					TempVector.z = ( Enemies[ SecBulls[ i ].Owner ].Object.Pos.z - Ships[ WhoIAm ].Object.Pos.z );
+					NormaliseVector( &TempVector );
+					ScatterWeapons( &TempVector, MAXSCATTERED );
+					PlayPannedSfx( SFX_Scattered, Ships[ HitTarget ].Object.Group , &Ships[ HitTarget ].Object.Pos, 0.0F );
+				}
+				DestroySecondary( i, &Int_Point );
+				return true;
+			}
+#endif
 			switch( ColPerspective )
 			{
 			case COLPERS_Forsaken:
