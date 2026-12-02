@@ -556,6 +556,63 @@ void UpdateNearestNode( OBJECT * Object )
 	}
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:		Update the nearest node, skipping disabled ones
+	Input		:		OBJECT * Object
+	Output		:		Nothing
+	Notes		:		UpdateNearestNode as Forsaken Remastered does it:
+						kexForsakenObject::UpdateNearestNode (0x61a520) skips a
+						link whose disabled bit (0x20, set and cleared by trigger
+						events 26 / 25) is set (0x61a6a6 TEST [RDX+2],0x20).
+						Used only for enemies whose follow path also honours
+						that bit (Boss_DreadNaught); the 1998 follow path still
+						targets disabled nodes and needs the plain update.
+===================================================================*/
+void UpdateNearestOpenNode( OBJECT * Object )
+{
+	float Distance;
+	int i;
+	float Temp;
+	NODE * Node;
+	NODE * NodeLink;
+
+	if( !NodeNetworkHeader.State )
+		return;
+
+	if( !Object->NearestNode )
+		return;
+	Node = (NODE *) Object->NearestNode;
+
+	Distance = DistanceVector2Vector( (VECTOR*) &Node->Pos , (VECTOR*) &Object->Pos );
+
+	for( i = 0 ; i < Node->NumOfLinks ; i ++ )
+	{
+		NodeLink = Node->NodeLink[i];
+
+		if( NodeLink->Flags & 0x20 )
+			continue;
+
+		Temp = DistanceVector2Vector( (VECTOR*) &NodeLink->Pos , (VECTOR*) &Object->Pos );
+
+		if( ( Temp < Distance ) && AI_ClearLOS( &Object->Pos ,Object->Group, &NodeLink->Pos ) )
+		{
+			Distance = Temp;
+
+			if( !( Object->NodeNetwork & NodeLink->NetMask ) )
+			{
+				if( ( Object->NodeNetwork & Node->NetMask ) )
+				{
+					Object->LastNearestNode = (void*) Node;
+				}
+			}
+
+			Object->NearestNode = (void*) NodeLink;
+		}
+	}
+}
+#endif
+
 /*===================================================================
 	Procedure	:		Which Node to aim for to get to my target Node....
 	Input		:		int16_t Network..Which Network...

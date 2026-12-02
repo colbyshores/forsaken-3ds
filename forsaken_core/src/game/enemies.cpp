@@ -6006,7 +6006,17 @@ void ProcessEnemies( void )
 				if( ( (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_FLY_AI) ||
 					  (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_SPLINE) ) &&
 					  ( ( OldPos.x != Enemy->Object.Pos.x) || ( OldPos.y != Enemy->Object.Pos.y) || ( OldPos.z != Enemy->Object.Pos.z) ) )
-					UpdateNearestNode( &Enemy->Object );
+				{
+#ifdef EDITION_REMASTER
+					/* Boss_DreadNaught's follow path honours disabled nodes
+					 * (aidreadnaught.cpp), so its nearest node must not
+					 * latch onto one either. */
+					if( ( Enemy->Type == ENEMY_Boss_DreadNaught ) || ( Enemy->Type == ENEMY_Boss_DreadNaught2 ) )
+						UpdateNearestOpenNode( &Enemy->Object );
+					else
+#endif
+						UpdateNearestNode( &Enemy->Object );
+				}
 
 				if( Enemy->AIFlags & AI_ANYPLAYERINRANGE )
 				{
