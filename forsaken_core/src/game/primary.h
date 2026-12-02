@@ -36,7 +36,7 @@
 ===================================================================*/
 constexpr int MAXPRIMARYWEAPONBULLETS = 256;
 
-constexpr int MAXENEMYPRIMARYWEAPONS = 11; /* +1 for NME_PULSAR_BLUE */
+constexpr int MAXENEMYPRIMARYWEAPONS = 12; /* +1 for NME_PULSAR_BLUE, +1 for NME_PULSAR_RAMQAN */
 constexpr auto TOTALPRIMARYWEAPONS = ( MAXPRIMARYWEAPONS + 1 + MAXENEMYPRIMARYWEAPONS );
 
 constexpr int MAXPOWERLEVELS = 3;
@@ -70,6 +70,7 @@ constexpr int NME_LIGHTNING = 14;
 constexpr int FLAMES = 15;
 constexpr int NME_POWERLASER = 16;
 constexpr int NME_PULSAR_BLUE = 17; /* KEX Pulsar_Enemy_Blue — blue plasma (ShieldTurret, Ghost) */
+constexpr int NME_PULSAR_RAMQAN = 18; /* KEX Pulsar_Ramqan — Boss_Ramqan's body gun: faster, weaker red pulsar */
 
 constexpr int NO_PRIMARY = 128;
 

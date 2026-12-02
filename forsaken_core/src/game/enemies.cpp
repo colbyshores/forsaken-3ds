@@ -417,7 +417,7 @@ GUNTYPE	GunTypes[] = {
 		0.0F,	//Range
 		2,		//PowerLevel
 		false,	// Primary
-		NME_PULSAR,	//WeaponType — KEX Pulsar_Ramqan ≈ NME_PULSAR
+		NME_PULSAR_RAMQAN,	//WeaponType — KEX Pulsar_Ramqan (primary.cpp weapon 18)
 		true,	//PreciseRotation
 	},
 	{//	GUN_RamqanScatter — right cannon, KEX Gun_RamqanRCannon
