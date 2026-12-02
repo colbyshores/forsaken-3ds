@@ -26,10 +26,14 @@
 #include "enet/enet.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef __3DS__
+#include "util/platform.h"
+#else
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#endif
 
 // debug print f
 #include "util/util.h"
@@ -49,8 +53,12 @@ constexpr int HIGHEST_ID = 255;
 // What the backend holds, each released on its own (enet_cleanup), so a
 // setup that failed part-way and a repeated cleanup both unwind exactly what
 // exists, in reverse order:
+//   platform_acquired  the 3DS socket service (platform_net_acquire)
 //   initialized        enet_initialize succeeded
 //   enet_host          the host, its socket and, on its peers, our peer data
+#ifdef __3DS__
+static bool platform_acquired = false;
+#endif
 static int initialized;
 ENetHost* enet_host = nullptr;
 
@@ -232,7 +240,7 @@ static peer_id_t find_free_id( void )
  *
  */
 
-// the host (closing its socket), then ENet
+// the host (closing its socket), then ENet, then the socket service
 static void enet_cleanup( void )
 {
 	if( enet_host != nullptr )
@@ -245,12 +253,28 @@ static void enet_cleanup( void )
 		enet_deinitialize();
 		initialized = 0;
 	}
+#ifdef __3DS__
+	if( platform_acquired )
+	{
+		platform_net_release();
+		platform_acquired = false;
+	}
+#endif
 	DebugPrintf("network: enet cleanup finished\n");
 }
 
 static network_return_t enet_setup( char* str_address, int port )
 {
 	ENetAddress address;
+
+#ifdef __3DS__
+	if( ! platform_acquired )
+	{
+		if( ! platform_net_acquire() )
+			return NETWORK_ERROR_INIT;
+		platform_acquired = true;
+	}
+#endif
 
 	if ( ! initialized )
 	{
@@ -1654,6 +1678,9 @@ bool network_local_address( char * ip, size_t ip_size, int * port )
 		*port = enet_host->address.port ? enet_host->address.port : my_local_port;
 	if( ip_size == 0 )
 		return true;
+#ifdef __3DS__
+	platform_net_local_ipv4( ip, ip_size );
+#else
 	{
 		// the first IPv4 address of an interface that is up and not loopback
 		struct ifaddrs * list = nullptr;
@@ -1674,6 +1701,7 @@ bool network_local_address( char * ip, size_t ip_size, int * port )
 			freeifaddrs( list );
 		}
 	}
+#endif
 	return true;
 }
 

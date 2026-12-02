@@ -1,47 +1,125 @@
-/* net_3ds.cpp -- net.h for the 3DS: no networking
+/* net_3ds.cpp -- the 3DS socket service (SOC) under the network backend
  *
- * The 3DS build has no enet and no network backend, so every net.h call is a
- * no-op: network_setup reports NETWORK_OK, network_join returns 0 (failed),
- * network_state stays NETWORK_DISCONNECTED, network_players stays empty and
- * network_event is never called. networking.cpp is still compiled and runs
- * against these stubs. The tracker calls are stubbed in stubs_3ds.cpp.
+ * net_enet_2.cpp is the 3DS's net.h implementation as well as the PC's; its
+ * sockets come from ENet's platform layer (enet_socket_3ds.cpp), and those
+ * need the SOC service running. This file is that service's one owner,
+ * reached through util/platform.h:
+ *
+ *   platform_net_acquire()  starts the service if it is not running: takes
+ *       a SOC_BUFFER_SIZE buffer, 0x1000-aligned and a multiple of 0x1000,
+ *       from the ordinary heap and hands it to socInit. On failure it frees
+ *       what it took and returns false.
+ *   platform_net_release()  socExit, then -- only then -- frees the
+ *       buffer. Safe to call at any time, any number of times.
+ *   platform_net_local_ipv4()  the console's IPv4 address on its LAN, for
+ *       the host screen (false when Wi-Fi gives none).
+ *
+ * net_enet_2.cpp acquires on the first host or join (network_setup) and
+ * releases in network_cleanup after its ENet host and sockets are gone, so
+ * single player never holds the buffer or the service. Both CIA profiles
+ * already list soc:U.
  */
 
 #ifdef __3DS__
 
+#include <malloc.h>
+#include <stdlib.h>
+#include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include "game/main.h"
-#include "net/net.h"
 #include "util/util.h"
+#include "util/platform.h"
 
-network_state_t network_state = NETWORK_DISCONNECTED;
-network_players_t network_players = {0, nullptr, nullptr};
+namespace {
 
-network_return_t network_setup(char* player_name, int local_port)
+constexpr u32 SOC_ALIGN = 0x1000;
+constexpr u32 SOC_BUFFER_SIZE = 0x100000;	// 1 MiB; ENet asks each socket for 256 KiB send + 256 KiB receive
+static_assert( SOC_BUFFER_SIZE % SOC_ALIGN == 0, "socInit needs a multiple of 0x1000" );
+
+/* SocService -- the SOC service and its buffer.
+ *   buffer   the memalign'd block socInit was given (nullptr when none)
+ *   running  socInit succeeded and socExit has not run since
+ * Used by platform_net_acquire / platform_net_release. */
+class SocService {
+	u32 * buffer = nullptr;
+	bool running = false;
+
+	public:
+	bool acquire();
+	void release();
+};
+
+SocService g_soc;
+
+bool SocService::acquire()
 {
-	(void)player_name; (void)local_port;
-	DebugPrintf("net_3ds: network_setup stub (no networking on 3DS)\n");
-	return NETWORK_OK;
+	Result rc;
+
+	if( running )
+		return true;
+
+	buffer = (u32 *) memalign( SOC_ALIGN, SOC_BUFFER_SIZE );
+	if( buffer == nullptr )
+	{
+		DebugPrintf( "net_3ds: no memory for the %u-byte socket buffer\n", (unsigned) SOC_BUFFER_SIZE );
+		return false;
+	}
+
+	rc = socInit( buffer, SOC_BUFFER_SIZE );
+	if( R_FAILED( rc ) )
+	{
+		DebugPrintf( "net_3ds: socInit failed 0x%08lx\n", (unsigned long) rc );
+		free( buffer );
+		buffer = nullptr;
+		return false;
+	}
+
+	running = true;
+	DebugPrintf( "net_3ds: socket service started (%u-byte buffer)\n", (unsigned) SOC_BUFFER_SIZE );
+	return true;
 }
 
-int network_join(char* address, int port)
+void SocService::release()
 {
-	(void)address; (void)port;
-	return 0;
+	if( running )
+	{
+		socExit();
+		running = false;
+		DebugPrintf( "net_3ds: socket service stopped\n" );
+	}
+	// the service is gone before its memory goes back to the heap
+	if( buffer != nullptr )
+	{
+		free( buffer );
+		buffer = nullptr;
+	}
 }
 
-void network_host(void) {}
-void network_pump(void) {}
-void network_cleanup(void) {}
-void network_set_player_name(char* name) { (void)name; }
+} // namespace
 
-void network_send(network_player_t* player, void* data, int size, network_flags_t flags, int channel)
+bool platform_net_acquire( void )
 {
-	(void)player; (void)data; (void)size; (void)flags; (void)channel;
+	return g_soc.acquire();
 }
 
-void network_broadcast(void* data, int size, network_flags_t flags, int channel)
+void platform_net_release( void )
 {
-	(void)data; (void)size; (void)flags; (void)channel;
+	g_soc.release();
+}
+
+bool platform_net_local_ipv4( char * out, size_t out_size )
+{
+	struct in_addr ip, netmask, broadcast;
+
+	if( out_size == 0 )
+		return false;
+	out[0] = 0;
+	if( SOCU_GetIPInfo( &ip, &netmask, &broadcast ) != 0 || ip.s_addr == 0 )
+		ip.s_addr = (in_addr_t) gethostid();
+	if( ip.s_addr == 0 )
+		return false;
+	return inet_ntop( AF_INET, &ip, out, (socklen_t) out_size ) != nullptr;
 }
 
 #endif /* __3DS__ */

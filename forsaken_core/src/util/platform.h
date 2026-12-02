@@ -6,8 +6,9 @@
  * SDL_GetTicks / SDL_Delay onto platform_get_ticks / platform_delay
  * (main_3ds.cpp: milliseconds from the ARM11 system tick, svcSleepThread),
  * and declares the 3DS services that core code calls directly: the 3D
- * slider (main_3ds.cpp), the button-remap overlay (controls_3ds.cpp) and
- * the system keyboard for menu text fields (keyboard_3ds.cpp).
+ * slider (main_3ds.cpp), the button-remap overlay (controls_3ds.cpp), the
+ * system keyboard for menu text fields (keyboard_3ds.cpp) and the socket
+ * service under the network backend (net_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
  */
@@ -32,6 +33,14 @@ void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen
  * once, after it closes: the typed text, accepted = false if cancelled. */
 void platform_text_input_begin(const char *initial, int max_len, bool file_name);
 bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
+
+/* Socket service for the network backend (net_3ds.cpp). acquire() starts it
+ * on first use, with its buffer; release() stops it, then frees the buffer;
+ * both are safe to repeat. local_ipv4() writes the console's LAN address
+ * (false when Wi-Fi gives none). */
+bool platform_net_acquire(void);
+void platform_net_release(void);
+bool platform_net_local_ipv4(char *out, size_t out_size);
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)

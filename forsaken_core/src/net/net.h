@@ -22,9 +22,11 @@
 
 /* net.h -- network seam: session setup, players, packets and events
  *
- * Implemented by net_enet_2.cpp on PC (enet, built with NET_ENET_2) and
- * stubbed by net_3ds.cpp, where every call is a no-op and network_state stays
- * NETWORK_DISCONNECTED. networking.cpp is the game side: it sends through
+ * Implemented by net_enet_2.cpp on both targets (enet, built with
+ * NET_ENET_2): over the system enet on PC, over the pinned enet build and
+ * the SOC socket layer (enet_socket_3ds.cpp, net_3ds.cpp) on 3DS. Nothing is
+ * allocated and no socket service runs until network_setup; network_cleanup
+ * releases all of it again. networking.cpp is the game side: it sends through
  * network_send / network_broadcast and defines network_event, which the
  * backend calls from inside network_pump.
  *
