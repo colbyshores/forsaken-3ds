@@ -133,5 +133,6 @@ struct GUNTYPE
 	 * 1998 entry, which leaves them unset. */
 	bool				AutoAim;			// bAutoAim: each shot leaves the muzzle straight at the target
 	bool				FireAlongFirePosDir;	// the shot leaves along the FIREPOS direction (KEX always does), not the gun's forward
+	bool				HomeOnTarget;		// its homing missiles steer at the target from launch, with no view cone (KEX enemy projectiles)
 #endif
 };

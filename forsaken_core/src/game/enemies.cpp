@@ -472,6 +472,7 @@ GUNTYPE	GunTypes[] = {
 		false,	//PreciseRotation
 		true,	//AutoAim — KEX bAutoAim
 		false,	//FireAlongFirePosDir
+		false,	//HomeOnTarget
 	},
 	{//	GUN_ManmechCannon — top cannon: pitches up to 120 degrees past its rest pose
 		4.0F,	//MaxTurnSpeed
@@ -492,6 +493,7 @@ GUNTYPE	GunTypes[] = {
 		false,	//PreciseRotation
 		false,	//AutoAim
 		true,	//FireAlongFirePosDir
+		true,	//HomeOnTarget — KEX kexParticle::AimAtTarget
 	},
 #endif
 

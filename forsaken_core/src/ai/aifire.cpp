@@ -134,6 +134,23 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 		TempUpVector = Up;
 	}
 }
+
+/* fire a gun's secondary weapon. A homing missile from a HomeOnTarget gun
+ * gets an open view cone (cosine -1), so it locks on to the target as soon
+ * as it can see it, whichever way it was launched, and keeps it while it
+ * can: KEX steers an enemy projectile at its owner's target from launch
+ * without a view-cone search (kexParticle::AimAtTarget, ForsakenEx
+ * 0x711550). The 1998 line-of-sight test for the lock is kept. */
+[[gnu::always_inline]] static inline void FireGunSecondary( ENEMY * Enemy, GUNOBJECT * GObject, VECTOR & FireOffset, VECTOR & TempVector, VECTOR & TempUpVector, VECTOR & TempOffset )
+{
+	u_int16_t	Missile;
+
+	Missile = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							  &Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
+							  &TempOffset, GunTypes[GObject->Type].WeaponType, false );
+	if( ( Missile != INDEX_NONE ) && GunTypes[GObject->Type].HomeOnTarget && ( SecBulls[ Missile ].MoveType == MISMOVE_HOMING ) )
+		SecBulls[ Missile ].ViewCone = -1.0F;
+}
 #endif
 
 /*===================================================================
@@ -228,9 +245,13 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
+#ifdef EDITION_REMASTER
+							FireGunSecondary( Enemy, GObject, FireOffset, TempVector, TempUpVector, TempOffset );
+#else
 							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player
@@ -299,9 +320,13 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
+#ifdef EDITION_REMASTER
+							FireGunSecondary( Enemy, GObject, FireOffset, TempVector, TempUpVector, TempOffset );
+#else
 							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player
