@@ -771,6 +771,9 @@ void EVENT_EnemySetNextTargetNode( u_int8_t * Data )
 	and the port's at 71 framelag/s in ANIM_SECOND (60) per second, so
 	the same divided value is the port's Object.AnimSpeed.
 	Only munitions uses it, on Boss_DreadNaught (stop / activate / squish).
+	kexForsakenEnemy::SetAnimSeq (0x5eee30) rejects a sequence outside
+	0 .. count-1 (the u16 widened to int, so never negative), and the
+	speed is set even when the sequence is rejected.
 ===================================================================*/
 void EVENT_SetEnemyAnimSeq( u_int8_t * Data )
 {
@@ -784,9 +787,9 @@ void EVENT_SetEnemyAnimSeq( u_int8_t * Data )
 	memcpy( &Speed, Data + 4, sizeof( u_int16_t ) );
 	if( Index >= MAXENEMIES ) return;
 	Enemy = &Enemies[ Index ];
-	if( !Enemy->Used || !Enemy->Object.AnimSeqs ) return;
-	if( (int16_t) Seq >= EnemyTypes[ Enemy->Type ].NumAnimSeqs ) return;
-	SetCurAnimSeq( (int16_t) Seq, &Enemy->Object );
+	if( !Enemy->Used ) return;
+	if( Enemy->Object.AnimSeqs && ( Seq < (u_int16_t) EnemyTypes[ Enemy->Type ].NumAnimSeqs ) )
+		SetCurAnimSeq( (int16_t) Seq, &Enemy->Object );
 	Enemy->Object.AnimSpeed = (float) Speed / 50.704227F;
 }
 #endif /* EDITION_REMASTER */
