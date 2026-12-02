@@ -2202,6 +2202,18 @@ bool CheckBGObjectToEnemies( BGOBJECT * Object )
 					{
 						/* intentionally empty — no HitFlag, no pos change */
 					}
+					/* An invulnerable Boss_DreadNaught is pushed but does not stop
+					 * the object: with munitions' crusher pulled early it would
+					 * otherwise pin the shielded boss under the plate and hold
+					 * the plate there for good, so the crusher could never be
+					 * reset and run again. */
+					else if( ( ( Enemy->Type == ENEMY_Boss_DreadNaught ) || ( Enemy->Type == ENEMY_Boss_DreadNaught2 ) ) &&
+							 ( Enemy->Object.Flags & SHIP_Invul ) )
+					{
+						Enemy->Object.ExternalForce.x += PushVector.x;
+						Enemy->Object.ExternalForce.y += PushVector.y;
+						Enemy->Object.ExternalForce.z += PushVector.z;
+					}
 					else
 #endif
 					{
