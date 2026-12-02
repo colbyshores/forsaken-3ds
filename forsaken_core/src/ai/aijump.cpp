@@ -130,13 +130,28 @@ static void JumpChooseNextNode( ENEMY * Enemy )
 	}
 }
 
-/* KEX SetupJump (0x005e9af0): take off for the next node. The landing
- * point is the node's SolidPos (floor + 75, Nodeload) traced down to the
- * floor; the arc's apex height is the node's authored Pos.y. */
+/* The airborne half of KEX SetupJump (0x005e9af0): hop from where the boss
+ * is to the node. The landing point is the node's SolidPos (floor + 75,
+ * Nodeload) traced down to the floor; the arc's apex height is the node's
+ * authored Pos.y. */
+static void JumpLaunch( ENEMY * Enemy, NODE * target )
+{
+	VECTOR	Floor;
+
+	Enemy->JumpInAir = true;
+	Enemy->JumpT = 0.0F;
+	Enemy->JumpStart = Enemy->Object.Pos;
+	Enemy->JumpTarget = target->SolidPos;
+	if( JumpFloorBelow( &target->SolidPos, target->Group, &Floor ) )
+		Enemy->JumpTarget = Floor;
+	Enemy->JumpApexY = target->Pos.y;
+	Enemy->Object.NearestNode = target;
+}
+
+/* KEX SetupJump (0x005e9af0): take off for the next node. */
 static void JumpBegin( ENEMY * Enemy )
 {
 	NODE *	target;
-	VECTOR	Floor;
 
 	JumpChooseNextNode( Enemy );
 	target = (NODE *) Enemy->TNode;
@@ -147,16 +162,22 @@ static void JumpBegin( ENEMY * Enemy )
 		return;
 	}
 
-	Enemy->JumpInAir = true;
-	Enemy->JumpT = 0.0F;
 	SetCurAnimSeq( JUMPSEQ_Jump, &Enemy->Object );
+	JumpLaunch( Enemy, target );
+}
 
-	Enemy->JumpStart = Enemy->Object.Pos;
-	Enemy->JumpTarget = target->SolidPos;
-	if( JumpFloorBelow( &target->SolidPos, target->Group, &Floor ) )
-		Enemy->JumpTarget = Floor;
-	Enemy->JumpApexY = target->Pos.y;
-	Enemy->Object.NearestNode = target;
+/* A save does not keep the jump state (KEX does, kexForsakenAIBrainJump::
+ * Serialize 0x005e8b90; the port's save format has no slot for it), so a
+ * boss saved mid-hop loads with its takeoff or jump-idle seq and no hop in
+ * progress, and nothing in the sequence would ever land it. Start a new
+ * hop from where it hangs toward the node it was heading for, as the
+ * 1998-template brain on master did. Only a load can produce this state:
+ * the hop sets JumpInAir before seq 2 and clears it with seq 4. */
+static void JumpResumeAfterLoad( ENEMY * Enemy )
+{
+	if( Enemy->JumpInAir || !Enemy->TNode ) return;
+	if( ( Enemy->Object.CurAnimSeq != JUMPSEQ_Jump ) && ( Enemy->Object.CurAnimSeq != JUMPSEQ_JumpIdle ) ) return;
+	JumpLaunch( Enemy, (NODE *) Enemy->TNode );
 }
 
 /* KEX DoMovement (0x005e97a0): one step of the 75-tick arc, lerp in x/z
@@ -274,6 +295,7 @@ void AI_JUMP_FOLLOWPATH( ENEMY * Enemy )
 	if( Enemy->AIFlags & AI_ANYPLAYERINRANGE )
 		JumpFollowPathStep( Enemy );
 
+	JumpResumeAfterLoad( Enemy );
 	if( Enemy->JumpInAir )
 		JumpDoMovement( Enemy );
 }
