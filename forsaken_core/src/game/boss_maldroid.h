@@ -16,6 +16,17 @@
 
 #ifdef EDITION_REMASTER
 
+/* KEX leads a gun's shots with its weapon def's lookSpeed
+ * (kexForsakenAIBrain::UpdateGuns @005d5710 -> LookAheadPosition):
+ * MaldroidMissile's is 36 (defs/secondaryWeaponInfo.txt), while the
+ * ENEMYSPIRALMISSILE the cannons fire moves at 13.5. */
+constexpr float MALDROID_MISSILE_LOOKSPEED = 36.0F;
+
+[[gnu::always_inline]] static inline float MaldroidGunLookSpeed( u_int16_t GunType, float Speed )
+{
+	return ( GunType == GUN_MaldroidCannon ) ? MALDROID_MISSILE_LOOKSPEED : Speed;
+}
+
 void MaldroidSetupType( ENEMY_TYPES & Type );
 void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp );
 void MaldroidGunFired( u_int16_t GunType, u_int16_t SecBull );

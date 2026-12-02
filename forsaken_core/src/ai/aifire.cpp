@@ -84,6 +84,16 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 	AI_UPDATEGUNS( Enemy );
 }
 
+/* Bullet speed AI_LookAhead leads a secondary-weapon gun with. */
+[[gnu::always_inline]] static inline float GunSecLookSpeed( u_int16_t GunType )
+{
+#ifdef EDITION_REMASTER
+	return MaldroidGunLookSpeed( GunType, SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed );
+#else
+	return SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed;
+#endif
+}
+
 /*===================================================================
 	Procedure	:	Update an Enemies Guns...
 	Input		:	ENEMY * Enemy
@@ -136,7 +146,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 				if( GunTypes[GObject->Type].PrimarySecondary )
 				{
-					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 				}else{
 					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 				}
@@ -213,7 +223,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 					if( GunTypes[GObject->Type].PrimarySecondary )
 					{
-						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 					}else{
 						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 					}
@@ -283,7 +293,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 					if( GunTypes[GObject->Type].PrimarySecondary )
 					{
-						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 					}else{
 						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 					}
