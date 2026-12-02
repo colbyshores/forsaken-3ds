@@ -74,6 +74,15 @@ int  network_join( char* address, int port );
 void network_host();
 
 void network_pump();	// process network routines, fire events, marshal packets
+
+// Keep the session alive while the game is busy outside its main loop (a
+// level load): services the transport so the other players keep getting
+// acknowledgements and pings, and holds what arrives (reliable data,
+// connections, disconnections) for the next network_pump, which handles it
+// first, in order. Unreliable data that arrives meanwhile is dropped (it is
+// stale by then). No event is handled inside, so no game code runs. At most
+// one service per 50 ms; nothing without a session.
+void network_keepalive();
 void network_cleanup();	// stop and cleanup networking (safe to repeat; deferred to the end of network_pump when called from an event)
 
 // A session exists: network_setup has succeeded and nothing has cleaned it up.

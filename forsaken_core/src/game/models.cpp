@@ -705,6 +705,7 @@ bool InitModel( MODELNAME * NamePnt)
 		{
 			if( NamePnt->LoadEnable )
 			{
+				network_keepalive();	// the models load in one pass: keep a network session answering
 				copy_string( (char*)&TempFilename[0], sizeof( TempFilename ), (char*)NamePnt->Name );
 
 #ifdef __3DS__

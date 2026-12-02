@@ -13,6 +13,7 @@
 #include "game/main.h"
 #include "data/tload.h"
 #include "util/util.h"
+#include "net/net.h"
 #include "stdio.h"
 
 
@@ -95,6 +96,7 @@ bool Tload( TLOADHEADER * Tloadheader  )
 bool TloadTextureSurf( TLOADHEADER * Tloadheader , int n)
 {
 	TEXTURE_HANDLE newTexture = nullptr;
+	network_keepalive();		// a level's textures load in one pass: keep a network session answering
 	release_texture(Tloadheader->TexHandle[n]);
 	Tloadheader->TexHandle[n] = nullptr;
 	if ( !Tloadheader->PlaceHolder[ n ] )

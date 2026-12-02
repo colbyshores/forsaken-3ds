@@ -68,6 +68,17 @@ ENetHost* enet_host = nullptr;
 static bool pumping = false;
 static bool cleanup_deferred = false;
 
+// network_keepalive: events taken off the host while the game could not
+// handle them; network_pump handles them first
+static ENetEvent * held_events = nullptr;
+static int held_count = 0;
+static int held_capacity = 0;
+static bool held_disconnect = false;		// one is held: take nothing more before it is handled
+static enet_uint32 last_keepalive = 0;
+constexpr int HELD_EVENTS_FIRST = 64;
+constexpr int HELD_EVENTS_MAX = 4096;
+constexpr enet_uint32 KEEPALIVE_INTERVAL_MS = 50;
+
 // session loss (network_session_loss): set by the pump and by
 // lost_connection, cleared by network_setup
 static network_loss_t session_loss = NETWORK_LOSS_NONE;
@@ -1597,6 +1608,35 @@ void network_host( void )
 	network_state = NETWORK_CONNECTED;
 }
 
+// destroy the packets of held events not handled yet, and the hold
+static void release_held_events( void )
+{
+	for( int i = 0; i < held_count; i++ )
+		if( held_events[i].type == ENET_EVENT_TYPE_RECEIVE )
+			enet_packet_destroy( held_events[i].packet );
+	free( held_events );
+	held_events = nullptr;
+	held_count = 0;
+	held_capacity = 0;
+	held_disconnect = false;
+}
+
+// room for one more held event (false: none can be made)
+static bool hold_room( void )
+{
+	if( held_count < held_capacity )
+		return true;
+	if( held_capacity >= HELD_EVENTS_MAX )
+		return false;
+	int capacity = held_capacity ? held_capacity * 2 : HELD_EVENTS_FIRST;
+	ENetEvent * grown = (ENetEvent *) realloc( held_events, sizeof( ENetEvent ) * capacity );
+	if( grown == nullptr )
+		return false;
+	held_events = grown;
+	held_capacity = capacity;
+	return true;
+}
+
 void network_cleanup( void )
 {
 	if( pumping )
@@ -1608,6 +1648,7 @@ void network_cleanup( void )
 		return;
 	}
 	DebugPrintf("network: cleanup\n");
+	release_held_events();
 	if( enet_host != nullptr )
 	{
 		enet_host_flush(enet_host); // send any pending packets
@@ -1661,29 +1702,70 @@ void network_broadcast( void* data, int size, network_flags_t flags, int channel
 	enet_host_flush( enet_host );
 }
 
+static void handle_event( ENetEvent * event )
+{
+	switch (event->type)
+	{
+	case ENET_EVENT_TYPE_CONNECT:
+		new_connection( event->peer );
+		break;
+	case ENET_EVENT_TYPE_DISCONNECT:
+		lost_connection( event->peer, event->data );
+		break;
+	case ENET_EVENT_TYPE_RECEIVE:
+		new_packet( event );
+		break;
+	case ENET_EVENT_TYPE_NONE:	// enet_host_service returns > 0 only with an event
+		break;
+	}
+}
+
+void network_keepalive()
+{
+	ENetEvent event;
+	enet_uint32 now;
+	if( enet_host == nullptr || pumping || held_disconnect ) return;
+	now = enet_time_get();
+	if( last_keepalive != 0 && (enet_uint32)( now - last_keepalive ) < KEEPALIVE_INTERVAL_MS ) return;	// wraps with the 32-bit clock
+	last_keepalive = now;
+	pumping = true;		// nothing is handled here, and nothing may pump or clean up meanwhile
+	while( hold_room() && enet_host_service( enet_host, &event, 0 ) > 0 )
+	{
+		// unreliable data would be stale by the time the game could use it
+		if( event.type == ENET_EVENT_TYPE_RECEIVE && !( event.packet->flags & ENET_PACKET_FLAG_RELIABLE ) )
+		{
+			enet_packet_destroy( event.packet );
+			continue;
+		}
+		held_events[ held_count++ ] = event;
+		// the peer is reset now and could be reused by a new connection
+		// before this event is handled: take nothing more until then
+		if( event.type == ENET_EVENT_TYPE_DISCONNECT )
+		{
+			held_disconnect = true;
+			break;
+		}
+	}
+	// what was received is acknowledged even when nothing more can be held
+	enet_host_flush( enet_host );
+	pumping = false;
+}
+
 void network_pump()
 {
 	ENetEvent event;
 	int serviced = 0;
 	if( enet_host == nullptr || pumping ) return;
 	pumping = true;
-	while( ! cleanup_deferred && ( serviced = enet_host_service( enet_host, &event, 0 ) ) > 0 )
+	// first what network_keepalive held, in the order it arrived
+	for( int i = 0; i < held_count && ! cleanup_deferred; i++ )
 	{
-		switch (event.type)
-		{
-		case ENET_EVENT_TYPE_CONNECT:
-			new_connection( event.peer );
-			break;
-		case ENET_EVENT_TYPE_DISCONNECT:
-			lost_connection( event.peer, event.data );
-			break;
-		case ENET_EVENT_TYPE_RECEIVE:
-			new_packet( &event );
-			break;
-		case ENET_EVENT_TYPE_NONE:	// enet_host_service returns > 0 only with an event
-			break;
-		}
+		handle_event( &held_events[i] );
+		held_events[i].type = ENET_EVENT_TYPE_NONE;		// handled: its packet is gone
 	}
+	release_held_events();
+	while( ! cleanup_deferred && ( serviced = enet_host_service( enet_host, &event, 0 ) ) > 0 )
+		handle_event( &event );
 	pumping = false;
 	if( cleanup_deferred )
 	{

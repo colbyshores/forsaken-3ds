@@ -82,6 +82,8 @@ struct Seen {
 	bool ch1;
 	bool ch2;
 	bool after;
+	int seq_count;		// "seq <name> <n>" packets received
+	bool seq_in_order;	// each one was the next number
 };
 
 static const char * role = "?";
@@ -137,9 +139,11 @@ void network_event( network_event_type_t type, void * data )
 			int n = packet->size < 63 ? packet->size : 63;
 			memcpy( text, packet->data, n );
 			text[n] = 0;
-			// "<tag> <name>": tag 1 / 2 / after
+			// "<tag> <name>": tag 1 / 2 / after; "seq <name> <n>"
 			char tag[16], name[16];
-			if( sscanf( text, "%15s %15s", tag, name ) == 2 )
+			int number = 0;
+			int fields = sscanf( text, "%15s %15s %d", tag, name, &number );
+			if( fields >= 2 )
 			{
 				Seen * s = find_seen( name );
 				if( s )
@@ -147,6 +151,12 @@ void network_event( network_event_type_t type, void * data )
 					if( !strcmp( tag, "ch1" ) ) s->ch1 = true;
 					if( !strcmp( tag, "ch2" ) ) s->ch2 = true;
 					if( !strcmp( tag, "after" ) ) s->after = true;
+					if( !strcmp( tag, "seq" ) && fields == 3 )
+					{
+						if( s->seq_count == 0 ) s->seq_in_order = true;
+						if( number != s->seq_count + 1 ) s->seq_in_order = false;
+						s->seq_count = number;
+					}
 				}
 			}
 		}
@@ -448,6 +458,109 @@ static int role_loss( char which, int base )
 	return 0;
 }
 
+/* A joiner busy outside its main loop (a level load) for 10 s while the host
+ * keeps sending reliable data. P hosts, Q joins and goes silent: the host's
+ * ENet drops Q after about 5-7 s (what a slow 3DS level load did to a late
+ * joiner). U hosts, V joins and calls network_keepalive every 20 ms while
+ * busy: nobody is dropped, and the reliable data held meanwhile is handed
+ * over in order when V pumps again. */
+static int role_busy( char which, int base )
+{
+	role = which == 'P' ? "P" : which == 'Q' ? "Q" : which == 'U' ? "U" : "V";
+	bool hosting = which == 'P' || which == 'U';
+	bool keepalive = which == 'U' || which == 'V';
+	int host_port = keepalive ? base + 2 : base;
+	int port = hosting ? host_port : host_port + 1;
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "busy: setup" );
+	if( hosting )
+		network_host();
+	else
+	{
+		usleep( 300 * 1000 );
+		if( network_join( (char *) "127.0.0.1", host_port ) != 1 )
+			return fail( "busy: join did not start" );
+	}
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 1 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 1 )
+		return fail( "busy: pair did not connect" );
+	double connected = now_s();
+
+	if( hosting )
+	{
+		// send numbered reliable data for 15 s; note when the joiner is dropped
+		char text[32];
+		int n = 0;
+		double left_at = -1, next = 0;
+		end = connected + 15;
+		while( now_s() < end )
+		{
+			if( now_s() >= next )
+			{
+				snprintf( text, sizeof( text ), "seq %s %d", role, ++n );
+				network_broadcast( text, (int) strlen( text ), NETWORK_RELIABLE, 1 );
+				next = now_s() + 0.05;
+			}
+			network_pump();
+			if( lefts && left_at < 0 )
+				left_at = now_s() - connected;
+			usleep( 1000 );
+		}
+		network_cleanup();
+		if( which == 'P' )
+		{
+			if( left_at < 3.0 || left_at > 10.5 )
+			{
+				printf( "P: joiner dropped at %.1f s\n", left_at );
+				return fail( "busy: a silent joiner was not dropped while silent" );
+			}
+			printf( "P: busy ok (a joiner silent for 10 s was dropped after %.1f s)\n", left_at - 0.5 );
+		}
+		else
+		{
+			// (V leaves itself at about 14.5 s)
+			if( left_at >= 0 && left_at < 14.0 )
+			{
+				printf( "U: joiner dropped at %.1f s\n", left_at );
+				return fail( "busy: a joiner kept alive was dropped" );
+			}
+			printf( "U: busy ok (the joiner kept alive was never dropped)\n" );
+		}
+		return 0;
+	}
+
+	// joiner: 0.5 s of play, 10 s busy, then play again
+	pump_for( 0.5 );
+	end = now_s() + 10;
+	while( now_s() < end )
+	{
+		if( keepalive )
+			network_keepalive();
+		usleep( 20 * 1000 );
+	}
+	pump_for( 4.0 );
+	if( which == 'Q' )
+	{
+		_exit( 0 );		// what happens to it now is the host's side of the story
+	}
+	Seen * s = find_seen( "U" );
+	if( lefts != 0 || count_players() != 1 )
+		return fail( "busy: the joiner kept alive lost the host" );
+	if( !s || !s->seq_in_order || s->seq_count < 250 )
+	{
+		printf( "V: %d reliable packets, in order %d\n", s ? s->seq_count : 0, s ? (int) s->seq_in_order : 0 );
+		return fail( "busy: reliable data held during the busy time was lost or reordered" );
+	}
+	printf( "V: busy ok (%d reliable packets in order across 10 s of keepalive)\n", s->seq_count );
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 static int run( int count, const char * roles, int base, int (*fn)( char, int ) )
@@ -482,7 +595,7 @@ static int bind_role( char, int base ) { return role_bind( base ); }
 int main( int argc, char ** argv )
 {
 	verbose = argc > 1 && !strcmp( argv[1], "-v" );
-	int base = 41000 + ( getpid() % 500 ) * 16;
+	int base = 41000 + ( getpid() % 400 ) * 20;
 	int failures = 0;
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 
@@ -490,12 +603,13 @@ int main( int argc, char ** argv )
 	failures += run( 1, "D", base + 4, bind_role );
 	failures += run( 2, "FG", base + 6, role_deferred );
 	failures += run( 5, "SHJKL", base + 8, role_loss );
+	failures += run( 4, "PQUV", base + 13, role_busy );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup and session loss pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss and keepalive pass\n" );
 	return 0;
 }
