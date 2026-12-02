@@ -368,8 +368,12 @@ void DreadNaughtDestroyed( ENEMY * Enemy )
 ===================================================================*/
 bool AI_DREADNAUGHT( ENEMY * Enemy )
 {
+	/* The squish sequence (2) ends in the base component's destroy window
+	 * (2.5-3.0 s); a long frame can step Time past the window to the clamped
+	 * end of the sequence, so a finished squish counts as destroyed too. */
 	if( Enemy->Object.Components &&
-		CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_Destroy ) )
+		( CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_Destroy ) ||
+		  ( ( Enemy->Object.CurAnimSeq == 2 ) && !Enemy->Object.Animating ) ) )
 	{
 		DreadNaughtDestroyed( Enemy );
 		return( true );
