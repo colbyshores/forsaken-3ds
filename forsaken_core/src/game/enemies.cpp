@@ -9454,6 +9454,12 @@ bool EnemyPool::restore( FILE * fp )
 
 		file_read( &Enemies[i].Type, sizeof( Enemies[i].Type ), 1, fp );
 		file_read( &Enemies[i].AIMoveFlags, sizeof( Enemies[i].AIMoveFlags ), 1, fp );
+#ifdef EDITION_REMASTER
+		/* Saves from before the Maldroid setup existed restore a Mekton-copy
+		 * Maldroid; MaldroidRestoreSetup puts the setup back. */
+		if( ( Enemies[i].Type == ENEMY_Boss_Maldroid ) && Enemies[i].Object.Components )
+			MaldroidRestoreSetup( &Enemies[i] );
+#endif
 
 		/* Re-apply per-enemy GunType from the current EnemyTypes
 		 * template after Gun_Load.  Old saves preserve GunObject->Type

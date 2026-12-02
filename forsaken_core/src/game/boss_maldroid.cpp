@@ -15,7 +15,8 @@
  *   12000, move 3.0, radius 300, view cone 180, ranges 512/6144, the ai.*
  *   flags and times), three guns, their fire and aim positions, and the
  *   one-sequence MaldroidSeqs (animSeq.txt: walk 0..4 s).
- * - MaldroidLoadSetup: the turret components and an upright spawn.
+ * - MaldroidLoadSetup: the turret components and an upright spawn;
+ *   MaldroidRestoreSetup re-applies them after a saved game is loaded.
  * - MaldroidGunFired: makes the cannon missile fly like MaldroidMissile
  *   and slows the rockets to EnemyMultiMissile's speed.
  *
@@ -240,15 +241,17 @@ static void MaldroidStandUp( OBJECT * Object )
 	VECTOR	Fwd;
 	VECTOR	Up = { 0.0F, 1.0F, 0.0F };
 	VECTOR	SpawnUp;
+	float	Pitch;
 
 	ApplyMatrix( &Object->Mat, &Forward, &Fwd );
 	ApplyMatrix( &Object->Mat, &SlideUp, &SpawnUp );
+	Pitch = Fwd.y;
 	Fwd.y = 0.0F;
 	if( ( Fwd.x * Fwd.x + Fwd.z * Fwd.z ) < 0.01F )
 	{
 		Fwd.x = SpawnUp.x;
 		Fwd.z = SpawnUp.z;
-		if( Object->DirVector.y > 0.0F )
+		if( Pitch > 0.0F )
 		{
 			Fwd.x = -Fwd.x;
 			Fwd.z = -Fwd.z;
@@ -289,6 +292,37 @@ void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
 	}
 
 	MaldroidStandUp( &Enemy->Object );
+}
+
+/* A saved game restores each component's user-control state and the body
+ * matrix over what MaldroidLoadSetup set (the UserContComps pointers are
+ * not saved and stay wired), and HowManyGuns from the file. A temple save
+ * made while the Maldroid was still a Mekton copy holds UserControl off,
+ * the Mekton default axes, the spawn matrix pitched onto its back and one
+ * gun. Wire the turret components again (UserAngle keeps its saved value),
+ * count the guns LoadEnemies created, and stand the boss up if the saved
+ * matrix lies on its back. A save made with this setup has the same axes,
+ * all three guns and an upright matrix, so it comes back unchanged. */
+void MaldroidRestoreSetup( ENEMY * Enemy )
+{
+	int16_t		Slot;
+	BYTE		Guns = 0;
+	GUNOBJECT *	Gun;
+	VECTOR		Up;
+
+	for( Slot = 0; Slot < 6; Slot++ )
+	{
+		if( Enemy->Object.UserContComps[ Slot ] )
+			MaldroidUserComp( Enemy->Object.UserContComps[ Slot ], ( Slot & 1 ) != 0 );
+	}
+
+	for( Gun = Enemy->Object.FirstGun; Gun; Gun = Gun->Next )
+		Guns++;
+	Enemy->Object.HowManyGuns = Guns;
+
+	ApplyMatrix( &Enemy->Object.Mat, &SlideUp, &Up );
+	if( Up.y < 0.5F )
+		MaldroidStandUp( &Enemy->Object );
 }
 
 void MaldroidGunFired( u_int16_t GunType, u_int16_t SecBull )
