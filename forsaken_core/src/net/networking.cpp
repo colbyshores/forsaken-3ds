@@ -2392,6 +2392,11 @@ void ReceiveGameMessages( void )
 			// gee someone killed themselves...
 			AddColourMessageToQue(MsgColours.KillMessageColour, "%s %s %s", &Names[ShipDiedMsg->WhoIAm][0], "KILLED HIMSELF WITH", &methodstr[0] );
 		}
+		// WhoKilledMe MAX_PLAYERS: no ship did it (Names and TeamNumber have no such slot)
+		else if( ShipDiedMsg->WhoKilledMe >= MAX_PLAYERS )
+		{
+			AddColourMessageToQue( MsgColours.KillMessageColour, "%s %s %s", &Names[ShipDiedMsg->WhoIAm][0], "WAS KILLED BY", &methodstr[0] );
+		}
 		else
 		{
 			if (TeamGame && (TeamNumber[ShipDiedMsg->WhoIAm] == TeamNumber[ShipDiedMsg->WhoKilledMe]))

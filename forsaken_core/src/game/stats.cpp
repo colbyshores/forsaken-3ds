@@ -161,8 +161,21 @@ void GameStats::reset_player(int Player)
 void GameStats::update_kills(int Killer, int Victim, int WeaponType, int Weapon)
 {
 	int i=0;
+
+	// The kill tables have a row per ship slot plus row MAX_PLAYERS for a
+	// death no ship caused (MSG_SHIPDIED's WhoKilledMe); victims are ships.
+	// The killer comes off the network, so anything else is ignored. A death
+	// no ship caused has no name, team or kill run: it is counted in its row
+	// but takes no part in first blood, first to fifty or the kill count.
+	if( Killer < 0 || Killer > MAX_PLAYERS || Victim < 0 || Victim >= MAX_PLAYERS )
+	{
+		DebugPrintf("update_kills: ignoring killer %d victim %d\n", Killer, Victim);
+		return;
+	}
+	bool ship_killer = Killer < MAX_PLAYERS;
+
 	// should we check for the first kill of the game?
-	if(!FirstBlood)
+	if(!FirstBlood && ship_killer)
 	{
 		for(i=0; i<MAX_PLAYERS; i++)
 		{
@@ -189,7 +202,7 @@ void GameStats::update_kills(int Killer, int Victim, int WeaponType, int Weapon)
 		}
 	}
 	// should we check for first to fifty kills?
-	if(!FirstToFifty)
+	if(!FirstToFifty && ship_killer)
 	{
 		for(i=0; i<MAX_PLAYERS; i++)
 		{
@@ -260,7 +273,7 @@ void GameStats::update_kills(int Killer, int Victim, int WeaponType, int Weapon)
 	}
 
 	// update the current kills this life for the killer - but not if player killed himself or his team mate
-	if( (Killer != Victim) && ( !TeamGame || (TeamGame && (TeamNumber[Killer] != TeamNumber[Victim])) ) )
+	if( ship_killer && (Killer != Victim) && ( !TeamGame || (TeamGame && (TeamNumber[Killer] != TeamNumber[Victim])) ) )
 		UpdateKillCount(Killer);
 
 	// reset the current kills this life for the victim
