@@ -489,6 +489,25 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 	}
 }
 
+#ifdef EDITION_REMASTER
+/* Is this lift the one under a CargoDrone's wait node? Forsaken Remastered's
+ * crawler rides whatever BG object is under it (DoMovement re-traces down
+ * every tick, ForsakenEx 0x5daba0), so only the lift the drone stands on
+ * carries it. Here a lift carries, and on finishing moves on, only a drone
+ * whose wait node (flag 0x40) lies inside the lift's collision footprint
+ * (ColTopLeft..ColBottomRight in X and Z). A lift whose lever is worked
+ * again later starts over (StartBGOAnim restarts a finished one-off, in
+ * Remastered too) and must leave a drone waiting at another lift alone.
+ * On defend2 each lift's footprint holds its own wait node and none of the
+ * wait nodes the drone reaches after it. */
+[[gnu::always_inline]] static inline bool LiftUnderWaitNode( BGOBJECT * Lift, NODE * Wait )
+{
+	return ( Wait->Flags & 0x40 ) &&
+		Wait->Pos.x >= Lift->ColTopLeft.x && Wait->Pos.x <= Lift->ColBottomRight.x &&
+		Wait->Pos.z >= Lift->ColTopLeft.z && Wait->Pos.z <= Lift->ColBottomRight.z;
+}
+#endif
+
 /* BGOTYPE_OneOff_Anim */
 [[gnu::always_inline]] static inline void BGObjectOneOffAnim( bool & Collide, float & Damage, BGOBJECT *& Object, VECTOR & PushVector, bool & UndoAnim )
 {
@@ -533,7 +552,7 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					if( drone->Type != ENEMY_CargoDrone ) continue;
 					if( !drone->TNode ) continue;
 					wait_node = (NODE*)drone->TNode;
-					if( !( wait_node->Flags & 0x40 ) )
+					if( !LiftUnderWaitNode( Object, wait_node ) )
 					{
 						continue;
 					}
@@ -611,8 +630,9 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					if( drone->Type != ENEMY_CargoDrone ) continue;
 					if( !drone->TNode ) continue;
 					wait_node = (NODE*)drone->TNode;
-					/* Drone must have been parked at wait associated
-					 * with this lift (XZ-close). */
+					/* Drone must have been parked at the wait on this
+					 * lift (XZ-close). */
+					if( !LiftUnderWaitNode( Object, wait_node ) ) continue;
 					dx = drone->Object.Pos.x - wait_node->Pos.x;
 					dz = drone->Object.Pos.z - wait_node->Pos.z;
 					if( dx*dx + dz*dz > 200.0F*200.0F ) continue;
