@@ -15,7 +15,7 @@
 #define SAVEGAME_EXTENSION		".SAV"
 #define SAVEGAMEPIC_EXTENSION	".PPM"
 
-constexpr int LOADSAVE_VERSION_NUMBER = 5;
+constexpr int LOADSAVE_VERSION_NUMBER = 6;
 
 /*
  * fn prototypes
