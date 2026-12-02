@@ -1340,6 +1340,25 @@ def generator_fingerprint():
         return '%d-%08x' % (GENERATOR_VERSION, fnv1a32(f.read()))
 
 
+STAGING_MARKER = '.edition'     # Makefile.3ds writes it into its romfs staging
+
+
+def staging_levels_dir(romfs):
+    """data/levels of the romfs staging tree `romfs`. stage writes and
+    deletes files there, so it must be a physical copy Makefile.3ds made
+    (rsync -aL, marked by .edition), never a source tree: the repository's
+    romfs/data is a symlink into the shared, irreplaceable game data."""
+    root = os.path.realpath(romfs)
+    if not os.path.isfile(os.path.join(root, STAGING_MARKER)):
+        raise SystemExit('automap: %s is not a romfs staging tree (no %s); refusing to write'
+                         % (romfs, STAGING_MARKER))
+    levels = os.path.join(romfs, 'data', 'levels')
+    if os.path.lexists(levels) and os.path.realpath(levels) != os.path.join(root, 'data', 'levels'):
+        raise SystemExit('automap: %s leads through a symlink to %s; refusing to write'
+                         % (levels, os.path.realpath(levels)))
+    return levels
+
+
 def stage(romfs, cache_dir=None, report=None, log=print):
     """Write <short>.amap beside every staged data/levels/<short>/<short>.mxv
     and remove companions whose level file is gone. Cached by the .mxv bytes
@@ -1350,8 +1369,11 @@ def stage(romfs, cache_dir=None, report=None, log=print):
     report as FAILED, any companion left from an earlier staging is removed
     (the runtime would accept one built from the same .mxv bytes), and the
     other levels and the build go on; the game shows NO MAP for it. Returns
-    the number of failed levels."""
-    levels_dir = os.path.join(romfs, 'data', 'levels')
+    the number of failed levels.
+
+    Writes only inside a physical staging tree (staging_levels_dir); a level
+    directory that is a symlink is skipped and reported."""
+    levels_dir = staging_levels_dir(romfs)
     fp = generator_fingerprint()
     lines = []
     used_keys = set()
@@ -1360,6 +1382,11 @@ def stage(romfs, cache_dir=None, report=None, log=print):
         os.makedirs(cache_dir, exist_ok=True)
     for name in sorted(os.listdir(levels_dir)) if os.path.isdir(levels_dir) else []:
         d = os.path.join(levels_dir, name)
+        if os.path.islink(d):
+            failed += 1
+            lines.append('%-18s SKIPPED symlinked directory' % name)
+            log('automap: %s: %s is a symlink, not staged data; skipped (NO MAP)' % (name, d))
+            continue
         if not os.path.isdir(d):
             continue
         mxv = os.path.join(d, name + '.mxv')

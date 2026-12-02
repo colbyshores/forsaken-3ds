@@ -21,6 +21,9 @@ Each fixture is a tiny .mxv built here, with a known answer:
   failed staging  a truncated level and one with a NaN vertex lose their
                   maps (and stale companions), the other level and the
                   command go on
+  staging tree    stage refuses a tree without the staging marker or with
+                  a symlinked data/levels and skips symlinked level dirs:
+                  nothing is written through a link
 plus determinism, decoded positions against the source, and size bounds.
 
 Run: python3 tools/assets/test_automap_gen.py   (also `make -C tests`)
@@ -356,6 +359,8 @@ class AutomapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             romfs = os.path.join(tmp, 'romfs')
             levels = os.path.join(romfs, 'data', 'levels')
+            os.makedirs(levels)
+            open(os.path.join(romfs, A.STAGING_MARKER), 'w').close()
             for name, src in (('alpha', good[:len(good) // 2]), ('bravo', good), ('charlie', bytes(nan_src))):
                 os.makedirs(os.path.join(levels, name))
                 with open(os.path.join(levels, name, name + '.mxv'), 'wb') as f:
@@ -378,6 +383,50 @@ class AutomapTests(unittest.TestCase):
             self.assertRegex(text, r'bravo +\d+ bytes')
             # the command reports failures and still succeeds
             self.assertEqual(A.main(['stage', romfs, '--report', report]), 0)
+
+    def test_stage_writes_only_into_a_physical_staging_tree(self):
+        """stage refuses a tree without the staging marker and a data/levels
+        reached through a symlink, and skips a symlinked level directory,
+        writing nothing through any link."""
+        import tempfile
+        good = self.doorway_level()
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = os.path.join(tmp, 'shared', 'data', 'levels')
+            for name in ('alpha', 'bravo'):
+                os.makedirs(os.path.join(shared, name))
+                with open(os.path.join(shared, name, name + '.mxv'), 'wb') as f:
+                    f.write(good)
+
+            def listing():
+                return sorted(os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(tmp, 'shared')) for f in fs)
+            before = listing()
+            msgs = []
+            # a source tree like the repository's: romfs/data -> shared data
+            src_romfs = os.path.join(tmp, 'src_romfs')
+            os.makedirs(src_romfs)
+            os.symlink(os.path.join(tmp, 'shared', 'data'), os.path.join(src_romfs, 'data'))
+            with self.assertRaises(SystemExit):
+                A.stage(src_romfs, log=msgs.append)
+            # the same, even with a marker
+            open(os.path.join(src_romfs, A.STAGING_MARKER), 'w').close()
+            with self.assertRaises(SystemExit):
+                A.stage(src_romfs, log=msgs.append)
+            # a physical tree with no marker (the shared tree itself)
+            with self.assertRaises(SystemExit):
+                A.stage(os.path.join(tmp, 'shared'), log=msgs.append)
+            # a staging tree with one physical level and one symlinked level
+            romfs = os.path.join(tmp, 'romfs')
+            levels = os.path.join(romfs, 'data', 'levels')
+            os.makedirs(os.path.join(levels, 'alpha'))
+            open(os.path.join(romfs, A.STAGING_MARKER), 'w').close()
+            with open(os.path.join(levels, 'alpha', 'alpha.mxv'), 'wb') as f:
+                f.write(good)
+            os.symlink(os.path.join(shared, 'bravo'), os.path.join(levels, 'bravo'))
+            report = os.path.join(tmp, 'report.txt')
+            self.assertEqual(A.stage(romfs, None, report, log=msgs.append), 1)
+            self.assertTrue(os.path.isfile(os.path.join(levels, 'alpha', 'alpha.amap')))
+            self.assertRegex(open(report).read(), r'bravo +SKIPPED symlinked directory')
+            self.assertEqual(listing(), before)
 
 
 def write_fixtures(out_dir):
