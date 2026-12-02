@@ -16,15 +16,20 @@
 	the bottom target, once per frame, between c3d_hud_begin_bottom (which
 	cleared the target to black) and the bottom screen's 2D text pass:
 
-	  1. fills: every surface of the level, translucent (alpha blended,
-		 no depth test or write, both faces), one draw per batch, groups
-		 bottom-up as the generator ordered them; then the bike's room
-		 again, a little brighter
+	  1. fills: the surfaces of the groups that can reach the map
+		 rectangle (automap_3ds.cpp culls each group's box against it and
+		 the depth range), translucent (alpha blended, no depth test or
+		 write, both faces), contiguous parts in one draw, groups bottom-up
+		 as the generator ordered them; then the bike's room again, a
+		 little brighter
 	  2. edges: major outlines and doorframes, then dimmer minor contours,
 		 as screen-space ribbons expanded by the geometry shader, one draw
 		 each per batch, the counts of the current level of detail
 	  3. the bike marker: dark disc, outline, body, dorsal fin
-	  (1-3 scissored to the map rectangle, logical y 20..187)
+	  (1-3 scissored to the map rectangle, logical y 20..187; below the FAR
+	  level of detail the projection's z clips everything outside the
+	  frame's depth range around the bike, so layers far above or below it
+	  cost no fill rate)
 	  4. toolbar / tab button boxes, unscissored; their labels are 2D text
 		 drawn after this returns.
 
@@ -126,7 +131,7 @@ class AutomapGpu {
 
 	private:
 	void bind_vertices( const void *verts );
-	void set_rows( const float rows[][ 4 ], int n_rows );
+	void set_rows( const float rows[][ 4 ], int n_rows, const float *clip = nullptr );
 	void set_colour( float r, float g, float b, float alpha, float bright, float min_fade );
 	void set_palette( float alpha, float bright, float min_fade );
 	void draw_marker( const AutomapFrame &f );
@@ -197,8 +202,10 @@ void AutomapGpu::bind_vertices( const void *verts )
 
 /* Projection: logical-pixel rows (x, y) through the bottom target's tilted
  * orthographic projection (the 2D path's Mtx_OrthoTilt), z = 0. A third
- * row, if given, is the depth fade row. */
-void AutomapGpu::set_rows( const float rows[][ 4 ], int n_rows )
+ * row, if given, is the depth fade row. A clip row replaces clip-space z
+ * with -0.5 - 0.5 * value, so the GPU clips everything whose value lies
+ * outside [-1, 1] (the clip volume's z is [-1, 0]). */
+void AutomapGpu::set_rows( const float rows[][ 4 ], int n_rows, const float *clip )
 {
 	C3D_Mtx ortho, local, mvp;
 	Mtx_OrthoTilt( &ortho, 0.0f, (float)AUTOMAP_W, (float)AUTOMAP_H, 0.0f, -1.0f, 1.0f, true );
@@ -212,6 +219,13 @@ void AutomapGpu::set_rows( const float rows[][ 4 ], int n_rows )
 	}
 	local.r[ 3 ].w = 1.0f;
 	Mtx_Multiply( &mvp, &ortho, &local );
+	if( clip )
+	{
+		mvp.r[ 2 ].x = -0.5f * clip[ 0 ];
+		mvp.r[ 2 ].y = -0.5f * clip[ 1 ];
+		mvp.r[ 2 ].z = -0.5f * clip[ 2 ];
+		mvp.r[ 2 ].w = -0.5f - 0.5f * clip[ 3 ];
+	}
 	C3D_FVUnifMtx4x4( GPU_VERTEX_SHADER, AMAP_U_MVP, &mvp );
 	if( n_rows > 2 )
 		C3D_FVUnifSet( GPU_VERTEX_SHADER, AMAP_U_DEPTH, rows[ 2 ][ 0 ], rows[ 2 ][ 1 ], rows[ 2 ][ 2 ], rows[ 2 ][ 3 ] );
@@ -294,7 +308,8 @@ void AutomapGpu::draw_buttons( const AutomapFrame &f )
 			w[ 12 ] = bx[ 0 ]; w[ 13 ] = bx[ 3 ]; w[ 14 ] = 0; w[ 15 ] = 0;
 		}
 	}
-	GSPGPU_FlushDataCache( buttons, n * AMAP_BUTTON_VERTS * 4 * sizeof( int16_t ) );
+	/* No flush here: C3D_FrameEnd flushes the whole linear heap before the
+	 * GPU runs this frame's commands, as it does for the vertex scratch. */
 	bind_vertices( buttons );
 	const float rows[ 2 ][ 4 ] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f } };
 	set_rows( rows, 2 );
@@ -343,17 +358,53 @@ void AutomapGpu::draw( const AutomapFrame &f )
 		if( lod < 0 || lod >= amap::NUM_LODS )
 			lod = amap::LOD_MEDIUM;
 		C3D_SetScissor( GPU_SCISSOR_NORMAL, AMAP_SCISSOR_X0, AMAP_SCISSOR_Y0, AMAP_SCISSOR_X1, AMAP_SCISSOR_Y1 );
-		set_rows( f.map_rows, 3 );
+		set_rows( f.map_rows, 3, f.clip_row );
 
-		/* 1. fills */
+		/* 1. fills: the visible groups' parts, contiguous ones as one draw */
 		set_palette( AMAP_FILL_ALPHA, 1.0f, AMAP_FILL_MIN_FADE );
-		for( int b = 0; b < m->num_batches; b++ )
+		if( f.fill_order )
 		{
-			const amap::Batch &bt = m->batches[ b ];
-			if( bt.fill_count == 0 )
-				continue;
-			bind_vertices( m->data + bt.vertex_offset );
-			C3D_DrawElements( GPU_TRIANGLES, bt.fill_count, C3D_UNSIGNED_SHORT, m->data + bt.fill_offset );
+			int run_batch = -1;
+			u32 run_first = 0, run_count = 0;
+			for( int i = 0; i <= f.num_fill_order; i++ )
+			{
+				const amap::Part *pt = nullptr;
+				if( i < f.num_fill_order )
+				{
+					pt = &m->parts[ f.fill_order[ i ] ];
+					if( !( f.visible[ pt->group >> 5 ] & ( 1u << ( pt->group & 31 ) ) ) || pt->fill_count == 0 )
+						continue;
+					if( run_count && pt->batch == run_batch && pt->fill_first == run_first + run_count )
+					{
+						run_count += pt->fill_count;
+						continue;
+					}
+				}
+				if( run_count )
+				{
+					const amap::Batch &bt = m->batches[ run_batch ];
+					bind_vertices( m->data + bt.vertex_offset );
+					C3D_DrawElements( GPU_TRIANGLES, run_count, C3D_UNSIGNED_SHORT, m->data + bt.fill_offset + run_first * 2 );
+				}
+				run_count = 0;
+				if( pt )
+				{
+					run_batch = pt->batch;
+					run_first = pt->fill_first;
+					run_count = pt->fill_count;
+				}
+			}
+		}
+		else
+		{
+			for( int b = 0; b < m->num_batches; b++ )
+			{
+				const amap::Batch &bt = m->batches[ b ];
+				if( bt.fill_count == 0 )
+					continue;
+				bind_vertices( m->data + bt.vertex_offset );
+				C3D_DrawElements( GPU_TRIANGLES, bt.fill_count, C3D_UNSIGNED_SHORT, m->data + bt.fill_offset );
+			}
 		}
 		if( f.current_group >= 0 && f.current_group < m->num_groups )
 		{
@@ -376,7 +427,7 @@ void AutomapGpu::draw( const AutomapFrame &f )
 		C3D_FVUnifSet( GPU_GEOMETRY_SHADER, AMAP_G_SCREEN, AMAP_CLIP_PX_X, AMAP_CLIP_PX_Y, AMAP_CLIP_PX_X_INV, AMAP_CLIP_PX_Y_INV );
 		C3D_FVUnifSet( GPU_GEOMETRY_SHADER, AMAP_G_CONSTS, 0.0f, 1.0f, 0.0f, 0.0f );
 		C3D_FVUnifSet( GPU_VERTEX_SHADER, AMAP_U_CONSTS, 0.0f, 1.0f, 0.0f, 0.0f );
-		set_rows( f.map_rows, 3 );
+		set_rows( f.map_rows, 3, f.clip_row );
 		C3D_FVUnifSet( GPU_GEOMETRY_SHADER, AMAP_G_WIDTH, AMAP_MAJOR_HALF_WIDTH, 1.0e-6f, 0.0f, 0.0f );
 		set_palette( 1.0f, AMAP_MAJOR_BRIGHT, AMAP_EDGE_MIN_FADE );
 		for( int b = 0; b < m->num_batches; b++ )

@@ -36,6 +36,7 @@ constexpr int AUTOMAP_MAP_BOTTOM = 188;		/* exclusive */
 constexpr int AUTOMAP_STATUS_TOP = 188;
 constexpr int AUTOMAP_TOOLBAR_TOP = 208;
 constexpr int AUTOMAP_MAX_BUTTONS = 6;
+constexpr int AUTOMAP_MAX_PARTS = 256;			/* view culling covers this many */
 
 /* One toolbar / tab button, logical pixels, [x0, x1) x [y0, y1). */
 struct AutomapButton {
@@ -48,6 +49,13 @@ struct AutomapButton {
 struct AutomapFrame {
 	const amap::Map	*map;			/* nullptr: buttons only */
 	float			map_rows[ 3 ][ 4 ];	/* -> logical x, logical y, depth / fade span */
+	float			clip_row[ 4 ];	/* -> depth / clip span: |value| > 1 is clipped */
+	/* View culling of the fills: the parts in (batch, first index) order
+	 * and a bit per group that can reach the map rectangle within the
+	 * depth range. fill_order nullptr: draw every batch whole. */
+	const u16		*fill_order;
+	int				num_fill_order;
+	u32				visible[ ( amap::MAX_GROUPS + 31 ) / 32 ];
 	int				lod;			/* amap::LOD_* */
 	int				current_group;	/* brightened room, -1: none */
 	bool			marker;			/* draw the bike marker */

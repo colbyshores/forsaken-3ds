@@ -34,6 +34,8 @@
  * changes together), with LOD_HYSTERESIS either side of each threshold.
  * The far limit of the zoom fits every room's bounds as seen from the
  * bike's current position; pressing - past it pins the zoom to that fit.
+ * Below the FAR level only geometry within CLIP_SPAN depth-fade spans of
+ * the bike is drawn (a conservative depth range, clipped on the GPU).
  *
  * Touch. One owner per contact, decided on stylus-down: a toolbar button
  * first, then the map. A map contact becomes a drag after DRAG_DEADZONE
@@ -83,6 +85,7 @@ constexpr float UPP_DEFAULT_MIN = 6.0F;
 constexpr float UPP_DEFAULT_MAX = 12.0F;
 constexpr float LOD_HYSTERESIS = 1.12F;
 constexpr float FADE_SPAN = 2.0F;			/* map half-heights of view depth to fade over */
+constexpr float CLIP_SPAN = 1.25F;			/* fade spans of view depth drawn at all (not FAR) */
 constexpr u64 REPEAT_DELAY_MS = 400;
 constexpr u64 REPEAT_MS = 110;
 constexpr long MAX_AMAP_BYTES = 4 * 1024 * 1024;
@@ -158,6 +161,7 @@ class Automap {
 	void reset_view();
 	void read_title( int level );
 	float fit_upp() const;
+	void cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], const float f[ 3 ], bool depth_limited ) const;
 	void update_lod();
 	void press( Button b );
 	static const ButtonDef *button_def( Button b );
@@ -174,6 +178,8 @@ class Automap {
 	u_int32_t source_length = 0;
 	u_int32_t source_digest = 0;
 	float default_upp = 8.0F;
+	u16 fill_order[ AUTOMAP_MAX_PARTS ] = {};	/* parts by (batch, first fill index) */
+	int num_fill_order = 0;
 
 	bool map_mode = true;
 	float yaw = DEFAULT_YAW;
@@ -298,6 +304,29 @@ void Automap::load( int level )
 	GSPGPU_FlushDataCache( file, (u32)size );
 	available = true;
 
+	/* The parts in the order their fills lie in the batches, for drawing
+	 * the visible ones as contiguous runs (insertion sort; a level has
+	 * about one part per group). More parts than that: no culling. */
+	num_fill_order = 0;
+	if( map.num_parts <= AUTOMAP_MAX_PARTS )
+	{
+		for( int i = 0; i < map.num_parts; i++ )
+		{
+			const amap::Part &p = map.parts[ i ];
+			int j = num_fill_order;
+			while( j > 0 )
+			{
+				const amap::Part &q = map.parts[ fill_order[ j - 1 ] ];
+				if( q.batch < p.batch || ( q.batch == p.batch && q.fill_first <= p.fill_first ) )
+					break;
+				fill_order[ j ] = fill_order[ j - 1 ];
+				j--;
+			}
+			fill_order[ j ] = (u16)i;
+			num_fill_order++;
+		}
+	}
+
 	/* Default zoom: a few rooms across, from the level's own scale (the
 	 * generator's FAR threshold is a quarter of the whole-level fit). */
 	default_upp = clampf( map.lod_upp_far * 0.6F, UPP_DEFAULT_MIN, UPP_DEFAULT_MAX );
@@ -355,6 +384,38 @@ float Automap::fit_upp() const
 		ext_y = maxf( ext_y, py );
 	}
 	return maxf( ext_x / MAP_HALF_W, ext_y / MAP_HALF_H );
+}
+
+/* Which groups can reach the map rectangle: each group's box, projected
+ * (centre plus the box's half extents along each screen axis), against
+ * the rectangle and, below the FAR level, the clipped depth range. */
+void Automap::cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], const float f[ 3 ], bool depth_limited ) const
+{
+	float inv = 1.0F / upp;
+	float depth_max = CLIP_SPAN * FADE_SPAN * MAP_HALF_H * upp;
+	for( int g = 0; g < map.num_groups; g++ )
+	{
+		const amap::Group &gr = map.groups[ g ];
+		float c[ 3 ], h[ 3 ];
+		for( int k = 0; k < 3; k++ )
+		{
+			c[ k ] = map.origin[ k ] + ( gr.min[ k ] + gr.max[ k ] ) * 0.5F * map.scale - ship_pos[ k ];
+			h[ k ] = ( gr.max[ k ] - gr.min[ k ] ) * 0.5F * map.scale;
+		}
+		float sx = ( c[ 0 ] * r[ 0 ] + c[ 1 ] * r[ 1 ] + c[ 2 ] * r[ 2 ] ) * inv;
+		float sy = ( c[ 0 ] * u[ 0 ] + c[ 1 ] * u[ 1 ] + c[ 2 ] * u[ 2 ] ) * inv;
+		float ex = ( h[ 0 ] * fabsf( r[ 0 ] ) + h[ 1 ] * fabsf( r[ 1 ] ) + h[ 2 ] * fabsf( r[ 2 ] ) ) * inv;
+		float ey = ( h[ 0 ] * fabsf( u[ 0 ] ) + h[ 1 ] * fabsf( u[ 1 ] ) + h[ 2 ] * fabsf( u[ 2 ] ) ) * inv;
+		bool vis = fabsf( sx ) <= MAP_HALF_W + 4.0F + ex && fabsf( sy ) <= MAP_HALF_H + 4.0F + ey;
+		if( vis && depth_limited )
+		{
+			float d = c[ 0 ] * f[ 0 ] + c[ 1 ] * f[ 1 ] + c[ 2 ] * f[ 2 ];
+			float ez = h[ 0 ] * fabsf( f[ 0 ] ) + h[ 1 ] * fabsf( f[ 1 ] ) + h[ 2 ] * fabsf( f[ 2 ] );
+			vis = fabsf( d ) <= depth_max + ez;
+		}
+		if( vis )
+			fr.visible[ g >> 5 ] |= 1u << ( g & 31 );
+	}
 }
 
 void Automap::update_lod()
@@ -656,6 +717,11 @@ void Automap::draw_bottom()
 		float s = map.scale;
 		float inv = 1.0F / upp;
 		float span_inv = 1.0F / ( FADE_SPAN * MAP_HALF_H * upp );
+		/* Depth range: at close and medium zoom only the layers within
+		 * CLIP_SPAN fade spans of the bike reach the rasteriser (the rest
+		 * would be faded to the minimum, under many translucent layers,
+		 * and cost fill rate); the whole-level view clips nothing. */
+		float clip_inv = lod == amap::LOD_FAR ? 0.0F : span_inv / CLIP_SPAN;
 		float o[ 3 ];
 		for( int k = 0; k < 3; k++ )
 			o[ k ] = map.origin[ k ] - ship_pos[ k ];
@@ -670,8 +736,17 @@ void Automap::draw_bottom()
 		fr.map_rows[ 0 ][ 3 ] = MAP_CX + ( o[ 0 ] * r[ 0 ] + o[ 1 ] * r[ 1 ] + o[ 2 ] * r[ 2 ] ) * inv;
 		fr.map_rows[ 1 ][ 3 ] = MAP_CY - ( o[ 0 ] * u[ 0 ] + o[ 1 ] * u[ 1 ] + o[ 2 ] * u[ 2 ] ) * inv;
 		fr.map_rows[ 2 ][ 3 ] = ( o[ 0 ] * f[ 0 ] + o[ 1 ] * f[ 1 ] + o[ 2 ] * f[ 2 ] ) * span_inv;
+		for( int k = 0; k < 3; k++ )
+			fr.clip_row[ k ] = f[ k ] * s * clip_inv;
+		fr.clip_row[ 3 ] = ( o[ 0 ] * f[ 0 ] + o[ 1 ] * f[ 1 ] + o[ 2 ] * f[ 2 ] ) * clip_inv;
 		fr.map = &map;
 		fr.lod = lod;
+		if( num_fill_order == map.num_parts && num_fill_order > 0 )
+		{
+			fr.fill_order = fill_order;
+			fr.num_fill_order = num_fill_order;
+			cull( fr, r, u, f, lod != amap::LOD_FAR );
+		}
 		fr.current_group = ship_stale ? -1 : ship_group;
 		/* Marker: marker units are pixels along the bike's own axes. */
 		fr.marker = have_ship;
