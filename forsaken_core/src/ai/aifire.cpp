@@ -4,7 +4,9 @@
  * closes back to SCAN when the player is lost. AI_UPDATEGUNS, called by most
  * modes, aims each GUNOBJECT at the target with look-ahead and fires it on
  * reload (single shots or bursts); it fires only while AI_ICANSEEPLAYER is
- * set, except for SPLINE and JUMP_AI enemies.
+ * set, except for SPLINE and JUMP_AI enemies. A shot leaves along the gun's
+ * forward; Remaster guns can instead fire straight at the target (AutoAim)
+ * or along their FIREPOS direction (GunShotDir).
  */
 
 #include	<stdio.h>
@@ -83,6 +85,35 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 	AI_UPDATEGUNS( Enemy );
 }
 
+/* the direction a gun's shot leaves in: the gun's forward (1998); for a
+ * Remaster gun with AutoAim, straight from the muzzle at the target, and with
+ * FireAlongFirePosDir, along the gun-relative FIREPOS direction
+ * (kexForsakenAIBrain::UpdateGuns, ForsakenEx 0x5d5710) */
+[[gnu::always_inline]] static inline void GunShotDir( ENEMY * Enemy, GUNOBJECT * GObject, FIREPOS * FirePosPnt, VECTOR & FireOffset, OBJECT * TObject, VECTOR & TempVector )
+{
+#ifdef EDITION_REMASTER
+	if( GunTypes[GObject->Type].AutoAim )
+	{
+		TempVector.x = TObject->Pos.x - ( Enemy->Object.Pos.x + FireOffset.x );
+		TempVector.y = TObject->Pos.y - ( Enemy->Object.Pos.y + FireOffset.y );
+		TempVector.z = TObject->Pos.z - ( Enemy->Object.Pos.z + FireOffset.z );
+		if( ( TempVector.x * TempVector.x ) + ( TempVector.y * TempVector.y ) + ( TempVector.z * TempVector.z ) > 1.0F )
+		{
+			NormaliseVector( &TempVector );
+			return;
+		}
+	}
+	else if( GunTypes[GObject->Type].FireAlongFirePosDir )
+	{
+		ApplyMatrix( &GObject->Mat, &FirePosPnt->Dir[GObject->FirePosCount], &TempVector );
+		return;
+	}
+#else
+	(void) Enemy; (void) FirePosPnt; (void) FireOffset; (void) TObject;
+#endif
+	ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
+}
+
 /*===================================================================
 	Procedure	:	Update an Enemies Guns...
 	Input		:	ENEMY * Enemy
@@ -155,7 +186,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 				if( GObject->ReloadTime <= 0.0F && ( (( ( GObject->AI_Angle.x < GunTypes[GObject->Type].BurstAngle && GObject->AI_Angle.x > -GunTypes[GObject->Type].BurstAngle )
 					&& ( GObject->AI_Angle.y < GunTypes[GObject->Type].BurstAngle && GObject->AI_Angle.y > -GunTypes[GObject->Type].BurstAngle ) )  ) || GObject->Type == GUN_MetaTankMain ) )
 				{
-					ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
+					GunShotDir( Enemy, GObject, FirePosPnt, FireOffset, TObject, TempVector );
 					ApplyMatrix( &GObject->Mat, &SlideUp, &TempUpVector );
 
 					if( !(Enemy->Object.Flags & SHIP_Scattered ) && (!GunTypes[GObject->Type].Range || ( DistanceVector2Vector( &TObject->Pos , &Enemy->Object.Pos) < GunTypes[GObject->Type].Range ) ))
@@ -225,7 +256,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 					}
 					if( !(Enemy->Object.Flags & SHIP_Scattered ) &&GObject->ReloadTime <= 0.0F )
 					{
-						ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
+						GunShotDir( Enemy, GObject, FirePosPnt, FireOffset, TObject, TempVector );
 						ApplyMatrix( &GObject->Mat, &SlideUp, &TempUpVector );
 
 						if(Enemy->Object.ControlType == ENEMY_CONTROLTYPE_TURRET_AI)

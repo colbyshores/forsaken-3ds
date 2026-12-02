@@ -128,4 +128,10 @@ struct GUNTYPE
 	bool				PrimarySecondary;	// False for Primary True for Secondary...
 	BYTE				WeaponType;			// which weapon do I Fire...
 	bool				PreciseRotation;	// How Precies should I rotate...
+#ifdef EDITION_REMASTER
+	/* Forsaken Remastered gun options (defs/enemyGuns.txt); false in every
+	 * 1998 entry, which leaves them unset. */
+	bool				AutoAim;			// bAutoAim: each shot leaves the muzzle straight at the target
+	bool				FireAlongFirePosDir;	// the shot leaves along the FIREPOS direction (KEX always does), not the gun's forward
+#endif
 };
