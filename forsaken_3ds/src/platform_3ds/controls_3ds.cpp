@@ -156,6 +156,9 @@ void ButtonMap::apply_defaults(bool is_n3ds)
 
 	/* Sticks are not swapped by default: C-stick moves, circle pad looks. */
 	controls.swap_sticks = 0;
+	/* Reset to Default shows Invert Look Pitch Off; init() replaces this
+	 * with Legacy until the file makes a choice. */
+	controls.invert_look_pitch = LookPitchInvert::Off;
 }
 
 void ButtonMap::parse_line(char *line)
@@ -186,6 +189,8 @@ void ButtonMap::parse_line(char *line)
 		}
 	}
 	if      (strcasecmp(key, "swap_sticks") == 0) controls.swap_sticks = atoi(val) ? 1 : 0;
+	/* A malformed value leaves the earlier choice (else Legacy) in place. */
+	else if (strcasecmp(key, "invert_look_pitch") == 0) look_pitch_parse(val, &controls.invert_look_pitch);
 }
 
 void ButtonMap::init(bool is_n3ds)
@@ -195,6 +200,9 @@ void ButtonMap::init(bool is_n3ds)
 
 	defaults_is_n3ds = is_n3ds;
 	apply_defaults(is_n3ds);
+	/* No invert_look_pitch line (a file from before the option, or no
+	 * file) keeps the pilot's own look-pitch direction. */
+	controls.invert_look_pitch = LookPitchInvert::Legacy;
 
 	f = fopen(CFG_PATH, "r");
 	if (!f) return;  /* no save → defaults persist */
@@ -217,6 +225,10 @@ void ButtonMap::save() const
 		fprintf(f, "%s=%s\n", k_action_names[i], button_name(controls.button[i]));
 	}
 	fprintf(f, "swap_sticks=%d\n", controls.swap_sticks);
+	/* Only a choice the player made: Legacy stays unwritten, so the look
+	 * pitch keeps following the pilot's flag. */
+	if (controls.invert_look_pitch != LookPitchInvert::Legacy)
+		fprintf(f, "invert_look_pitch=%d\n", (int)controls.invert_look_pitch);
 	fclose(f);
 }
 
@@ -463,6 +475,7 @@ u32 controls_3ds_button(controls_action_t action)
 }
 
 int controls_3ds_swap_sticks(void)     { return g_buttons.get().swap_sticks; }
+LookPitchInvert controls_3ds_look_pitch_invert(void) { return g_buttons.get().invert_look_pitch; }
 
 bool controls_3ds_menu_is_open(void) { return g_menu.is_open(); }
 void controls_3ds_render_overlay(void) { g_menu.render(); }

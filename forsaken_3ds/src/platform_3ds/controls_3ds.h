@@ -16,6 +16,7 @@
  */
 
 #include "util/platform.h"
+#include "input/look_pitch.h"
 
 
 #ifdef __3DS__
@@ -57,10 +58,16 @@ struct controls_3ds_t {
 
 	/* Analog stick mapping is fixed: the C-stick drives movement
 	 * (thrust + strafe) and the circle pad drives look (yaw + pitch), routed
-	 * in input_3ds.cpp into the engine axes bound in config.cpp. The only
-	 * stick option is swap_sticks, which exchanges the two sticks' roles
-	 * (so the circle pad moves and the C-stick looks). */
+	 * in input_3ds.cpp into the engine axes bound in config.cpp.
+	 * swap_sticks exchanges the two sticks' roles (so the circle pad moves
+	 * and the C-stick looks). */
 	int swap_sticks;         /* 1 = circle pad and C-stick exchange roles */
+
+	/* Invert Look Pitch (controls.cfg invert_look_pitch=0|1). Legacy means
+	 * neither the file nor the overlay has made a choice: the look pitch
+	 * follows the pilot's joystick Y-axis inverted flag, as it did before
+	 * the option existed (input/look_pitch.h). */
+	LookPitchInvert invert_look_pitch = LookPitchInvert::Legacy;
 };
 
 /* Initialize bindings: load defaults (platform-aware), then overlay
