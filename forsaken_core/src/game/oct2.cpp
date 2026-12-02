@@ -2835,43 +2835,48 @@ char NodeName[256];
 	}
 
 	{
-		RENDEROBJECT ro;
-		TEXTUREGROUP ro_groups[MAX_TEXTURE_GROUPS];
-		ZERO_STACK_MEM(ro);
-		ro.textureGroups = ro_groups;
-		FSCreateDynamic2dVertexBuffer(&ro, BATCH_BUFFER_VERTS);
-		FSCreateIndexBuffer(&ro, BATCH_BUFFER_VERTS * 3);
-
-
-		CenterPrint4x5Text( "Pickups Left   " , (render_info.window_size.cy>>1)-(FontHeight<<2), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Pickups , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<2), 2 );
-
-		CenterPrint4x5Text( "RegenSlots Left" , (render_info.window_size.cy>>1)-(FontHeight<<1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].RegenSlots , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<1), 2 );
-
-		CenterPrint4x5Text( "Mines Left     " , (render_info.window_size.cy>>1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Mines , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1), 2 );
-
-		CenterPrint4x5Text( "Triggers Left  " , (render_info.window_size.cy>>1)+(FontHeight<<1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Triggers , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<1), 2 );
-
-		CenterPrint4x5Text( "TrigVars Left  " , (render_info.window_size.cy>>1)+(FontHeight<<2), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].TrigVars , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<2), 2 );
-
-
-		DisplayNonSolidScrPolys(&ro);
-		DisplaySolidScrPolys(&ro);
-		FSReleaseRenderObject(&ro);
-		// lock rendering to lower fps to stop tearing on loading screen
+		// The progress screen of a late join, drawn ten times a second in a
+		// frame of its own. It used to be drawn on every pass with no frame
+		// open, presenting only every tenth of a second: on the 3DS the
+		// draws piled into the GPU command buffer between frames until
+		// GPUCMD_AddInternal broke (svcBreak) while the host's lists came
+		// in; on the PC nothing showed.
+		constexpr auto LOADING_SCREEN_FPS = 1.0f / 10.0f;
+		static float counter = LOADING_SCREEN_FPS;
+		counter += real_framelag;
+		if(counter > LOADING_SCREEN_FPS)
 		{
-			constexpr auto LOADING_SCREEN_FPS = 1.0f / 10.0f;
-			static float counter = LOADING_SCREEN_FPS;
-			counter += real_framelag;
-			if(counter > LOADING_SCREEN_FPS)
+			counter = 0;
+			if( FSBeginScene() )
 			{
-				render_flip(&render_info);
-				counter = 0;
+				RENDEROBJECT ro;
+				TEXTUREGROUP ro_groups[MAX_TEXTURE_GROUPS];
+				ZERO_STACK_MEM(ro);
+				ro.textureGroups = ro_groups;
+				FSCreateDynamic2dVertexBuffer(&ro, BATCH_BUFFER_VERTS);
+				FSCreateIndexBuffer(&ro, BATCH_BUFFER_VERTS * 3);
+
+				CenterPrint4x5Text( "Pickups Left   " , (render_info.window_size.cy>>1)-(FontHeight<<2), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Pickups , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<2), 2 );
+
+				CenterPrint4x5Text( "RegenSlots Left" , (render_info.window_size.cy>>1)-(FontHeight<<1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].RegenSlots , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<1), 2 );
+
+				CenterPrint4x5Text( "Mines Left     " , (render_info.window_size.cy>>1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Mines , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1), 2 );
+
+				CenterPrint4x5Text( "Triggers Left  " , (render_info.window_size.cy>>1)+(FontHeight<<1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Triggers , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<1), 2 );
+
+				CenterPrint4x5Text( "TrigVars Left  " , (render_info.window_size.cy>>1)+(FontHeight<<2), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].TrigVars , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<2), 2 );
+
+				DisplayNonSolidScrPolys(&ro);
+				DisplaySolidScrPolys(&ro);
+				FSReleaseRenderObject(&ro);
+				FSEndScene();
 			}
+			render_flip(&render_info);
 		}
 		ScreenPolyProcess();
 	}
