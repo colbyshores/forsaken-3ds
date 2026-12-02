@@ -211,6 +211,12 @@ struct ENEMY_TYPES {
 	//	bool	DoIBank;					// When Turning Left and Right Do I Bank???
 
 	struct	AI_BEHAVIOUR Behave;
+
+#ifdef EDITION_REMASTER
+	/* Entries in AnimSeqs, for the level trigger event that sets an
+	 * enemy's sequence (EVENT_SetEnemyAnimSeq); 0 = the event is ignored. */
+	int16_t	NumAnimSeqs;
+#endif
 };
 
 
