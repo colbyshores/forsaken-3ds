@@ -5958,6 +5958,13 @@ void ProcessEnemies( void )
 					GunObject->BurstTime -= framelag;
 					if( GunObject->BurstTime < 0.0F )
 						GunObject->BurstTime = 0.0F;
+#ifdef EDITION_REMASTER
+					/* Remaster: aim angles cleared every tick
+					 * (kexForsakenEnemy::Tick @005f3f80), so a precise
+					 * gun only turns on frames the brain aimed it. */
+					GunObject->AI_Angle.x = 0.0F;
+					GunObject->AI_Angle.y = 0.0F;
+#endif
 
 					if( !GetLastCompDispMatrix( &Enemy->Object, &GunObject->Mat, &GunObject->InvMat, &GunObject->FirePos , GunObject->GunNum) )
 					{
