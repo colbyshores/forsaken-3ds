@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -55,7 +55,45 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 	$(CXX) $(CXXFLAGS) -o $@ test_clipmath.cpp -lm
 	./test_clipmath
 
+# test_net_wire: the multiplayer wire format. Byte fixtures (encode and
+# decode) on the host, then the layout manifest of every wire record -- the
+# transport's channel-0 records and the 33 game messages -- from the host
+# compiler and from the 3DS compiler with the 3DS flags, each diffed against
+# the desktop golden (net_wire_manifest.golden, captured at f267f915). The 3DS
+# numbers come out of a compiled object: objcopy extracts its .netwire
+# section, net_wire_manifest --values prints it. Without devkitARM only the
+# host half runs. ARM_FLAGS mirrors Makefile.3ds's ARCH and code flags.
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+ARM_CXX := $(DEVKITARM)/bin/arm-none-eabi-g++
+ARM_OBJCOPY := $(DEVKITARM)/bin/arm-none-eabi-objcopy
+ARM_FLAGS := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 \
+	-ffunction-sections -fdata-sections -fno-math-errno -D__3DS__ \
+	-DLUA_USE_APICHECK -DGPU_LIGHTING -DEDITION_REMASTER \
+	-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	-I$(CORE) -I../forsaken_3ds/src -I$(DEVKITPRO)/portlibs/3ds/include -I$(DEVKITPRO)/libctru/include
+NET_WIRE_DEPS := net_wire_layout.def net_wire_values.h net_wire_values.cpp net_wire_manifest.golden \
+	$(CORE)/net/networking.h $(CORE)/net/p2p_wire.h
+
+test_net_wire: test_net_wire.cpp net_wire_manifest.cpp $(NET_WIRE_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ test_net_wire.cpp
+	./test_net_wire
+	$(CXX) $(CXXFLAGS) -o net_wire_manifest net_wire_manifest.cpp net_wire_values.cpp
+	./net_wire_manifest > net_wire_manifest.host.txt
+	diff -u net_wire_manifest.golden net_wire_manifest.host.txt
+	@echo "test_net_wire: host layout matches the desktop golden"
+ifneq ($(wildcard $(ARM_CXX)),)
+	$(ARM_CXX) $(ARM_FLAGS) -c -o net_wire_values.arm.o net_wire_values.cpp
+	$(ARM_OBJCOPY) -O binary -j .netwire net_wire_values.arm.o net_wire_values.arm.bin
+	./net_wire_manifest --values net_wire_values.arm.bin > net_wire_manifest.arm.txt
+	diff -u net_wire_manifest.golden net_wire_manifest.arm.txt
+	@echo "test_net_wire: 3DS (devkitARM) layout matches the desktop golden"
+else
+	@echo "test_net_wire: devkitARM not found at $(DEVKITARM); 3DS layout NOT checked"
+endif
+
 clean:
 	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+	rm -f test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire
