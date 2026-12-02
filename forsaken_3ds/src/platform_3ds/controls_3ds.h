@@ -10,9 +10,11 @@
  * binds; the two must stay in lockstep. The remap menu is not modal: the
  * pause menu opens it, oct2.cpp draws it each frame on the bottom screen,
  * and controls_3ds_handle_input swallows HID input while it is open.
- * The analog sticks have one option, Swap Sticks (circle pad <-> C-stick
- * roles), edited in the same overlay; the stick->axis routing itself is
- * fixed (C-stick = movement, circle pad = look) in input_3ds.cpp.
+ * The analog sticks have two options, edited in the same overlay: Swap
+ * Sticks (circle pad <-> C-stick roles) and Invert Look Pitch (the look
+ * stick's up/down, applied by ReadJoystickInput, input/look_pitch.h); the
+ * stick->axis routing itself is fixed (C-stick = movement, circle pad =
+ * look) in input_3ds.cpp.
  */
 
 #include "util/platform.h"
