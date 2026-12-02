@@ -468,7 +468,7 @@ GUNTYPE	GunTypes[] = {
 		0.0F,	//Range
 		2,		//PowerLevel
 		false,	// Primary
-		NME_LIGHTNING,	//WeaponType — KEX EnemyLightningManmek is weaponID 14
+		NME_MANMECH_LIGHTNING,	//WeaponType — KEX EnemyLightningManmek (primary.cpp weapon 21)
 		false,	//PreciseRotation
 		true,	//AutoAim — KEX bAutoAim
 		false,	//FireAlongFirePosDir

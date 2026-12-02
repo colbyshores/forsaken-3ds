@@ -12,7 +12,8 @@
  *
  * Guns (defs/enemyGuns.txt, GunTypes[] in enemies.cpp): gun 0 is
  * Gun_Manmech on the right arm and gun 1 Gun_Manmech on the left arm
- * (EnemyLightningManmek: NME_LIGHTNING fired straight at the target, AutoAim);
+ * (EnemyLightningManmek: NME_MANMECH_LIGHTNING fired straight at the target,
+ * AutoAim);
  * gun 2 is Gun_ManmechCannon on the top cannon (EnemySolaris:
  * SOLARISMISSILE launched along the cannon's fire direction, which points
  * mostly up). There is no turret base component, so each gun only pitches,
