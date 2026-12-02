@@ -338,5 +338,53 @@ class AutomapTests(unittest.TestCase):
         self.assertLessEqual(len(out), bound)
 
 
+def write_fixtures(out_dir):
+    """Companions for the C++ reader test (tests/test_amap_format.cpp): for
+    each fixture NAME, NAME.mxv, NAME.amap and NAME.txt with what the reader
+    must find (counts, source identity, per-batch ranges, sample vertices in
+    world units)."""
+    t = AutomapTests()
+    fixtures = {'doorway': t.doorway_level()}
+    n = 35000
+    verts, tris = [], []
+    for i in range(n):
+        verts += [(float(i * 4), 0.0, 0.0), (float(i * 4), 0.0, 64.0)]
+    for i in range(n - 1):
+        a, b, c, d = 2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1
+        tris += [(a, b, c), (a, c, d)]
+    meshes = []
+    step = 17500
+    for m in range(0, n - 1, step):
+        lo, hi = m, min(n, m + step + 1)
+        meshes.append((verts[2 * lo:2 * hi],
+                       [(a - 2 * lo, b - 2 * lo, c - 2 * lo) for a, b, c in tris[2 * lo:2 * (hi - 1)]]))
+    fixtures['big'] = mxv([meshes])
+    os.makedirs(out_dir, exist_ok=True)
+    for name, src in fixtures.items():
+        out, _ = A.build_amap(src)
+        a = A.decode_amap(out, src)
+        with open(os.path.join(out_dir, name + '.mxv'), 'wb') as f:
+            f.write(src)
+        with open(os.path.join(out_dir, name + '.amap'), 'wb') as f:
+            f.write(out)
+        lines = ['source %d %u' % (len(src), A.fnv1a32(src)),
+                 'counts %d %d %d %d' % (len(a.groups), len(a.batches), len(a.parts), len(a.links)),
+                 'scale %.9g' % a.scale]
+        for b in a.batches:
+            lines.append('batch %d %d %d %d %d %d %d %d %d %d' % (
+                len(b.verts), len(b.fills), len(b.edges), b.major[0], b.major[1], b.major[2],
+                b.minor_first, b.minor[0], b.minor[1], b.minor[2]))
+        for bi, b in enumerate(a.batches):
+            for vi in (0, len(b.verts) // 2, len(b.verts) - 1):
+                w = A.amap_world(a, b.verts[vi])
+                lines.append('vertex %d %d %.6f %.6f %.6f %d' % (bi, vi, w[0], w[1], w[2], b.verts[vi][3]))
+        with open(os.path.join(out_dir, name + '.txt'), 'w') as f:
+            f.write('\n'.join(lines) + '\n')
+    print('fixtures written to %s' % out_dir)
+
+
 if __name__ == '__main__':
-    unittest.main(verbosity=1)
+    if len(sys.argv) == 3 and sys.argv[1] == '--write-fixtures':
+        write_fixtures(sys.argv[2])
+    else:
+        unittest.main(verbosity=1)

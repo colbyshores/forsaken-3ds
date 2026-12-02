@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_automap_gen
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_automap_gen test_amap_format
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -59,7 +59,16 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 test_automap_gen:
 	python3 ../tools/assets/test_automap_gen.py
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+# The 3DS companion reader (platform-independent) against companions the
+# generator writes for its fixtures.
+PLAT3DS := ../forsaken_3ds/src
+test_amap_format: test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp ../tools/assets/automap_gen.py ../tools/assets/test_automap_gen.py
+	python3 ../tools/assets/test_automap_gen.py --write-fixtures amap_fixtures
+	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp -lm
+	./test_amap_format amap_fixtures
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_automap_gen
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_amap_format
+	rm -rf amap_fixtures
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_automap_gen test_amap_format
