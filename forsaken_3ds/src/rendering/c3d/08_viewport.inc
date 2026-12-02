@@ -86,6 +86,26 @@ static void clear_sub_viewport_via_quad(void)
 	g_texenv.lastPhaseBucket    = -1;
 }
 
+/* C3D_RenderTargetClear outside a frame queues a GX memory fill that only
+ * runs with the next frame, and citro3d's GX command queue has a fixed
+ * number of slots: gxCmdQueueAdd svcBreaks (PANIC) when it is full. A
+ * screen that clears on every pass without opening a frame fills it -- the
+ * multiplayer "all players synching" wait (RenderStatusStartingMultiplayer-
+ * Synch, clear_black) did within about half a second on a joining 3DS.
+ * Between frames only the first of identical clears is queued; the rest
+ * would repeat the same fill. Clears inside a frame are untouched. */
+static void clear_target(C3D_RenderTarget *target, C3D_ClearBits bits, u32 color, u32 depth)
+{
+	if (!g_frame.inFrame)
+	{
+		if (g_frame.pendingClearTarget == target && g_frame.pendingClearBits == (u32)bits)
+			return;
+		g_frame.pendingClearTarget = target;
+		g_frame.pendingClearBits = (u32)bits;
+	}
+	C3D_RenderTargetClear(target, bits, color, depth);
+}
+
 bool FSClear(XYRECT *rect)
 {
 	(void)rect;
@@ -102,14 +122,14 @@ bool FSClear(XYRECT *rect)
 		return true;
 	}
 
-	C3D_RenderTargetClear(g_frame.targetCurrent, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
+	clear_target(g_frame.targetCurrent, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
 	return true;
 }
 
 bool FSClearBlack(void)
 {
 	if (!g_frame.targetCurrent) return true;
-	C3D_RenderTargetClear(g_frame.targetCurrent, C3D_CLEAR_COLOR, 0x000000FF, 0);
+	clear_target(g_frame.targetCurrent, C3D_CLEAR_COLOR, 0x000000FF, 0);
 	return true;
 }
 
@@ -117,7 +137,7 @@ bool FSClearDepth(XYRECT *rect)
 {
 	(void)rect;
 	if (g_frame.targetCurrent)
-		C3D_RenderTargetClear(g_frame.targetCurrent, C3D_CLEAR_DEPTH, 0, 0xFFFFFF);
+		clear_target(g_frame.targetCurrent, C3D_CLEAR_DEPTH, 0, 0xFFFFFF);
 	return true;
 }
 

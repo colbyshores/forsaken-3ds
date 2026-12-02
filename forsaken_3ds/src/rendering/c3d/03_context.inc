@@ -231,8 +231,9 @@ void FrameState::present()
 {
 	if (inFrame)
 	{
-		C3D_FrameEnd(0);
+		C3D_FrameEnd(0);	// runs the queue, fills queued between frames included
 		inFrame = false;
+		pendingClearTarget = nullptr;
 	}
 	/* Reset stereo state for next frame */
 	stereoFrame = false;
