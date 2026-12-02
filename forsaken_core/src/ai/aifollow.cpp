@@ -212,7 +212,16 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 	AI_UPDATEGUNS( Enemy );
 
 
-	if( (Enemy->Type == ENEMY_Legz) || (Enemy->Type == ENEMY_LEADER_Legz) )
+	/* Walk-cycle animation sped up by ground speed. The Remaster runs this
+	 * for its crawlers too (kexForsakenAIBrainCrawl::MODE_FollowPath
+	 * @005dba10: SetAnimSeq(0) when the sequence ends, anim speed
+	 * 0.5 + 2 * speed / maxSpeed.move); the Maldroid is the one Remaster
+	 * crawler whose walk sequence (MaldroidSeqs) has a length. */
+	if( (Enemy->Type == ENEMY_Legz) || (Enemy->Type == ENEMY_LEADER_Legz)
+#ifdef EDITION_REMASTER
+		|| (Enemy->Type == ENEMY_Boss_Maldroid)
+#endif
+		)
 	{
 		if( !Enemy->Object.Animating )
 		{

@@ -13,7 +13,8 @@
  *
  * - MaldroidSetupType: n64Enemies.txt kEnemy_Boss_Maldroid stats (shield
  *   12000, move 3.0, radius 300, view cone 180, ranges 512/6144, the ai.*
- *   flags and times), three guns and their fire and aim positions.
+ *   flags and times), three guns, their fire and aim positions, and the
+ *   one-sequence MaldroidSeqs (animSeq.txt: walk 0..4 s).
  * - MaldroidLoadSetup: the turret components and an upright spawn.
  *
  * Components. KEX resolves turretBaseComponent_N / turretGunComponent_N with
@@ -88,6 +89,14 @@ static VECTOR MaldroidRCannonAimPos = { 100.0F, 236.8F, 0.0F };
 static VECTOR MaldroidLCannonAimPos = { -100.0F, 236.8F, 0.0F };
 static VECTOR MaldroidRocketsAimPos = { 12.8F, 298.65216F, -80.44224F };
 
+/* defs/animSeq.txt MaldroidSeqs: one walk sequence, 0..4 s. The .cob's root
+ * carries a rotation key that runs to 999999 s, so the free-running clock
+ * (CurAnimSeq -1) would never wrap at 4 s; AI_CRAWL_FOLLOWPATH restarts this
+ * sequence when it ends, as MODE_FollowPath does with SetAnimSeq(0). */
+static ANIM_SEQ MaldroidSeqs[] = {
+	{ 0.0F * ANIM_SECOND, 4.0F * ANIM_SECOND },	// 0: walk
+};
+
 /* KEX gun -> component, as pre-order indices into maldroid.cob (-1: none). */
 static const int16_t MaldroidBaseFlat[ 3 ] = { 3, -1, -1 };
 static const int16_t MaldroidGunFlat[ 3 ] = { 8, 6, 5 };
@@ -95,6 +104,7 @@ static const int16_t MaldroidGunFlat[ 3 ] = { 8, 6, 5 };
 void MaldroidSetupType( ENEMY_TYPES & Type )
 {
 	Type.ModelFilename = "n64\\maldroid.cob";
+	Type.AnimSeqs = &MaldroidSeqs[ 0 ];
 
 	Type.NumOfGuns = 3;
 	Type.GunType[ 0 ] = GUN_MaldroidCannon;		// gun_1 Gun_Maldroid_R
