@@ -1909,6 +1909,57 @@ bool AmIInvulnerable( COMP_OBJ * Children, int16_t NumChildren, float Time )
 	return( false );
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:	Is a state property active?
+	Input		:	COMP_OBJ	*	Children
+				:	int16_t			NumChildren
+				:	float			Time
+				:	int16_t			State ( PROPSTATE_* )
+	Output		:	bool			true if a PROPTYPE_State property with
+									that value covers Time on any component
+	Notes		:	Port of Forsaken Remastered's
+					kexForsakenComponent::RecursiveIsStateSet @0x6e7ea0, which
+					kexForsakenEnemy::Tick @0x5f3f80 uses for states 6 and 8.
+					Same window test as AmIInvulnerable.
+===================================================================*/
+bool CompObjStateSet( COMP_OBJ * Children, int16_t NumChildren, float Time, int16_t State )
+{
+	int16_t				Count;
+	int16_t				Trans;
+	ANI_PROPERTY	*	PropData;
+	float				Start;
+
+	if( Children )
+	{
+		for( Count = 0; Count < NumChildren; Count++ )
+		{
+			for( Trans = 0; Trans < Children->NumTrans; Trans++ )
+			{
+				if( Children->Trans[ Trans ].Type != TRANS_PROPERTY )
+					continue;
+
+				Start = Children->Trans[ Trans ].TimeStart;
+
+				if( ( Time >= Start ) && ( Time < ( Start + Children->Trans[ Trans ].TimeDuration ) ) )
+				{
+					PropData = (ANI_PROPERTY *) Children->Trans[ Trans ].Data;
+
+					if( ( PropData->Type == PROPTYPE_State ) && ( PropData->Value == State ) )
+						return( true );
+				}
+			}
+
+			if( Children->NumChildren && CompObjStateSet( Children->Children, Children->NumChildren, Time, State ) )
+				return( true );
+
+			Children++;
+		}
+	}
+	return( false );
+}
+#endif
+
 /*===================================================================
 	Procedure	:	Save CompObj + Children
 	Input		:	FILE		*	FilePtr

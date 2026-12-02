@@ -8941,6 +8941,25 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 		Enemy->AIFlags |= AI_IVEBEENHITBYPLAYER;
 	}
 
+#ifdef EDITION_REMASTER
+	/* Forsaken Remastered's state 8 (kexForsakenEnemy::OnDamage @0x5ec150):
+	 * while the component animation has it active, a hit that would leave
+	 * no shield leaves 1 and fires the enemy's trigger mod once instead.
+	 * Boss_DreadNaught's "shields reactivate" phase depends on it. */
+	if( ( Enemy->Object.Shield <= 0.0F ) && Enemy->Object.Components &&
+		CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_NoDeath ) )
+	{
+		Enemy->Object.Shield = 1.0F;
+		if( Enemy->TriggerModPtr != nullptr )
+		{
+			ApplyTriggerMod( Enemy->TriggerModPtr );
+			Enemy->TriggerModPtr = nullptr;
+			Enemy->TriggerMod = INDEX_NONE;
+		}
+		return false;
+	}
+#endif
+
 	if( Enemy->Type == 	ENEMY_Boss_FleshMorph )
 	{
 		if( Random_Range( 20 ) > 15 )
