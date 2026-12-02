@@ -9,7 +9,9 @@
  * button slots 0-15 from the user-rebindable
  * bindings in controls_3ds.cpp (slot = controls_action_t); reports the D-pad
  * as POV hat 0; and fakes SDL key codes (RETURN, ESCAPE, arrows) for the
- * menus in input_buffer and _3ds_key_state. config.cpp maps those slots and
+ * menus in input_buffer and _3ds_key_state (A is RETURN and B is ESCAPE only
+ * while a menu is up; no button is RETURN in flight, where RETURN would open
+ * the chat menu). config.cpp maps those slots and
  * the hat to ship actions. The default bindings are A/B fire, X/Y thrust,
  * L/R strafe, and on New 3DS SELECT rear view, ZL nitro, ZR drop mine. The
  * Old 3DS has no ZL/ZR, so there SELECT is nitro (needed to finish SP level
@@ -337,14 +339,12 @@ bool HidPoller::poll()
 		 * to camera movement, which would override the D-pad POV hat weapon
 		 * selection.  D-pad menu navigation uses input_buffer (kDown events above). */
 		memset(_3ds_key_state, 0, sizeof(_3ds_key_state));
+		/* Only A drives RETURN, and only while a menu is up. send_msg is
+		 * bound to RETURN, so any button driving it in flight opens the chat
+		 * menu: SELECT once did, which broke holding SELECT for nitro (Old
+		 * 3DS) or its assigned action (New 3DS). SELECT now does only the
+		 * action bound to it; chat opens from its touch target. */
 		if ((kHeld & KEY_A) && menu_open)
-			_3ds_key_state[SDLK_RETURN] = 1;
-		/* SELECT drives the chat keyboard in gameplay: send_msg is bound to
-		 * RETURN, so holding SELECT (no menu up) raises the send_msg edge and
-		 * opens the quick-text menu — the keyboard now lives on SELECT, not A.
-		 * On New 3DS SELECT is also rear-view by default; rebind rear-view off
-		 * SELECT in the controls menu if you want chat without the overlap. */
-		if ((kHeld & KEY_SELECT) && !menu_open)
 			_3ds_key_state[SDLK_RETURN] = 1;
 		if ((kHeld & KEY_B) && menu_open)
 			_3ds_key_state[SDLK_ESCAPE] = 1;
