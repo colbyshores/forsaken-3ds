@@ -3792,11 +3792,19 @@ void ShockWave( VECTOR * Pos, float Radius, u_int16_t OwnerType, u_int16_t Owner
 							if( OwnerType == OWNER_ENEMY ) Damage *= NmeDamageModifier;
 
 							Enemy->Object.Shield -= Damage;
-							if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
-							if( Enemy->Object.Shield == 0 )
+#ifdef EDITION_REMASTER
+							/* KEX kexForsakenGame::ShockwaveDamage (0x60a060)
+							 * applies splash through OnDamage: the no-death
+							 * state holds here too. */
+							if( !EnemyNoDeathClamp( Enemy ) )
+#endif
 							{
-								CreateNewExplosion( &Enemy->Object.Pos, &Enemy->Object.DirVector, Enemy->Object.Group );
-								KillUsedEnemy( Enemy );
+								if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
+								if( Enemy->Object.Shield == 0 )
+								{
+									CreateNewExplosion( &Enemy->Object.Pos, &Enemy->Object.DirVector, Enemy->Object.Group );
+									KillUsedEnemy( Enemy );
+								}
 							}
 						}
 					}
@@ -4292,11 +4300,19 @@ void MissileShockWave( VECTOR * Pos, float Radius, u_int16_t Owner, float Center
 						Enemy->Object.ExternalForce.z = ( Recoil.z * framelag );
 
 						Enemy->Object.Shield -= Damage;
-						if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
-						if( Enemy->Object.Shield == 0 )
+#ifdef EDITION_REMASTER
+						/* KEX kexForsakenGame::ShockwaveDamage (0x60a060)
+						 * applies splash through OnDamage: the no-death
+						 * state holds here too. */
+						if( !EnemyNoDeathClamp( Enemy ) )
+#endif
 						{
-							CreateNewExplosion( &Enemy->Object.Pos, &Enemy->Object.DirVector, Enemy->Object.Group );
-							KillUsedEnemy( Enemy );
+							if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
+							if( Enemy->Object.Shield == 0 )
+							{
+								CreateNewExplosion( &Enemy->Object.Pos, &Enemy->Object.DirVector, Enemy->Object.Group );
+								KillUsedEnemy( Enemy );
+							}
 						}
 					}
 				}
