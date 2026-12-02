@@ -22,7 +22,7 @@ ARM11 only loads a ready-to-draw file.
      and duplicate triangles (a wall drawn from both sides is one surface),
      split T-junctions on open edges, and classify every edge from the faces
      on it, with normals derived from positions (file normals are ignored):
-       flat   both faces in one plane, unfolded    dropped (quad diagonals,
+       flat   fold below SOFT_DEG                  dropped (quad diagonals,
                                                      texture subdivisions)
        soft   SOFT_DEG..CREASE_DEG fold            minor contour (curved walls)
        crease >= CREASE_DEG                        major outline
@@ -35,15 +35,18 @@ ARM11 only loads a ready-to-draw file.
   3. Consecutive collinear kept edges of one class are merged into one
      segment. Each segment gets the coarsest detail level that still shows
      it: FAR, MEDIUM or CLOSE (a segment kept at FAR is also drawn at MEDIUM
-     and CLOSE). Rims and open edges are FAR, so doorways and connectivity
-     are drawn at every level; the fill triangles (every real surface) are
-     drawn at every level, so a corridor keeps its width and height in the
-     overview. In the orthographic map every group's projected size changes
-     together with the zoom, so detail by projected size is detail by
-     segment length against the zoom's units per pixel: the header carries
-     the zoom thresholds (units per pixel) at which the runtime moves between
-     levels, and a segment is kept at a level when it is at least
-     MIN_EDGE_PX pixels long at that level's finest zoom.
+     and CLOSE). Portal rims are always FAR, so doorways and connectivity
+     are drawn at every level; every other segment, open edges included,
+     gets the level its length earns, and minor contours are never FAR. The
+     fill triangles (every real surface) are drawn at every level, so a
+     corridor keeps its width and height in the overview where its short
+     outlines drop out. In the orthographic map every group's projected
+     size changes together with the zoom, so detail by projected size is
+     detail by segment length against the zoom's units per pixel: the
+     header carries the zoom thresholds (units per pixel) at which the
+     runtime moves between levels, and a segment is kept at a level when it
+     is at least MIN_EDGE_PX pixels long at the geometric middle of the zoom
+     band that level is drawn over (lod_keep_lengths).
   4. Colour: each group gets a height-palette coordinate from its centre
      height against the level's height range (widened to MIN_HEIGHT_RANGE
      so flat levels land mid-palette); the runtime maps it to red / amber /
@@ -151,8 +154,7 @@ RIM_SNAP = 2.0                  # portal vertex onto a group vertex (99.6% of
                                 # portal vertices are within 2 units of one)
 ONLINE_EPS = 0.25               # vertex on a segment (T-junction split)
 RIM_ON_EPS = 2.0                # open edge lying on a portal rim
-FLAT_DEG = 1.0
-SOFT_DEG = 5.0
+SOFT_DEG = 5.0                  # folds below this are flat (dropped)
 CREASE_DEG = 25.0
 FOLD_DEG = 179.0
 COLLINEAR_DEG = 1.0
