@@ -1948,8 +1948,8 @@ void ReceiveGameMessages( void )
 
 	DropPickupMsg = (DROPPICKUPMSG *)MsgPnt;
 #if DEBUG_PICKUPS
-	if( DropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], Messages[ DropPickupMsg->PickupInfo.Type ], &Names[ DropPickupMsg->WhoIAm ][ 0 ], DropPickupMsg->PickupInfo.IDCount );
-	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], Messages[ DropPickupMsg->PickupInfo.Type ], DropPickupMsg->PickupInfo.IDCount );
+	if( DropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], PickupMessage( DropPickupMsg->PickupInfo.Type ), &Names[ DropPickupMsg->WhoIAm ][ 0 ], DropPickupMsg->PickupInfo.IDCount );
+	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], PickupMessage( DropPickupMsg->PickupInfo.Type ), DropPickupMsg->PickupInfo.IDCount );
 #endif
 	InitOnePickup( &DropPickupMsg->PickupInfo.Pos, DropPickupMsg->PickupInfo.Group,
 					   &DropPickupMsg->PickupInfo.Dir, DropPickupMsg->PickupInfo.Speed,
@@ -1980,8 +1980,8 @@ void ReceiveGameMessages( void )
 	TempPickup.LifeCount = VeryShortDropPickupMsg->PickupInfo.LifeCount;
 	TempPickup.TriggerMod = VeryShortDropPickupMsg->PickupInfo.TriggerMod;
 #if DEBUG_PICKUPS
-	if( VeryShortDropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], Messages[ TempPickup.Type ], &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], TempPickup.IDCount );
-	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], Messages[ TempPickup.Type ], TempPickup.IDCount );
+	if( VeryShortDropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], PickupMessage( TempPickup.Type ), &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], TempPickup.IDCount );
+	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], PickupMessage( TempPickup.Type ), TempPickup.IDCount );
 #endif
 	InitOnePickup( &TempPickup.Pos, TempPickup.Group,
 					   &TempPickup.Dir, TempPickup.Speed,
@@ -2869,7 +2869,7 @@ void ReceiveGameMessages( void )
 		MissedPickups[ NumMissedPickups ].Type		= MPU_TYPE_INIT;
 		MissedPickups[ NumMissedPickups ].Struct	= &MissedInitPickups[ NumMissedInitPickups ];
 #if DEBUG_PICKUPS
-		DebugPrintf( "Added Init '%s' to Que\n", Messages[ DropPickupMsg->PickupInfo.Type ] );
+		DebugPrintf( "Added Init '%s' to Que\n", PickupMessage( DropPickupMsg->PickupInfo.Type ) );
 #endif
 		NumMissedInitPickups++;
 		NumMissedPickups++;
@@ -2911,7 +2911,7 @@ void ReceiveGameMessages( void )
 		MissedPickups[ NumMissedPickups ].Type		= MPU_TYPE_INIT;
 		MissedPickups[ NumMissedPickups ].Struct	= &MissedInitPickups[ NumMissedInitPickups ];
 #if DEBUG_PICKUPS
-		DebugPrintf( "Added Init '%s' to Que\n", Messages[ VeryShortDropPickupMsg->PickupInfo.Type ] );
+		DebugPrintf( "Added Init '%s' to Que\n", PickupMessage( VeryShortDropPickupMsg->PickupInfo.Type ) );
 #endif
 		NumMissedInitPickups++;
 		NumMissedPickups++;
@@ -3020,7 +3020,10 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 	l.mine_sections_left = me ? Ships[WhoIAm].Mines : 0;
 	l.trigger_sections_left = me ? Ships[WhoIAm].Triggers : 0;
 	l.trigvar_sections_left = me ? Ships[WhoIAm].TrigVars : 0;
-	l.pickup_types = MAXPICKUPTYPES;
+	l.pickup_types = PICKUP_Flag4 + 1;
+	l.pickup_n64_first = PICKUP_StablizerCrystal;
+	l.pickup_n64_last = PICKUP_BlackHoleGunPart4;
+	static_assert( PICKUP_BlackHoleGunPart4 < MAXPICKUPTYPES, "pickup tables cover the N64 types" );
 	l.bgobjects = MAXBGOBJECTS;
 	l.primary_weapons = TOTALPRIMARYWEAPONS;
 	l.secondary_weapons = TOTALSECONDARYWEAPONS;

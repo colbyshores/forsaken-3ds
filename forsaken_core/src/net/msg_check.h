@@ -45,7 +45,9 @@ struct MsgCheckLimits {
 	int trigvar_sections_left;
 
 	/* engine table sizes and ids */
-	int pickup_types;			// MAXPICKUPTYPES
+	int pickup_types;			// PICKUP_Flag4 + 1: the 1998 types are 0 .. pickup_types-1
+	int pickup_n64_first;		// PICKUP_StablizerCrystal .. PICKUP_BlackHoleGunPart4: the N64 types
+	int pickup_n64_last;		// (the tables are MAXPICKUPTYPES long; the types between are none)
 	int bgobjects;				// MAXBGOBJECTS
 	int primary_weapons;		// TOTALPRIMARYWEAPONS
 	int secondary_weapons;		// TOTALSECONDARYWEAPONS

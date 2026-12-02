@@ -69,7 +69,8 @@ bool trig_mod_ok( u_int16_t mod, const MsgCheckLimits & l )
 
 bool pickup_type_ok( int type, const MsgCheckLimits & l )
 {
-	return type >= 0 && type < l.pickup_types;		// PickupAttribs[], NumPickupType[]
+	// PickupAttribs[], NumPickupType[], the names
+	return ( type >= 0 && type < l.pickup_types ) || ( type >= l.pickup_n64_first && type <= l.pickup_n64_last );
 }
 
 bool team_ok( int team )

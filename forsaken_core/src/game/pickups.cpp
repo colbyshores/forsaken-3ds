@@ -137,12 +137,21 @@ const char *Messages[] = {
  * a high-ID type can index past the array; without this guard the
  * Messages[Type] read returns adjacent-BSS garbage that gets fed to
  * sprintf("%s", ...) → strcpy → fault. */
-static const char *PickupMessage( u_int16_t Type )
+const char *PickupMessage( u_int16_t Type )
 {
 	const int n = (int)(sizeof(Messages) / sizeof(Messages[0]));
 	if ((int)Type < n && Messages[Type]) return Messages[Type];
 	return "";
 }
+
+#if DEBUG_PICKUPS
+/* A pickup owner's name for the debug output: a ship slot, or INDEX_NONE
+ * for a pickup nobody dropped (Names[] has a row per slot only). */
+static const char *PickupOwnerName( u_int16_t Owner )
+{
+	return Owner < MAX_PLAYERS ? &Names[ Owner ][ 0 ] : "nobody";
+}
+#endif
 
 PICKUPATTRIB PickupAttribs[ MAXPICKUPTYPES ] = {
 
@@ -1890,7 +1899,7 @@ void PickupPool::kill( u_int16_t Owner, u_int16_t ID, int16_t Style )
 		if( ( Pickups[ i ].Owner == Owner ) && ( Pickups[ i ].ID == ID ) )
 		{
 #if DEBUG_PICKUPS
-			DebugPrintf( "pickups: Killed '%s' Owner '%s', ID %d\n", Messages[ Pickups[i].Type ], &Names[ Pickups[i].Owner ][ 0 ], Pickups[i].ID );
+			DebugPrintf( "pickups: Killed '%s' Owner '%s', ID %d\n", PickupMessage( Pickups[i].Type ), PickupOwnerName( Pickups[i].Owner ), Pickups[i].ID );
 #endif
 
 			switch( Style )
@@ -1972,7 +1981,7 @@ void PickupPool::kill( u_int16_t Owner, u_int16_t ID, int16_t Style )
 	AddFailedKillToQue( Owner, ID, Style, INDEX_NONE );
 
 #if DEBUG_PICKUPS
-	if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldnt't kill pickup of Owner '%s', ID %d\n", &Names[ Owner ][ 0 ], ID );
+	if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldnt't kill pickup of Owner '%s', ID %d\n", PickupOwnerName( Owner ), ID );
 	else DebugPrintf( "pickups: Couldnt't kill pickup of No Owner, ID %d\n", ID );
 #endif
 }
@@ -2061,24 +2070,24 @@ void PickupPool::kill_used( u_int16_t i )
 			}
 
 #if DEBUG_PICKUPS
-			if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s' from slot %d, Owner '%s', ID %d\n", Messages[ Pickups[i].Type ], Pickups[i].RegenSlot, &Names[ Pickups[i].Owner ][ 0 ], Pickups[i].ID );
-			else DebugPrintf( "pickups: Killed '%s' from slot %d, No Owner, ID %d\n", Messages[ Pickups[i].Type ], Pickups[i].RegenSlot, Pickups[i].ID );
+			if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s' from slot %d, Owner '%s', ID %d\n", PickupMessage( Pickups[i].Type ), Pickups[i].RegenSlot, PickupOwnerName( Pickups[i].Owner ), Pickups[i].ID );
+			else DebugPrintf( "pickups: Killed '%s' from slot %d, No Owner, ID %d\n", PickupMessage( Pickups[i].Type ), Pickups[i].RegenSlot, Pickups[i].ID );
 #endif
 		}
 		else
 		{
 			Pickups[ i ].RegenSlot = -1;
 #if DEBUG_PICKUPS
-			if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s'. Owner '%s', ID %d with slot grater than max slots\n", Messages[ Pickups[i].Type ], &Names[ Pickups[i].Owner ][ 0 ], Pickups[i].ID );
-			else DebugPrintf( "pickups: Killed '%s'. No Owner, ID %d with slot grater than max slots\n", Messages[ Pickups[i].Type ], Pickups[i].ID );
+			if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s'. Owner '%s', ID %d with slot grater than max slots\n", PickupMessage( Pickups[i].Type ), PickupOwnerName( Pickups[i].Owner ), Pickups[i].ID );
+			else DebugPrintf( "pickups: Killed '%s'. No Owner, ID %d with slot grater than max slots\n", PickupMessage( Pickups[i].Type ), Pickups[i].ID );
 #endif
 		}
 	}
 	else
 	{
 #if DEBUG_PICKUPS
-		if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s' from slot %d, Owner '%s', ID %d\n", Messages[ Pickups[i].Type ], Pickups[i].RegenSlot, &Names[ Pickups[i].Owner ][ 0 ], Pickups[i].ID  );
-		else DebugPrintf( "pickups: Killed '%s' from slot %d, No Owner, ID %d\n", Messages[ Pickups[i].Type ], Pickups[i].RegenSlot, Pickups[i].ID  );
+		if( Pickups[i].Owner != INDEX_NONE ) DebugPrintf( "pickups: Killed '%s' from slot %d, Owner '%s', ID %d\n", PickupMessage( Pickups[i].Type ), Pickups[i].RegenSlot, PickupOwnerName( Pickups[i].Owner ), Pickups[i].ID  );
+		else DebugPrintf( "pickups: Killed '%s' from slot %d, No Owner, ID %d\n", PickupMessage( Pickups[i].Type ), Pickups[i].RegenSlot, Pickups[i].ID  );
 #endif
 	}
 
@@ -2104,7 +2113,7 @@ void CleanUpPickup( u_int16_t i )
 #if DEBUG_PICKUPS
 	if( NumPickupType[ Pickups[ i ].Type ] < 0 )
 	{
-		DebugPrintf( "pickups: Killed more %s's than allowed\n", Messages[ Pickups[ i ].Type ] );
+		DebugPrintf( "pickups: Killed more %s's than allowed\n", PickupMessage( Pickups[ i ].Type ) );
 	}
 #endif
 
@@ -2184,7 +2193,7 @@ u_int16_t PickupPool::init_one( VECTOR * Pos, u_int16_t Group, VECTOR * Dir, flo
 
 			default:
 #if DEBUG_PICKUPS
-				DebugPrintf( "pickups: Tried to generated more %s's than allowed\n", Messages[ Type ] );
+				DebugPrintf( "pickups: Tried to generated more %s's than allowed\n", PickupMessage( Type ) );
 #endif
 				return( (u_int16_t) -2 );
 				break;
@@ -2254,23 +2263,23 @@ u_int16_t PickupPool::init_one( VECTOR * Pos, u_int16_t Group, VECTOR * Dir, flo
 				RegenPoints[ RegenSlot ].PickupIndex = i;
 				RegenPoints[ RegenSlot ].PickupID = ID;
 #if DEBUG_PICKUPS
-				if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Initialised '%s' in slot %d. Owner '%s', ID %d\n", Messages[ Type ], RegenSlot, &Names[ Owner ][ 0 ], ID );
-				else DebugPrintf( "pickups: Initialised '%s' in slot %d. No Owner, ID %d\n", Messages[ Type ], RegenSlot, ID );
+				if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Initialised '%s' in slot %d. Owner '%s', ID %d\n", PickupMessage( Type ), RegenSlot, PickupOwnerName( Owner ), ID );
+				else DebugPrintf( "pickups: Initialised '%s' in slot %d. No Owner, ID %d\n", PickupMessage( Type ), RegenSlot, ID );
 #endif
 			}
 			else
 			{
 #if DEBUG_PICKUPS
-				if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Tried to init '%s', Owner '%s', ID %d, in regen slot grater than max slots\n", Messages[ Type ], &Names[ Owner ][ 0 ], ID );
-				else DebugPrintf( "pickups: Tried to init '%s', No Owner, ID %d, in regen slot grater than max slots\n", Messages[ Type ], ID );
+				if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Tried to init '%s', Owner '%s', ID %d, in regen slot grater than max slots\n", PickupMessage( Type ), PickupOwnerName( Owner ), ID );
+				else DebugPrintf( "pickups: Tried to init '%s', No Owner, ID %d, in regen slot grater than max slots\n", PickupMessage( Type ), ID );
 #endif
 			}
 		}
 		else
 		{
 #if DEBUG_PICKUPS
-			if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Initialised '%s' in slot %d, Owner '%s', ID %d\n", Messages[ Type ], RegenSlot, &Names[ Owner ][ 0 ], ID );
-			else DebugPrintf( "pickups: Initialised '%s' in slot %d, No Owner, ID %d\n", Messages[ Type ], RegenSlot, ID );
+			if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Initialised '%s' in slot %d, Owner '%s', ID %d\n", PickupMessage( Type ), RegenSlot, PickupOwnerName( Owner ), ID );
+			else DebugPrintf( "pickups: Initialised '%s' in slot %d, No Owner, ID %d\n", PickupMessage( Type ), RegenSlot, ID );
 #endif
 		}
 
@@ -2389,8 +2398,8 @@ u_int16_t PickupPool::init_one( VECTOR * Pos, u_int16_t Group, VECTOR * Dir, flo
 	else
 	{
 #if DEBUG_PICKUPS
-		if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. Owner '%s', ID %d\n", Messages[ Type ], RegenSlot, &Names[ Owner ][ 0 ], ID );
-		else DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. No Owner, ID %d\n", Messages[ Type ], RegenSlot, ID );
+		if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. Owner '%s', ID %d\n", PickupMessage( Type ), RegenSlot, PickupOwnerName( Owner ), ID );
+		else DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. No Owner, ID %d\n", PickupMessage( Type ), RegenSlot, ID );
 #endif
 	}
 
@@ -2537,8 +2546,8 @@ u_int16_t InitJoinPickup( VECTOR * Pos, u_int16_t Group, VECTOR * Dir, float Spe
 	else
 	{
 #if DEBUG_PICKUPS
-		if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. Owner '%s', ID %d\n", Messages[ Type ], RegenSlot, &Names[ Owner ][ 0 ], ID );
-		else DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. No Owner, ID %d\n", Messages[ Type ], RegenSlot, ID );
+		if( Owner != INDEX_NONE ) DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. Owner '%s', ID %d\n", PickupMessage( Type ), RegenSlot, PickupOwnerName( Owner ), ID );
+		else DebugPrintf( "pickups: Couldn't Initialise '%s' in slot %d. No Owner, ID %d\n", PickupMessage( Type ), RegenSlot, ID );
 #endif
 	}
 	return i;
@@ -2619,7 +2628,7 @@ void PickupPool::process()
 					{
 						{
 #if DEBUG_PICKUPS
-							DebugPrintf( "pickups: Tell %s to dissapear\n", Messages[ Pickups[ i ].Type ] );
+							DebugPrintf( "pickups: Tell %s to dissapear\n", PickupMessage( Pickups[ i ].Type ) );
 #endif
 						}
 
@@ -2642,7 +2651,7 @@ void PickupPool::process()
 				{
 					{
 #if DEBUG_PICKUPS
-						DebugPrintf( "pickups: Kill %s immediatly\n", Messages[ Pickups[ i ].Type ] );
+						DebugPrintf( "pickups: Kill %s immediatly\n", PickupMessage( Pickups[ i ].Type ) );
 #endif
 					}
 
@@ -4847,7 +4856,7 @@ void PickupPool::model_valid()
 		{
 			if( Models[ Model ].ModelNum != PickupAttribs[ Pickups[ i ].Type ].ModelType )
 			{
-				Msg( "Model for Pickup %s invalid ( %s )\n", Messages[ Pickups[ i ].Type ], &ModelNames[ Models[ Model ].ModelNum ].Name[ 0 ] );
+				Msg( "Model for Pickup %s invalid ( %s )\n", PickupMessage( Pickups[ i ].Type ), &ModelNames[ Models[ Model ].ModelNum ].Name[ 0 ] );
 			}
 		}
 

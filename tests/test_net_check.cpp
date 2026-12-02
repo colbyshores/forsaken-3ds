@@ -47,7 +47,9 @@ MsgCheckLimits level_limits( bool from_host = false )
 	l.mine_sections_left = SECTIONS_LEFT;
 	l.trigger_sections_left = SECTIONS_LEFT;
 	l.trigvar_sections_left = SECTIONS_LEFT;
-	l.pickup_types = MAXPICKUPTYPES;
+	l.pickup_types = PICKUP_Flag4 + 1;
+	l.pickup_n64_first = PICKUP_StablizerCrystal;
+	l.pickup_n64_last = PICKUP_BlackHoleGunPart4;
 	l.bgobjects = MAXBGOBJECTS;
 	l.primary_weapons = TOTALPRIMARYWEAPONS;
 	l.secondary_weapons = TOTALSECONDARYWEAPONS;
@@ -374,8 +376,13 @@ const Case cases[] = {
 	NO( MSG_TEXTMSG, "TEXTMSG.TextMsgType SpeechTaunt+1", as< TEXTMSG >()->TextMsgType = TEXTMSGTYPE_SpeechTaunt + 1, "TEXTMSG.TextMsgType" ),
 
 	// pickups
-	OK( MSG_DROPPICKUP, "DROPPICKUP.Type last", DROP.Type = MAXPICKUPTYPES - 1 ),
-	NO( MSG_DROPPICKUP, "DROPPICKUP.Type max", DROP.Type = MAXPICKUPTYPES, "DROPPICKUP.Type" ),
+	OK( MSG_DROPPICKUP, "DROPPICKUP.Type last 1998 (Flag4)", DROP.Type = PICKUP_Flag4 ),
+	NO( MSG_DROPPICKUP, "DROPPICKUP.Type Flag4+1", DROP.Type = PICKUP_Flag4 + 1, "DROPPICKUP.Type" ),
+	NO( MSG_DROPPICKUP, "DROPPICKUP.Type 99", DROP.Type = PICKUP_StablizerCrystal - 1, "DROPPICKUP.Type" ),
+	OK( MSG_DROPPICKUP, "DROPPICKUP.Type first N64", DROP.Type = PICKUP_StablizerCrystal ),
+	OK( MSG_DROPPICKUP, "DROPPICKUP.Type last N64", DROP.Type = PICKUP_BlackHoleGunPart4 ),
+	NO( MSG_DROPPICKUP, "DROPPICKUP.Type last N64+1", DROP.Type = PICKUP_BlackHoleGunPart4 + 1, "DROPPICKUP.Type" ),
+	NO( MSG_DROPPICKUP, "DROPPICKUP.Type MAXPICKUPTYPES", DROP.Type = MAXPICKUPTYPES, "DROPPICKUP.Type" ),
 	NO( MSG_DROPPICKUP, "DROPPICKUP.Type -1", DROP.Type = -1, "DROPPICKUP.Type" ),
 	NO( MSG_DROPPICKUP, "DROPPICKUP.Group groups", DROP.Group = GROUPS, "DROPPICKUP.Group" ),
 	OK( MSG_DROPPICKUP, "DROPPICKUP.TriggerMod last", DROP.TriggerMod = TRIG_MODS - 1 ),
@@ -385,7 +392,8 @@ const Case cases[] = {
 	NO( MSG_DROPPICKUP, "DROPPICKUP.RegenSlot -2", DROP.RegenSlot = -2, "DROPPICKUP.RegenSlot" ),
 	NO( MSG_DROPPICKUP, "DROPPICKUP.Speed NaN", DROP.Speed = NaN, "DROPPICKUP.floats" ),
 	NO( MSG_DROPPICKUP, "DROPPICKUP.LifeCount inf", DROP.LifeCount = INF, "DROPPICKUP.floats" ),
-	OK( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.Type 127", VDROP.Type = 127 ),
+	OK( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.Type last N64", VDROP.Type = PICKUP_BlackHoleGunPart4 ),
+	NO( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.Type 66", VDROP.Type = 66, "VERYSHORTDROPPICKUP.Type" ),
 	NO( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.Type 128", VDROP.Type = 128, "VERYSHORTDROPPICKUP.Type" ),
 	NO( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.Group groups", VDROP.Group = GROUPS, "VERYSHORTDROPPICKUP.Group" ),
 	NO( MSG_VERYSHORTDROPPICKUP, "VERYSHORTDROPPICKUP.TriggerMod count", VDROP.TriggerMod = TRIG_MODS, "VERYSHORTDROPPICKUP.TriggerMod" ),
@@ -400,7 +408,8 @@ const Case cases[] = {
 	NO( MSG_KILLPICKUP, "KILLPICKUP.Style -1", KILL.Style = -1, "KILLPICKUP.Style" ),
 
 	// late-join pickup list (each entry)
-	NO( MSG_SHORTPICKUP, "SHORTPICKUP.Type max", SPU.ShortPickup[0].Type = MAXPICKUPTYPES, "SHORTPICKUP.Type" ),
+	NO( MSG_SHORTPICKUP, "SHORTPICKUP.Type 46", SPU.ShortPickup[0].Type = PICKUP_Flag4 + 1, "SHORTPICKUP.Type" ),
+	OK( MSG_SHORTPICKUP, "SHORTPICKUP.Type N64", SPU.ShortPickup[0].Type = PICKUP_BlackHoleGunPart1 ),
 	NO( MSG_SHORTPICKUP, "SHORTPICKUP.Group -1", SPU.ShortPickup[0].Group = -1, "SHORTPICKUP.Group" ),
 	NO( MSG_SHORTPICKUP, "SHORTPICKUP.Group groups", SPU.ShortPickup[0].Group = GROUPS, "SHORTPICKUP.Group" ),
 	OK( MSG_SHORTPICKUP, "SHORTPICKUP.Owner none", SPU.ShortPickup[0].Owner = INDEX_NONE ),
@@ -421,6 +430,7 @@ const Case cases[] = {
 	OK( MSG_SHORTREGENSLOT, "SHORTREGENSLOT other section ignored", { SRS.RegenSlots = SECTIONS_LEFT + 1; SRS.HowManyRegenSlots = 255; } ),
 	OK( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Type none", { SRS.ShortRegenSlot[0].Type = INDEX_NONE; SRS.ShortRegenSlot[0].Group = 999; } ),
 	NO( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Type max", SRS.ShortRegenSlot[0].Type = MAXPICKUPTYPES, "SHORTREGENSLOT.Type" ),
+	NO( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Type 50", SRS.ShortRegenSlot[0].Type = 50, "SHORTREGENSLOT.Type" ),
 	NO( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Group groups", SRS.ShortRegenSlot[0].Group = GROUPS, "SHORTREGENSLOT.Group" ),
 	NO( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Status 4", SRS.ShortRegenSlot[0].Status = 4, "SHORTREGENSLOT.Status" ),
 	NO( MSG_SHORTREGENSLOT, "SHORTREGENSLOT.Status -1", SRS.ShortRegenSlot[0].Status = -1, "SHORTREGENSLOT.Status" ),
