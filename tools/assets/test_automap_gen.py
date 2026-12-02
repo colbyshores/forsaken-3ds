@@ -18,6 +18,9 @@ Each fixture is a tiny .mxv built here, with a known answer:
   big group       one group with more vertices than a 16-bit index reaches:
                   split over batches, every triangle kept
   truncated       a cut companion / level file is rejected
+  failed staging  a truncated level and one with a NaN vertex lose their
+                  maps (and stale companions), the other level and the
+                  command go on
 plus determinism, decoded positions against the source, and size bounds.
 
 Run: python3 tools/assets/test_automap_gen.py   (also `make -C tests`)
@@ -336,6 +339,45 @@ class AutomapTests(unittest.TestCase):
                  + A.LINK_SIZE * len(a.links) + A.BATCH_SIZE * len(a.batches)
                  + A.VERTEX_SIZE * nv + 2 * ni + 4 * A.SECTION_ALIGN * (len(a.batches) + 1))
         self.assertLessEqual(len(out), bound)
+
+    def test_stage_failure_costs_only_that_level(self):
+        """A level that cannot be built, whatever the error, is reported,
+        loses a companion left from an earlier staging, and does not stop the
+        other levels or the command."""
+        import tempfile
+        good = self.doorway_level()
+        geo = A.read_mxv_geometry(good)
+        nan_src = bytearray(good)
+        # first vertex x of the first mesh: header, 1 texture name, group
+        # count, mesh count, 3 x u16 mesh header
+        off = 8 + 2 + len(b'tex.bmp\0') + 2 + 2 + 6
+        self.assertEqual(struct.unpack_from('<f', good, off)[0], geo.groups[0].meshes[0].verts[0][0])
+        struct.pack_into('<f', nan_src, off, float('nan'))
+        with tempfile.TemporaryDirectory() as tmp:
+            romfs = os.path.join(tmp, 'romfs')
+            levels = os.path.join(romfs, 'data', 'levels')
+            for name, src in (('alpha', good[:len(good) // 2]), ('bravo', good), ('charlie', bytes(nan_src))):
+                os.makedirs(os.path.join(levels, name))
+                with open(os.path.join(levels, name, name + '.mxv'), 'wb') as f:
+                    f.write(src)
+            # companions from an earlier staging of alpha and charlie
+            for name in ('alpha', 'charlie'):
+                with open(os.path.join(levels, name, name + '.amap'), 'wb') as f:
+                    f.write(b'old')
+            report = os.path.join(tmp, 'report.txt')
+            msgs = []
+            failed = A.stage(romfs, os.path.join(tmp, 'cache'), report, log=msgs.append)
+            self.assertEqual(failed, 2)
+            self.assertFalse(os.path.exists(os.path.join(levels, 'alpha', 'alpha.amap')))
+            self.assertFalse(os.path.exists(os.path.join(levels, 'charlie', 'charlie.amap')))
+            with open(os.path.join(levels, 'bravo', 'bravo.amap'), 'rb') as f:
+                A.decode_amap(f.read(), good)
+            text = open(report).read()
+            self.assertRegex(text, r'alpha +FAILED MxvError')
+            self.assertRegex(text, r'charlie +FAILED ValueError')
+            self.assertRegex(text, r'bravo +\d+ bytes')
+            # the command reports failures and still succeeds
+            self.assertEqual(A.main(['stage', romfs, '--report', report]), 0)
 
 
 def write_fixtures(out_dir):

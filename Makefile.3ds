@@ -363,8 +363,9 @@ endif
 # old .amap first) and when the generator changes. Results are cached in
 # AMAP_CACHE by the .mxv bytes and the generator's own source, so a restage
 # only regenerates what changed; the cache keeps only what the last run used.
-# A level whose companion cannot be built is listed in AMAP_REPORT and plays
-# with "Map unavailable" on the bottom screen.
+# A level whose companion cannot be built, for any reason, is listed in
+# AMAP_REPORT as FAILED, loses any companion from an earlier staging and
+# plays with NO MAP on the bottom screen; it never stops the build.
 AMAP_GEN    := $(SRCDIR)/tools/assets/automap_gen.py
 AMAP_DEPS   := $(AMAP_GEN) $(SRCDIR)/tools/assets/mxv_visi_repair.py
 AMAP_STAMP  := $(OUTDIR)/amap.stamp

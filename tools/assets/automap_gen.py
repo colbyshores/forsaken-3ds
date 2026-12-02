@@ -1343,7 +1343,14 @@ def generator_fingerprint():
 def stage(romfs, cache_dir=None, report=None, log=print):
     """Write <short>.amap beside every staged data/levels/<short>/<short>.mxv
     and remove companions whose level file is gone. Cached by the .mxv bytes
-    and the generator fingerprint."""
+    and the generator fingerprint.
+
+    A level whose companion cannot be built, for any reason (a malformed or
+    unsupported .mxv, a bug here), loses only its map: it is listed in the
+    report as FAILED, any companion left from an earlier staging is removed
+    (the runtime would accept one built from the same .mxv bytes), and the
+    other levels and the build go on; the game shows NO MAP for it. Returns
+    the number of failed levels."""
     levels_dir = os.path.join(romfs, 'data', 'levels')
     fp = generator_fingerprint()
     lines = []
@@ -1362,41 +1369,45 @@ def stage(romfs, cache_dir=None, report=None, log=print):
                 os.remove(amap)
                 log('automap: removed stale %s' % amap)
             continue
-        with open(mxv, 'rb') as f:
-            src = f.read()
-        key = '%s-%s-%d-%s.amap' % (name, hashlib.sha256(src).hexdigest()[:24], len(src), fp)
-        used_keys.add(key)
-        cpath = os.path.join(cache_dir, key) if cache_dir else None
-        out = None
-        if cpath and os.path.isfile(cpath):
-            with open(cpath, 'rb') as f:
-                out = f.read()
-            cached += 1
-            info = 'cached'
-        else:
-            try:
+        try:
+            with open(mxv, 'rb') as f:
+                src = f.read()
+            key = '%s-%s-%d-%s.amap' % (name, hashlib.sha256(src).hexdigest()[:24], len(src), fp)
+            used_keys.add(key)
+            cpath = os.path.join(cache_dir, key) if cache_dir else None
+            if cpath and os.path.isfile(cpath):
+                with open(cpath, 'rb') as f:
+                    out = f.read()
+                from_cache = True
+                info = '%-18s cached %d bytes' % (name, len(out))
+            else:
                 out, lvl = build_amap(src)
                 decode_amap(out, src)
-            except (MxvError, AmapError) as e:
-                failed += 1
-                lines.append('%-18s FAILED %s' % (name, e))
-                log('automap: %s: %s (the map will show "unavailable")' % (name, e))
-                if os.path.exists(amap):
-                    os.remove(amap)
-                continue
-            made += 1
-            info = summarize(name, lvl, out)
-            if cpath:
-                tmp = cpath + '.tmp'
-                with open(tmp, 'wb') as f:
-                    f.write(out)
-                os.replace(tmp, cpath)
-        if out is not None:
+                info = summarize(name, lvl, out)
+                from_cache = False
+                if cpath:
+                    tmp = cpath + '.tmp'
+                    with open(tmp, 'wb') as f:
+                        f.write(out)
+                    os.replace(tmp, cpath)
             tmp = amap + '.tmp'
             with open(tmp, 'wb') as f:
                 f.write(out)
             os.replace(tmp, amap)
-            lines.append(info if info != 'cached' else '%-18s cached %d bytes' % (name, len(out)))
+            if from_cache:
+                cached += 1
+            else:
+                made += 1
+        except Exception as e:  # any failure costs this level its map, not the build
+            failed += 1
+            why = '%s: %s' % (type(e).__name__, e)
+            lines.append('%-18s FAILED %s' % (name, why))
+            log('automap: %s: %s (this level shows NO MAP)' % (name, why))
+            for stale in (amap, amap + '.tmp'):
+                if os.path.exists(stale):
+                    os.remove(stale)
+            continue
+        lines.append(info)
     if cache_dir:
         # the cache is derived data: drop entries this staging did not use
         # (older generator versions, replaced level files)
@@ -1485,7 +1496,9 @@ def main(argv):
         print(summarize(os.path.basename(args.mxv), lvl, out))
         return 0
     if args.cmd == 'stage':
-        return 1 if stage(args.romfs, args.cache, args.report) else 0
+        # failed levels are in the report and play without a map
+        stage(args.romfs, args.cache, args.report)
+        return 0
     if args.cmd == 'render':
         a, _ = load_any(args.src)
         if args.pivot:
