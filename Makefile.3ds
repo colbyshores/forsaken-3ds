@@ -220,16 +220,19 @@ $(BUILD)/render_c3d.o: $(SHADER_HEADER)
 # After copying, lowercase all file/directory names so convert_path() lookups work
 # (original game data has mixed-case Windows filenames; 3DS romfs is case-sensitive)
 #
-# Freshness check: a phony target compares the newest file under romfs/
-# (following symlinks) against the stamp's mtime and deletes the stamp if
-# anything is newer. That forces the real stamp rule below to rerun. We do
-# this via a phony rule rather than listing all romfs files as prerequisites
-# because the game assets contain filenames with literal spaces which Make's
-# space-separated prerequisite list cannot express.
+# Freshness check: a phony target compares the newest file or directory
+# under romfs/ (following symlinks) against the stamp's mtime and deletes the
+# stamp if anything is newer. That forces the real stamp rule below to rerun.
+# Directories count so that removing a file (which changes only its
+# directory's mtime) restages too, and neither the staged copy nor its
+# automap companion outlives the source. We do this via a phony rule rather
+# than listing all romfs files as prerequisites because the game assets
+# contain filenames with literal spaces which Make's space-separated
+# prerequisite list cannot express.
 .PHONY: romfs-freshness-check
 romfs-freshness-check:
 	@if [ -f $(ROMFS_STAMP) ] && \
-	   [ -z "$$(find -L $(SRCDIR)/romfs -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null)" ] && \
+	   [ -z "$$(find -L $(SRCDIR)/romfs \( -type f -o -type d \) -newer $(ROMFS_STAMP) -print -quit 2>/dev/null)" ] && \
 	   [ -z "$$(find -L $(SRCDIR)/assets/level_orderings -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null)" ]; then \
 		: ; \
 	else \
@@ -337,9 +340,30 @@ endif
 	done
 	@touch $(ROMFS_STAMP)
 
+# Automap companions: tools/assets/automap_gen.py writes <short>.amap beside
+# every staged data/levels/<short>/<short>.mxv (the final, edition-specific
+# file, after the orderings above) and removes a companion whose .mxv is
+# gone. It reruns when the staging is redone (an edition switch or a changed
+# or removed source restages, and the restage's rsync --delete drops every
+# old .amap first) and when the generator changes. Results are cached in
+# AMAP_CACHE by the .mxv bytes and the generator's own source, so a restage
+# only regenerates what changed; the cache keeps only what the last run used.
+# A level whose companion cannot be built is listed in AMAP_REPORT and plays
+# with "Map unavailable" on the bottom screen.
+AMAP_GEN    := $(SRCDIR)/tools/assets/automap_gen.py
+AMAP_DEPS   := $(AMAP_GEN) $(SRCDIR)/tools/assets/mxv_visi_repair.py
+AMAP_STAMP  := $(OUTDIR)/amap.stamp
+AMAP_CACHE  := $(OUTDIR)/amap_cache
+AMAP_REPORT := $(OUTDIR)/amap_report.txt
+
+$(AMAP_STAMP): $(ROMFS_STAMP) $(AMAP_DEPS)
+	@echo "Generating automap companions..."
+	@python3 $(AMAP_GEN) stage $(ROMFS_STAGING) --cache $(AMAP_CACHE) --report $(AMAP_REPORT)
+	@touch $@
+
 # CIA romfs: hardlinked mirror of the main staging minus dspfirm.cdc.
 # --link-dest plus --delete make this idempotent and near-free.
-$(CIA_ROMFS_STAMP): $(ROMFS_STAMP)
+$(CIA_ROMFS_STAMP): $(AMAP_STAMP)
 	@echo "Staging CIA romfs (excludes dspfirm.cdc)..."
 	@mkdir -p $(CIA_ROMFS)
 	@rsync -a --delete --link-dest=$(ROMFS_STAGING) \
@@ -356,7 +380,7 @@ $(OUTPUT_SMDH): Makefile.3ds
 $(OUTPUT_CIA_SMDH): $(OUTPUT_SMDH)
 	python3 -c "import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[0x2028] |= 0x20; open(sys.argv[2], 'wb').write(d)" $< $@
 
-$(OUTPUT_3DSX): $(OUTPUT_ELF) $(OUTPUT_SMDH) $(ROMFS_STAMP)
+$(OUTPUT_3DSX): $(OUTPUT_ELF) $(OUTPUT_SMDH) $(AMAP_STAMP)
 	@echo "Creating 3DSX..."
 	3dsxtool $< $@ --smdh=$(OUTPUT_SMDH) --romfs=$(ROMFS_STAGING)
 
@@ -381,7 +405,7 @@ clean:
 
 romfs-clean:
 	@echo "Cleaning romfs staging..."
-	@rm -rf $(ROMFS_STAGING) $(CIA_ROMFS)
+	@rm -rf $(ROMFS_STAGING) $(CIA_ROMFS) $(AMAP_STAMP)
 
 # ─── CIA build (for installable home-menu title) ──────────────────────
 # Requires:
