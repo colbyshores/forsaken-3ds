@@ -267,15 +267,6 @@ bool NodeRoutes::load( char * Filename )
 			DebugPrintf( "Node %d Is not in any Legal Group..This is Very Bad...FIX IT!\n", e );
 		}
 
-#ifdef EDITION_REMASTER
-		/* CargoDrone network nodes (0x80000): the authored Pos.y is the correct
-		 * navigation altitude. The downward raycast finds the static mesh floor
-		 * which in lift-shaft areas is far below the authored node Y (the lift
-		 * platform is a BGO, not in the collision mesh). Use Pos directly. */
-		if( NodePnt->NetMask & 0x00080000 )
-			NodePnt->SolidPos = NodePnt->Pos;
-#endif
-
 		NodePnt->LegalGroup = LegalGroup;
 
 		NodePnt->NextNodeInGroup = NodeInGroup[NodePnt->Group];
@@ -894,6 +885,55 @@ float ReturnClosestNode( VECTOR * Pos, VECTOR * NearestNodePos, u_int16_t * Grou
 	}
 	return( Distance );
 }
+
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:	Stand each lift-wait node on its lift
+	Input		:	Nothing
+	Output		:	Nothing
+	Forsaken Remastered's node loader (kexForsakenLevel::LoadPathNodes,
+	ForsakenEx 0x6971a0) traces every node 4000 down and stands it 75
+	above what it hits, as Nodeload does. Nodes with flag 0x40 (lift waits)
+	are traced against the BG objects as well (RayCast::Trace mode 2), and
+	its level loader places the BG objects before the nodes, so a lift-wait
+	node stands on its lift at the lift's start pose. Nodeload runs before
+	the BG objects exist; this re-traces those nodes once LoadBGOFiles has
+	placed them. A node the trace misses keeps its authored position, as in
+	Remastered. Only defend2 has flag-0x40 nodes (its CargoDrone's lift
+	waits); its other drone nodes keep Nodeload's floor snap, which is
+	Remastered's mode-1 trace.
+===================================================================*/
+void NodeSnapLiftWaits( void )
+{
+	VECTOR		Move_Off = { 0.0F, -4000.0F, 0.0F };
+	VECTOR		Hit;
+	VECTOR		NewTarget;
+	NORMAL		Normal;
+	u_int16_t	HitGroup;
+	NODE	*	NodePnt;
+	int			e;
+
+	if( !NodeNetworkHeader.State )
+		return;
+
+	NodePnt = NodeNetworkHeader.FirstNode;
+	for( e = 0; e < NodeNetworkHeader.NumOfNodes; e++, NodePnt++ )
+	{
+		if( !( NodePnt->Flags & 0x40 ) || !NodePnt->LegalGroup )
+			continue;
+		if( BackgroundCollide( &MCloadheadert0, &Mloadheader, &NodePnt->Pos, NodePnt->Group, &Move_Off,
+							   &Hit, &HitGroup, &Normal, &NewTarget, true, nullptr ) )
+		{
+			NodePnt->SolidPos = Hit;
+			NodePnt->SolidPos.y += 75.0F;
+		}
+		else
+		{
+			NodePnt->SolidPos = NodePnt->Pos;
+		}
+	}
+}
+#endif
 
 namespace { NodeRoutes g_nodes; }
 

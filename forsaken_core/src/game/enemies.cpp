@@ -7065,11 +7065,11 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 	 * position to clamp Y to actual mesh-poly floor regardless of where
 	 * the AI node ended up. Mirrors Nodeload's snap math.
 	 *
-	 * CargoDrone excluded: its nodes are authored at the correct floor Y
-	 * already, and in lift-shaft areas the collision mesh floor is the
-	 * structural bottom of the shaft (far below the node Y), not the lift
-	 * platform (a BGO). Snapping there pulls the drone into the floor and
-	 * takes it below Zone[39]'s Y range, preventing Drone1Wait from firing. */
+	 * CargoDrone excluded: Remastered's definition sets ai.bNoTrackBSP, so
+	 * its crawler is never snapped to the floor (DoMovement, ForsakenEx
+	 * 0x5daba0); it follows its nodes' heights, and on a lift it rides the
+	 * lift (the Y-lerp in bgobjects.cpp). Under a lift the collision mesh
+	 * floor is the bottom of the shaft, far below the platform (a BGO). */
 	CrawlGroundSnap( Object, Enemy );
 #endif
 }

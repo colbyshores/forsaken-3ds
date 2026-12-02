@@ -553,23 +553,28 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					}
 					/* Lerp drone Y from wait node to its IMMEDIATE upper
 					 * neighbor (NodeLink[0]) — Y only, not XZ.  Lerping
-					 * X/Z too is geometrically correct for slanted shafts,
-					 * but it breaks the wait suppressor's XZ-distance
-					 * check (drone moves away from wait_node XZ → wait
-					 * disengages → drone tries AI movement → chaos).
+					 * X/Z too would move the drone off the wait node's
+					 * XZ, release the wait suppressor and let the AI
+					 * fight the lift.  The lifts move straight up or
+					 * down; the upper node is the next node of the
+					 * track, beside the lift's top.
 					 *
-					 * Trade-off: drone Y-rises straight up at wait_node's
-					 * XZ; lift platform mesh may visually pull away on
-					 * slanted shafts.  Better to look slightly off than
-					 * to break parking.  When the animation ends, the
-					 * block below advances the drone's TNode to the
-					 * upper node. */
+					 * SolidPos, not the authored Pos: the wait node
+					 * stands 75 above the lift's surface at its start
+					 * pose and the upper node 75 above the floor the
+					 * lift delivers to (NodeSnapLiftWaits, Nodeload),
+					 * so the drone stays 75 above the moving surface,
+					 * as Remastered's crawler does (it re-traces the BG
+					 * object under it every tick, DoMovement, ForsakenEx
+					 * 0x5daba0).  When the animation ends, the block
+					 * below advances the drone's TNode to the upper
+					 * node. */
 					upper_node = ( wait_node->NumOfLinks > 0 ) ? wait_node->NodeLink[0] : nullptr;
 					if( upper_node )
 					{
 						float progress = Object->Time / Object->OverallTime;
 						if( progress > 1.0F ) progress = 1.0F;
-						drone->Object.Pos.y = wait_node->Pos.y + ( upper_node->Pos.y - wait_node->Pos.y ) * progress;
+						drone->Object.Pos.y = wait_node->SolidPos.y + ( upper_node->SolidPos.y - wait_node->SolidPos.y ) * progress;
 					}
 				}
 			}

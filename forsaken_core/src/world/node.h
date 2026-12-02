@@ -65,6 +65,9 @@ NODE * ChooseAlternateNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo 
 
 NODE * FindSuitableSplineNode( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
 NODE * FindSuitableSplineNodeRandom( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
+#ifdef EDITION_REMASTER
+void NodeSnapLiftWaits( void );
+#endif
 float ReturnClosestNode( VECTOR * Pos, VECTOR * NearestNodePos, u_int16_t * Group, VECTOR * TopLeft, VECTOR * BottomRight );
 
 /* Defined in node.cpp; shared with the modules that use it. */
