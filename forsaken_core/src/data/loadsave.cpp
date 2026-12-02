@@ -23,7 +23,7 @@
  * The sections hold values and array indices only, never pointers
  * (checked 2026-11-18 on four levels: each routine's output scanned for
  * address-like values across two runs, and every field type checked).
- * A file with the wrong magic or version is still loaded after a warning.
+ * A file with the wrong magic or version is refused (the load menu shows the slot as damaged).
  * InGameLoad returns false when a read runs past the end of the file (it
  * checks between modules) or a module's loader fails; the level has then
  * been partly restored, and oct2.cpp starts it again from the beginning.
