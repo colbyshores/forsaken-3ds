@@ -3187,13 +3187,18 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 	case MSG_SHORTREGENSLOT:
 	case MSG_LONGSTATUS:
 
-		if(IsHost || (host_network_player != nullptr && host_network_player != from))
+		// (no host known yet: nobody may send them)
+		if(IsHost || host_network_player == nullptr || host_network_player != from)
 		{
 			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) because only the host ",
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt);
 			if(IsHost)
 			{
 				DebugPrintf_("(ME)");
+			}
+			else if(host_network_player == nullptr)
+			{
+				DebugPrintf_("(not known yet)");
 			}
 			else
 			{
@@ -3208,6 +3213,17 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 		break;
 	}
 
+	// MSG_INIT answers this machine's MSG_HEREIAM and sets its slot (WhoIAm,
+	// any byte) and the game's settings: it is only taken while waiting for
+	// a player number, never in a game
+
+	if( *MsgPnt == MSG_INIT && MyGameStatus != STATUS_GetPlayerNum )
+	{
+		DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d): not waiting for a player number\n",
+			from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt );
+		return true;
+	}
+
 	// messages that only the host should receive
 
 	switch (*MsgPnt)
@@ -3218,6 +3234,7 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 		{
 			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) because I am not the host...\n",
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt );
+			return true;
 		}
 	default:
 		break;
