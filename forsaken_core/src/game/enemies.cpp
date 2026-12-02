@@ -9017,6 +9017,12 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 			Enemy->Type == 	ENEMY_Boss_Avatar	||
 			Enemy->Type == 	ENEMY_Boss_FleshMorph ||
 			Enemy->Type == 	ENEMY_Boss_Exogenon	 ||
+#ifdef EDITION_REMASTER
+			/* Remaster gives it the boss explosion (explosion_boss.particle,
+			 * as for Metatank, FleshMorph and Exogenon) and always the
+			 * victory voice (bVictoryVoice) */
+			Enemy->Type ==	ENEMY_Boss_Manmech ||
+#endif
 			Enemy->Type == 	ENEMY_Boss_LittleGeek )
 		{
 			PlaySfx( SFX_BIKER_VP, 0.0F );
