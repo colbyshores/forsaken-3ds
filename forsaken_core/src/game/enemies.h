@@ -317,6 +317,8 @@ enum
 	GUN_RamqanBody,			// 15 — Boss_Ramqan body: Pulsar
 	GUN_RamqanScatter,		// 16 — Boss_Ramqan R cannon: Scatter
 	GUN_ShieldTurretGun,	// 17 — ShieldTurret: Pulsar_Enemy_Blue
+	GUN_Manmech,			// Boss_Manmech arm: lightning straight at the target (KEX Gun_Manmech)
+	GUN_ManmechCannon,		// Boss_Manmech top cannon: Solaris missiles (KEX Gun_ManmechCannon)
 #endif
 };
 
