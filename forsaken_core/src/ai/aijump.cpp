@@ -250,6 +250,21 @@ static void JumpFollowPathStep( ENEMY * Enemy )
 ===================================================================*/
 void AI_JUMP_FOLLOWPATH( ENEMY * Enemy )
 {
+	GUNOBJECT *	GunObject;
+
+	/* kexForsakenEnemy::Tick (0x005f3f80) zeroes every gun's aim error
+	 * before the brain runs, so a gun the brain does not aim this tick
+	 * (the target is not seen) stops turning. The precise-rotation guns
+	 * turn by AI_Angle every frame the boss is in range; without this they
+	 * would keep turning by a stale error (or, before the first aim, by
+	 * uninitialised memory: NaN on the 3DS, EMULATOR run emu1). */
+	for( GunObject = Enemy->Object.FirstGun; GunObject; GunObject = GunObject->Next )
+	{
+		GunObject->AI_Angle.x = 0.0F;
+		GunObject->AI_Angle.y = 0.0F;
+		GunObject->AI_Angle.z = 0.0F;
+	}
+
 	/* KEX turns no part of the body here: kexForsakenAIBrain::AimAtTarget
 	 * (0x005d46b0) aims the turret components (wired in boss_ramqan.cpp);
 	 * the body keeps its spawn orientation. */
