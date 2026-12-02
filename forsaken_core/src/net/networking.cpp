@@ -1796,7 +1796,12 @@ void ReceiveGameMessages( void )
 	NumPrimaryPickups			= InitMsg->NumPrimaryPickups;
 
 	memmove( PlayerReady,	InitMsg->PlayerReady,	sizeof(PlayerReady));//memcpy
-	memmove( GameStatus,		InitMsg->GameStatus,		sizeof(GameStatus));//memcpy
+	// the message carries MAX_PLAYERS entries; GameStatus has one more
+	// local slot (MAX_PLAYERS), which is not on the wire: it used to take
+	// the next byte of the message (ColPerspective)
+	static_assert( sizeof( InitMsg->GameStatus ) == MAX_PLAYERS && sizeof( GameStatus ) == MAX_PLAYERS + 1, "GameStatus wire/local sizes" );
+	memmove( GameStatus,		InitMsg->GameStatus,		sizeof(InitMsg->GameStatus));//memcpy
+	GameStatus[ MAX_PLAYERS ] = STATUS_Null;
 	memmove( TeamNumber,		InitMsg->TeamNumber,		sizeof(TeamNumber));//memcpy
 	/* FIXME(multiplayer): the packet carries BYTE[16][16] / BYTE[16]
 	 * but the stats are int[17][17] / int[17] (GameStats, stats.h), so these
