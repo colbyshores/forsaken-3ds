@@ -173,4 +173,31 @@ void ManmechSetupComps( ENEMY * Enemy, COMP_OBJ * Comp )
 	}
 }
 
+/*===================================================================
+	Procedure	:	Redo a restored Manmech's setup
+	Input		:	ENEMY		*	Enemy
+	Output		:	Nothing
+	A saved game restores each enemy's gun count, gun state and every
+	component's user-control fields over what LoadEnemies set up. A save
+	made before the Manmech had its own definition (the Mekton copy: one
+	gun, no user-controlled parts, Mekton's anim sequences) would leave it
+	with one gun and three dead gun parts. Its guns are made again from
+	the type when the count differs (they restart idle), its gun parts
+	are wired again, and with no anim sequences it free-runs. A save made
+	by this version restores what this sets, so for it nothing changes.
+	The save format is unchanged; a save from this version must not be
+	loaded by an older build, which allots one gun for it.
+===================================================================*/
+void ManmechRestore( ENEMY * Enemy )
+{
+	ENEMY_TYPES & Type = EnemyTypes[ ENEMY_Boss_Manmech ];
+
+	if( Enemy->Object.HowManyGuns != Type.NumOfGuns )
+		InitGuns( (BYTE) Type.NumOfGuns, &Type.GunType[ 0 ], &Enemy->Object );
+	if( Enemy->Object.Components )
+		ManmechSetupComps( Enemy, Enemy->Object.Components );
+	if( !Enemy->Object.AnimSeqs )
+		Enemy->Object.CurAnimSeq = -1;
+}
+
 #endif /* EDITION_REMASTER */

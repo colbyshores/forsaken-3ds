@@ -9479,6 +9479,10 @@ bool EnemyPool::restore( FILE * fp )
 				_g = _g->Next;
 			}
 		}
+#ifdef EDITION_REMASTER
+		if( Enemies[i].Type == ENEMY_Boss_Manmech )
+			ManmechRestore( &Enemies[i] );
+#endif
 		file_read( &Enemies[i].AIFlags, sizeof( Enemies[i].AIFlags ), 1, fp );
 		file_read( &Enemies[i].AI_Angle, sizeof( Enemies[i].AI_Angle ), 1, fp );
 		file_read( &Enemies[i].Timer, sizeof( Enemies[i].Timer ), 1, fp );

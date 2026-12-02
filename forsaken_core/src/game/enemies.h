@@ -404,6 +404,7 @@ constexpr auto SPHERECOLLISION = false;
 	Prototypes
 ===================================================================*/
 void InitEnemies( void );
+void InitGuns( BYTE how_many_guns , u_int16_t * GunType , OBJECT * Object );
 ENEMY * FindFreeEnemy( void );
 
 
