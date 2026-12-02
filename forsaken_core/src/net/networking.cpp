@@ -47,6 +47,8 @@ bool PlayerReady[MAX_PLAYERS];
 #include "util/timer.h"
 #include "game/oct2.h"
 #include "game/debugview.h"
+#include "input/input.h"
+#include "util/platform.h"
 
 BYTE WhoIAm = UNASSIGNED_SHIP;
 
@@ -777,6 +779,71 @@ void	SetTime( float Time )
 {
 	TempTimeSet.Time = Time;
 	SendGameMessage( MSG_SETTIME, 0, 0, 0, 0 );
+}
+
+/* NetworkCheckSession -- once per main-loop pass, outside any frame and any
+ * network pump (main.cpp), so a lost session is released at a safe point.
+ *
+ * A pass that took long (HOME menu, sleep, a stalled machine) shows up as a
+ * wall-clock gap. If it reached ENet's longest peer timeout the other
+ * players have certainly dropped this machine; the transport may also
+ * report the loss itself (its socket keeps failing, or a joiner saw every
+ * other player time out). Then the session ends here once: the reason goes
+ * to the title screen with how to rejoin, and SpecialDestroyGame leaves the
+ * match and calls network_cleanup, which releases the socket service and
+ * its memory. A shorter gap keeps the session (ENet decides whether the
+ * peers still answer) but the frame timer is rebased so the world does not
+ * jump by the time spent away. Single player is never touched: nothing
+ * here runs without an active network session, and the title screen
+ * (where the Join screen shows its own failures) is left alone. */
+constexpr u_int32_t NET_AWAY_EXPIRED_MS = 30000;	// ENet's default peer timeoutMaximum
+constexpr u_int32_t NET_AWAY_REBASE_MS = 1000;
+
+static u_int64_t net_wall_ms( void )
+{
+#ifdef __3DS__
+	return platform_wall_ms();
+#else
+	return SDL_GetTicks();
+#endif
+}
+
+void NetworkCheckSession( void )
+{
+	static u_int64_t last_ms = 0;
+	u_int64_t now = net_wall_ms();
+	u_int64_t gap = last_ms ? now - last_ms : 0;
+	char why[ 128 ];
+	char notice[ 200 ];
+	network_loss_t loss;
+
+	last_ms = now;
+	if( !network_active() || MyGameStatus == STATUS_Title )
+		return;
+
+	loss = network_session_loss();
+	if( gap >= NET_AWAY_EXPIRED_MS )
+		snprintf( why, sizeof( why ), "You were away for %u seconds and the game went on.", (unsigned)( gap / 1000 ) );
+	else if( loss == NETWORK_LOSS_SOCKET )
+		copy_string( why, sizeof( why ), "The network connection was lost." );
+	else if( loss == NETWORK_LOSS_ALL_PEERS )
+		copy_string( why, sizeof( why ), "Lost contact with every other player." );
+	else
+	{
+		if( gap >= NET_AWAY_REBASE_MS )
+		{
+			DebugPrintf( "network: away %u ms; frame timer rebased\n", (unsigned) gap );
+			RebaseFramelag();
+		}
+		return;
+	}
+
+	DebugPrintf( "network: session ended (%s) host=%d status=%d\n", why, IsHost ? 1 : 0, MyGameStatus );
+	snprintf( notice, sizeof( notice ), "%s Rejoin from Death Match, Join Game.", why );
+	SetTitleNotify( notice );
+	input_buffer_reset();		// nothing held from before goes to the next screen
+	SpecialDestroyGame();		// leaves the match; network_cleanup releases the session once
+	RebaseFramelag();
 }
 
 static float tracker_timer = 0;

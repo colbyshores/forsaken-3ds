@@ -4799,6 +4799,14 @@ void SpecialDestroyGame( void )
   Input   :   nothing..
   Output    :   nothing..
 ===================================================================*/
+/* The next CalculateFramelag measures from the frame after this call, not
+ * from the last frame: after the process was stopped (HOME, sleep, a
+ * stall) the world must not jump by the time it was away. */
+void RebaseFramelag( void )
+{
+	timer_clear( &framelag_timer );
+}
+
 void CalculateFramelag( void )
 {
 

@@ -81,6 +81,7 @@ extern char PrimaryNames[ 7 ][ 16 ];
 extern u_int16_t CameraMissile;
 extern int MissileCameraActive;
 void SpecialDestroyGame( void );
+void RebaseFramelag( void );
 extern float real_framelag;
 bool InitLevels( const char * levels_list );
 extern const char *CurrentLevelsList;

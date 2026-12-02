@@ -42,6 +42,11 @@ bool platform_net_acquire(void);
 void platform_net_release(void);
 bool platform_net_local_ipv4(char *out, size_t out_size);
 
+/* Wall-clock milliseconds (osGetTime), which keep counting while the
+ * application is suspended by HOME or sleep; the system tick behind
+ * platform_get_ticks is not meant for that. main_3ds.cpp. */
+u64 platform_wall_ms(void);
+
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)
 

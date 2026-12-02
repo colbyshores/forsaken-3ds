@@ -971,6 +971,7 @@ void	smallinitShip( u_int16_t i );
 int FindSameLevel( char * Name );
 void	RequestTime( void  );
 void	SetTime( float Time );
+void	NetworkCheckSession( void );
 
 void set_my_player_name( void );
 
