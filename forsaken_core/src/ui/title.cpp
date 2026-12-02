@@ -1437,26 +1437,38 @@ MENU	MENU_NEW_JoinWaitingToStart = {
 };
 
 
-void JoiningExit(MENU * /*Menu*/)
-{
-	network_cleanup();
-}
+/* The Join screen (MENU_NEW_Joining): one attempt to join the host typed on
+ * MENU_NEW_ChooseConnectionToJoin, what it is doing and why it failed.
+ *
+ * JoiningEnter checks the three fields (host address, host port, local
+ * port) and starts the attempt; JoiningExit (B / Escape, also during the
+ * connect) abandons it and releases the network. CheckJoinStatus runs every
+ * frame: it pumps the network and shows the stage -- connecting to the
+ * host, connecting to the other players, waiting for a ship slot -- or the
+ * reason the attempt failed, with A / Enter (or F1) to try again. A retry
+ * tears the previous attempt down first (network_setup cleans up) and the
+ * press that asked for it is consumed. Once the transport has joined, the
+ * game takes over (STATUS_GetPlayerNum, then the host's MSG_INIT). */
+namespace {
 
-void JoiningEnter(MENU * /*Menu*/)
+char join_failure[ 200 ] = "";		// why the attempt could not start; "" while it runs
+px_timer_t join_timer;				// since the attempt started
+
+#ifdef __3DS__
+constexpr const char * JOIN_RETRY_PROMPT = "A: try again   B: back";
+constexpr const char * JOIN_CANCEL_PROMPT = "B: cancel";
+#else
+constexpr const char * JOIN_RETRY_PROMPT = "Enter or F1: try again   Esc: back";
+constexpr const char * JOIN_CANCEL_PROMPT = "Esc: cancel";
+#endif
+
+void join_start( void )
 {
 	network_return_t rv;
 
-	DebugPrintf("JoiningEnter\n");
-
-	SetGamePrefs(); // save the last TCPAddress set
-
-	// initialize levels
-	if ( !InitLevels( MULTIPLAYER_LEVELS ) && !InitLevels( DEFAULT_LEVELS ) )
-	{
-		Msg( "No multiplayer levels" );
-		PrintErrorMessage (LT_NoLevelsInstalled, 1, nullptr, ERROR_USE_MENUFUNCS );
-		return;
-	}
+	join_failure[0] = 0;
+	timer_clear( &join_timer );
+	timer_run( &join_timer );		// start counting now
 
 	// this means I need a ship number
 	WhoIAm = UNASSIGNED_SHIP;
@@ -1476,83 +1488,156 @@ void JoiningEnter(MENU * /*Menu*/)
 	PlayersList.display_items = 16;
 	PlayersList.selected_item = -1;
 
-	// convert ports
-	NetCfg.local_port = atoi(local_port_str.text);
-	NetCfg.host_port = atoi(host_port_str.text);
-
-	// setup
 	rv = network_setup( &biker_name[0], NetCfg.local_port );
-
 	if( rv != NETWORK_OK )
 	{
-		char error_str[600] = "Failed to setup network!";
-		switch( rv )
-		{
-		case NETWORK_ERROR_INIT:
-			break;
-		case NETWORK_ERROR_BIND:
-			{
-				const char * str = "";
-				if( NetCfg.local_port < 1024 )
-					str = "Ports bellow 1024 are normally restricted.";
-				snprintf(error_str, sizeof( error_str ), "%s %s %s %s",
-						"The selected port is in use or invalid.",
-						str,
-						"Disable the program using the port or",
-						"select a different local port." );
-			}
-			break;
-		default:
-			break;
-		}
-		PrintErrorMessage(error_str, 2, &MENU_NEW_ChooseConnectionToJoin, 0);
+		copy_string( join_failure, sizeof( join_failure ), NetworkSetupErrorText( rv, NetCfg.local_port ) );
 		return;
 	}
 
-	// convert host
-	copy_string( NetCfg.host_address, sizeof( NetCfg.host_address ), TCPAddress.text );
+	// 1 = the connect is under way; anything else and it never started
+	if( network_join( NetCfg.host_address, NetCfg.host_port ) != 1 )
+	{
+		snprintf( join_failure, sizeof( join_failure ), "\"%.60s\" is not an address that can be reached.", NetCfg.host_address );
+		network_cleanup();
+	}
+}
 
-	network_join( NetCfg.host_address, NetCfg.host_port );
+} // namespace
+
+void JoiningExit(MENU * /*Menu*/)
+{
+	network_cleanup();
+}
+
+void JoiningEnter(MENU * /*Menu*/)
+{
+	char address[ sizeof( NetCfg.host_address ) ];
+	const char * a;
+	size_t n;
+
+	DebugPrintf("JoiningEnter\n");
+
+	SetGamePrefs(); // save the last TCPAddress set
+
+	// initialize levels
+	if ( !InitLevels( MULTIPLAYER_LEVELS ) && !InitLevels( DEFAULT_LEVELS ) )
+	{
+		Msg( "No multiplayer levels" );
+		PrintErrorMessage (LT_NoLevelsInstalled, 1, nullptr, ERROR_USE_MENUFUNCS );
+		return;
+	}
+
+	// the host address, without surrounding blanks
+	for( a = TCPAddress.text; *a == ' '; a++ ) {}
+	copy_string( address, sizeof( address ), a );
+	for( n = strlen( address ); n > 0 && address[ n - 1 ] == ' '; n-- )
+		address[ n - 1 ] = 0;
+	if( address[0] == 0 )
+	{
+		PrintErrorMessage( "Type the host's address first (host address).", 2, &MENU_NEW_ChooseConnectionToJoin, 0 );
+		return;
+	}
+	if( !ParsePortText( host_port_str.text, &NetCfg.host_port ) )
+	{
+		PrintErrorMessage( "The host port must be a number from 1 to 65535.", 2, &MENU_NEW_ChooseConnectionToJoin, 0 );
+		return;
+	}
+	if( !ParsePortText( local_port_str.text, &NetCfg.local_port ) )
+	{
+		PrintErrorMessage( "The local port must be a number from 1 to 65535.", 2, &MENU_NEW_ChooseConnectionToJoin, 0 );
+		return;
+	}
+	copy_string( NetCfg.host_address, sizeof( NetCfg.host_address ), address );
+
+	join_start();
 }
 
 char join_status_msg[255] = "";
+char join_detail_msg[2][255] = { "", "" };
+char show_f1[100] = "";
+
 void update_join_status( const char * str )
 {
 	copy_string( join_status_msg, sizeof( join_status_msg ), str );
 }
 
-char show_f1[100] = "( press F1 to retry )";
+/* the two detail lines: text up to and including its first ". " on the
+ * first line, the rest on the second (the VDU line is short) */
+static void update_join_detail( const char * text )
+{
+	const char * split = strstr( text, ". " );
+	if( split )
+	{
+		size_t n = (size_t)( split - text ) + 2;
+		if( n > sizeof( join_detail_msg[0] ) - 1 )
+			n = sizeof( join_detail_msg[0] ) - 1;
+		memcpy( join_detail_msg[0], text, n );
+		join_detail_msg[0][n] = 0;
+		copy_string( join_detail_msg[1], sizeof( join_detail_msg[1] ), split + 2 );
+	}
+	else
+	{
+		copy_string( join_detail_msg[0], sizeof( join_detail_msg[0] ), text );
+		join_detail_msg[1][0] = 0;
+	}
+}
+
 void CheckJoinStatus( int * /*i*/ )
 {
-	// disconnect and reconnect if f1 is pressed
-	if ( input_buffer_find( SDLK_F1 ) )
-		network_join( NetCfg.host_address, NetCfg.host_port );
+	char detail[ 255 ];
+	bool failed = join_failure[0] != 0 ||
+		network_state == NETWORK_DISCONNECTED || network_state == NETWORK_SYNCH_FAILED;
+
+	// try again: the previous attempt is torn down first
+	if( failed && ( input_buffer_find( SDLK_RETURN ) || input_buffer_find( SDLK_F1 ) ) )
+	{
+		input_buffer_reset();
+		join_start();
+	}
 
 	// process network routines
 	ReceiveGameMessages();
+
+	if( join_failure[0] )
+	{
+		update_join_status( "Could not join" );
+		update_join_detail( join_failure );
+		copy_string( show_f1, sizeof( show_f1 ), JOIN_RETRY_PROMPT );
+		return;
+	}
 
 	switch( network_state )
 	{
 		// at this point network_event will take over and change the screen
 	case NETWORK_CONNECTED:
-		update_join_status("Connected...");
+		update_join_status("Joined");
+		update_join_detail( "Waiting for a ship slot from the host..." );
 		copy_string( show_f1, sizeof( show_f1 ), "" );
 		break;
 	case NETWORK_SYNCHING:
-		update_join_status("Synching with other players please wait...");
-		copy_string( show_f1, sizeof( show_f1 ), "" );
+		update_join_status("Connected");
+		update_join_detail( "The host answered. Connecting to the other players..." );
+		copy_string( show_f1, sizeof( show_f1 ), JOIN_CANCEL_PROMPT );
 		break;
 	case NETWORK_CONNECTING:
-		update_join_status("Connecting to host please wait...");
-		copy_string( show_f1, sizeof( show_f1 ), "" );
+		update_join_status("Connecting...");
+		snprintf( detail, sizeof( detail ), "Host %.60s port %d. Waiting %d s",
+			NetCfg.host_address, NetCfg.host_port, (int) timer_peek( &join_timer ) );
+		update_join_detail( detail );
+		copy_string( show_f1, sizeof( show_f1 ), JOIN_CANCEL_PROMPT );
 		break;
 	case NETWORK_DISCONNECTED:
-		update_join_status("Failed to connect to host...");
-		copy_string( show_f1, sizeof( show_f1 ), "( press F1 to retry )" );
+		update_join_status("No answer");
+		snprintf( detail, sizeof( detail ), "from %.60s port %d. Check address, port, firewall.",
+			NetCfg.host_address, NetCfg.host_port );
+		update_join_detail( detail );
+		copy_string( show_f1, sizeof( show_f1 ), JOIN_RETRY_PROMPT );
 		break;
 	case NETWORK_SYNCH_FAILED:
-		update_join_status("Failed to synch with other players...");
-		copy_string( show_f1, sizeof( show_f1 ), "( press F1 to retry )" );
+		update_join_status("Not joined");
+		update_join_detail( "The host answered. Another player in the game did not." );
+		copy_string( show_f1, sizeof( show_f1 ), JOIN_RETRY_PROMPT );
 		break;
 	}
 }
@@ -1562,12 +1647,14 @@ MENU	MENU_NEW_Joining = {
 
 		(u_int8_t*)"" , JoiningEnter, JoiningExit, CheckJoinStatus, TITLE_TIMER_PanToLeftVDU,
 	{
-		{ 0, 0, 200, 20, 0, (u_int8_t*)"", FONT_Medium, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_CentreY, join_status_msg, nullptr , nullptr , DrawFlatMenuName, nullptr, 0 } ,
+		{ 0, 0, 200, 18, 0, (u_int8_t*)"", FONT_Medium, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_CentreY, join_status_msg, nullptr , nullptr , DrawFlatMenuName, nullptr, 0 } ,
 
 		// join in watch mode (add 'if host allows' later)
 //		{ 10, 30, 200, 93, 0, NULL, FONT_Small, TEXTFLAG_CentreY, "YOOYYO TEST", NULL , SelectList , DrawFlatMenuName, NULL, 0 } ,
 
-		{ 0, 15, 200, 30, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_ForceFit | TEXTFLAG_CentreY, &show_f1, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 } ,
+		{ 0, 20, 200, 28, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_ForceFit | TEXTFLAG_CentreY, &join_detail_msg[0], nullptr, nullptr, DrawFlatMenuName, nullptr, 0 } ,
+		{ 0, 29, 200, 37, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_ForceFit | TEXTFLAG_CentreY, &join_detail_msg[1], nullptr, nullptr, DrawFlatMenuName, nullptr, 0 } ,
+		{ 0, 42, 200, 50, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CheckForRefresh | TEXTFLAG_CentreX | TEXTFLAG_ForceFit | TEXTFLAG_CentreY, &show_f1, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 } ,
 
 		{ -1 , -1, 0, 0, 0, (u_int8_t*)"" , 0, 0, nullptr, nullptr , nullptr , nullptr, nullptr, 0 }
 	}
