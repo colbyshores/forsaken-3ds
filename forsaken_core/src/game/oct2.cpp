@@ -1249,6 +1249,63 @@ void DrawSimplePanel()
 
 }
 
+#ifdef __3DS__
+/* The bottom-screen panel while the 3DS bottom screen shows the level map
+ * (automap_3ds.h has the layout). Like DrawSimplePanel it runs in every eye
+ * pass: the aim reticle (top screen), the hit counters and the message
+ * queues, the normal queue over the top of the map and player messages
+ * above the status line. Once per frame, in the first eye pass before the
+ * bottom pass draws, it queues the status line (shield, hull, primary and
+ * secondary weapon with ammo) and the map module's title and toolbar text. */
+static void DrawMapPanel( void )
+{
+	u_int8_t r = Colourtrans[MsgColours.HUDColour][0];
+	u_int8_t g = Colourtrans[MsgColours.HUDColour][1];
+	u_int8_t b = Colourtrans[MsgColours.HUDColour][2];
+	constexpr int STATUS_Y = 194;
+	constexpr int STATUS_TOP = 188;
+
+	if( !Panel )
+		return;
+	if( !DrawPanel )
+		AddAimReticle( r, g, b );
+	if( WatchPlayerSelect.value == WhoIAm )
+	{
+		if( ShieldHit ) ShieldHit -=1;
+		if( HullHit ) HullHit -=1;
+	}
+
+	if(HudOpts.ShowMessages)
+		MessageQuePrintAll();
+	else
+	{
+		int cy = render_info.window_size.cy;
+		MessageQuePrint();
+		render_info.window_size.cy = STATUS_TOP;
+		PlayerMessageQuePrint();
+		render_info.window_size.cy = cy;
+	}
+
+	if( !automap_panel_text_due() )
+		return;
+	/* weapon names in capitals: the font's lower-case g reads as a 6 */
+	char name[ 16 ];
+	Print4x5Text( "SH", 4, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Shield, 22, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( "HU", 60, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Hull, 78, STATUS_Y, MsgColours.HUDColour );
+	copy_string( name, sizeof( name ), PrimaryNames[Ships[WhoIAm].Primary] );
+	strtoupper( name );
+	Print4x5Text( name, 120, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurPrimAmmo(), 172, STATUS_Y, MsgColours.HUDColour );
+	copy_string( name, sizeof( name ), SecondaryNames[Ships[WhoIAm].Secondary] );
+	strtoupper( name );
+	Print4x5Text( name, 216, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurSecAmmo(), 280, STATUS_Y, MsgColours.HUDColour );
+	automap_draw_panel();
+}
+#endif
+
 void ReleaseLevel(void)
 {
 	switch( MyGameStatus )
@@ -2502,6 +2559,12 @@ char NodeName[256];
 
 	InitVisiStats( &Mloadheader );
 
+#ifdef __3DS__
+	/* The bottom-screen map's companion for this level (a level without
+	 * one plays with the full HUD). Released with the level mesh. */
+	automap_level_loaded( LevelNum );
+#endif
+
 	if ( !Bspload( (char*) &BspNames[LevelNum][0], &Bsp_Header[ 0 ] ) )
 	{
 		SeriousError = true;
@@ -3476,8 +3539,15 @@ void DrawMainGameMenu(void)
 			/* Menu open: skip HUD, draw menu text only. The next
 			 * frame after menu closes restores HUD automatically. */
 			controls_3ds_render_overlay();
+		} else if (automap_panel_active()) {
+			/* The bottom screen shows the level map with a compact
+			 * status line instead of the full panel. */
+			DrawMapPanel();
 		} else {
 			DrawSimplePanel();
+			/* The tab that brings the map back (once per frame). */
+			if (automap_panel_text_due())
+				automap_draw_hud_tab();
 		}
 	}
 	ScrPolySetRouteBottom(false);
@@ -3589,6 +3659,9 @@ bool RenderCurrentCameraWithMainGameMenu(void)
 	 * placement collided with the secondary-weapon name slot which
 	 * cycles through "Quantum" / "Solaris" / etc and obscured the
 	 * counter completely. */
+	/* With the map on the bottom screen the counter sits in the map's
+	 * header instead (automap_draw_panel), clear of the status line. */
+	if (!automap_panel_active())
 	{
 
 
@@ -3609,6 +3682,9 @@ bool RenderCurrentCameraWithMainGameMenu(void)
 	RenderMainCamera2dPolys();
 	if (c3d_hud_begin_bottom())
 	{
+		/* Once per frame (the second eye pass gets false above): the
+		 * map, or the MAP tab over the full HUD, before the 2D text. */
+		automap_draw_bottom();
 		ScrPolySetDisplayMode(2);
 		RenderMainCamera2dPolys();
 		c3d_hud_end_bottom();
@@ -3672,6 +3748,12 @@ bool MainGameRender(void)
 		MainCamera.Proj = proj;
 
 		CurrentCamera = MainCamera;
+
+#ifdef __3DS__
+		/* Bottom-screen map: follow the local bike once per frame,
+		 * after this frame's game update and before the eye passes. */
+		automap_frame_update();
+#endif
 
 		HUDNames();
 		DispHUDNames();

@@ -19,7 +19,8 @@
  * (controls_3ds_init). While the remap overlay is open it takes all input
  * and the engine sees none. START+SELECT requests quit on New 3DS only (on
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
- * ReadInput, not here.
+ * ReadInput, not here. The touch screen goes to the bottom-screen map
+ * (automap_handle_touch), which takes nothing else.
  */
 
 #ifdef __3DS__
@@ -32,6 +33,7 @@
 #include "util/util.h"
 #include "platform_3ds/controls_3ds.h"
 #include "platform_3ds/keyboard_3ds.h"
+#include "automap/automap_3ds.h"
 
 /* ---- globals expected by the engine ---- */
 
@@ -167,6 +169,8 @@ bool HidPoller::poll()
 
 	kDown = hidKeysDown();
 	kHeld = hidKeysHeld();
+	touchPosition touch;
+	hidTouchRead(&touch);
 
 	if (!s_n3ds_checked)
 	{
@@ -199,9 +203,16 @@ bool HidPoller::poll()
 			memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
 			memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
 			input_buffer_reset();
+			/* The overlay owns the stylus too: the map drops any touch. */
+			automap_handle_touch(kDown, kHeld, touch, true);
 			return true;
 		}
 	}
+
+	/* Bottom-screen map: orbit / zoom / buttons on the touch screen. It
+	 * consumes only the stylus; buttons and sticks below still fly the
+	 * bike. A game menu owns input while it is up. */
+	automap_handle_touch(kDown, kHeld, touch, _3ds_is_menu_open() != 0);
 
 	/* check for quit (Start + Select together) — N3DS only.
 		 * On OG 3DS, SELECT is the nitro button so this chord would
