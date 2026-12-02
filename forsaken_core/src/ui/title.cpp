@@ -896,7 +896,8 @@ MENU	MENU_NEW_HostWaitingToStart = {
 	(u_int8_t*)"", InitHostWaitingToStart, BailMultiplayerFrontEnd, UpdateSessions, TITLE_TIMER_PanToLeftVDU,
 	{
 		{   0,   0, 200,  10, 0, (u_int8_t*)LT_MENU_NEW_HostWaitingToStart0/*"waiting to start..."*/, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY,  nullptr, nullptr, nullptr, DrawFlatMenuItem, nullptr, 0  },
-		{   5,  15,  90,  25, 0, (u_int8_t*)LT_MENU_NEW_HostWaitingToStart1/*"start"*/, FONT_Medium, TEXTFLAG_CentreY,  nullptr, &MENU_NEW_GeneralLoading, HostAboutToStart/*GoToSynchup*/, DrawFlatMenuItem, nullptr, 0  },
+		{   5,  15,  55,  25, 0, (u_int8_t*)LT_MENU_NEW_HostWaitingToStart1/*"start"*/, FONT_Medium, TEXTFLAG_CentreY,  nullptr, &MENU_NEW_GeneralLoading, HostAboutToStart/*GoToSynchup*/, DrawFlatMenuItem, nullptr, 0  },
+		{  60,  15, 200,  25, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_ForceFit | TEXTFLAG_CentreY | TEXTFLAG_CheckForRefresh, (void *)HostAddressText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
 		{   5,  27, 100,  37, SLIDER_Value, (u_int8_t*)LT_MENU_NEW_HostWaitingToStart3/*"Num of Players"*/, FONT_Small, TEXTFLAG_CentreY, &NumOfPlayersSlider, nullptr, nullptr, DrawFlatMenuSlider, nullptr, 0 },
 		{   5,  40, 100, 125, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_SuppressHighlight | TEXTFLAG_ForceFit | TEXTFLAG_CentreY, &PlayersList, nullptr , nullptr , DrawFlatMenuList, nullptr, 0 } ,
 		{   5, 112, 200, 119, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_ForceFit | TEXTFLAG_CentreY | TEXTFLAG_Instant, (void *)TitleMessage[5], nullptr , nullptr , DrawFlatMenuName, nullptr, 0 } ,
