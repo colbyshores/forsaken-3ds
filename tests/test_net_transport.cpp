@@ -18,6 +18,10 @@
  *   deferred  a joiner tears the session down from inside an event (the
  *             game does this when the host picks a level it lacks); the pump
  *             must finish safely and leave everything released.
+ *   loss      network_session_loss: a socket that keeps failing reports
+ *             SOCKET; a joiner whose host vanishes without a word (the
+ *             process dies) reports ALL_PEERS once ENet times it out; a host
+ *             whose joiner vanishes keeps hosting and reports nothing.
  *
  * This is the transport smoke test; it says nothing about gameplay.
  */
@@ -35,6 +39,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "net/net.h"
+#include "net/net_enet_2.h"
 
 /* ---- glue the backend needs from the engine ---- */
 
@@ -373,6 +378,76 @@ static int role_deferred( char which, int base )
 	return 0;
 }
 
+static int role_loss( char which, int base )
+{
+	char name[2] = { which, 0 };
+	role = which == 'S' ? "S" : which == 'H' ? "H" : which == 'J' ? "J" : which == 'K' ? "K" : "L";
+	(void) name;
+
+	if( which == 'S' )
+	{
+		// the socket goes away under a live session
+		if( network_setup( (char *) "S", base ) != NETWORK_OK )
+			return fail( "loss: setup" );
+		network_host();
+		pump_for( 0.2 );
+		if( network_session_loss() != NETWORK_LOSS_NONE )
+			return fail( "loss: reported before anything failed" );
+		close( enet_host->socket );
+		pump_for( 1.0 );
+		if( network_session_loss() != NETWORK_LOSS_SOCKET )
+			return fail( "loss: failing socket not reported" );
+		network_cleanup();
+		printf( "S: loss ok (a failing socket reports NETWORK_LOSS_SOCKET)\n" );
+		return 0;
+	}
+
+	// pairs: H hosts, J joins and H dies; K hosts, L joins and L dies
+	bool hosting = which == 'H' || which == 'K';
+	int port = base + ( which == 'H' ? 1 : which == 'J' ? 2 : which == 'K' ? 3 : 4 );
+	int host_port = which == 'J' ? base + 1 : base + 3;
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "loss: setup" );
+	if( hosting )
+		network_host();
+	else
+	{
+		usleep( 300 * 1000 );
+		if( network_join( (char *) "127.0.0.1", host_port ) != 1 )
+			return fail( "loss: join did not start" );
+	}
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 1 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 1 )
+		return fail( "loss: pair did not connect" );
+	pump_for( 1.0 );
+
+	if( which == 'H' || which == 'L' )
+		_exit( 0 );		// vanish: no disconnect sent
+
+	end = now_s() + 45;
+	while( now_s() < end && lefts == 0 )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	pump_for( 0.5 );
+	if( lefts != 1 )
+		return fail( "loss: the vanished peer never timed out" );
+	if( which == 'J' && network_session_loss() != NETWORK_LOSS_ALL_PEERS )
+		return fail( "loss: a joiner left alone by a timeout did not report ALL_PEERS" );
+	if( which == 'K' && ( network_session_loss() != NETWORK_LOSS_NONE || !network_active() ) )
+		return fail( "loss: a host whose joiner timed out stopped hosting" );
+	printf( "%s: loss ok (%s)\n", role, which == 'J' ? "joiner alone after a timeout reports NETWORK_LOSS_ALL_PEERS"
+		: "host whose joiner timed out keeps hosting, no loss" );
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 static int run( int count, const char * roles, int base, int (*fn)( char, int ) )
@@ -383,7 +458,7 @@ static int run( int count, const char * roles, int base, int (*fn)( char, int ) 
 		pids[i] = fork();
 		if( pids[i] == 0 )
 		{
-			alarm( 30 );
+			alarm( 60 );
 			exit( fn( roles[i], base ) );
 		}
 		usleep( 200 * 1000 );
@@ -407,19 +482,20 @@ static int bind_role( char, int base ) { return role_bind( base ); }
 int main( int argc, char ** argv )
 {
 	verbose = argc > 1 && !strcmp( argv[1], "-v" );
-	int base = 41000 + ( getpid() % 500 ) * 8;
+	int base = 41000 + ( getpid() % 500 ) * 16;
 	int failures = 0;
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 
 	failures += run( 3, "ABC", base, role_mesh );
 	failures += run( 1, "D", base + 4, bind_role );
 	failures += run( 2, "FG", base + 6, role_deferred );
+	failures += run( 5, "SHJKL", base + 8, role_loss );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry and deferred cleanup pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup and session loss pass\n" );
 	return 0;
 }

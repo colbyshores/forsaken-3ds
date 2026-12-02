@@ -68,6 +68,12 @@ ENetHost* enet_host = nullptr;
 static bool pumping = false;
 static bool cleanup_deferred = false;
 
+// session loss (network_session_loss): set by the pump and by
+// lost_connection, cleared by network_setup
+static network_loss_t session_loss = NETWORK_LOSS_NONE;
+static int service_failures = 0;		// consecutive pumps whose enet_host_service failed
+constexpr int SERVICE_FAILURES_LOST = 30;	// about half a second of them
+
 // the host player
 static ENetPeer* host;
 
@@ -273,6 +279,16 @@ static network_return_t enet_setup( char* str_address, int port )
 		if( ! platform_net_acquire() )
 			return NETWORK_ERROR_INIT;
 		platform_acquired = true;
+	}
+	{
+		// Wi-Fi off or not connected: nothing to host or join on
+		char ip[ INET_ADDRSTRLEN ];
+		if( ! platform_net_local_ipv4( ip, sizeof( ip ) ) )
+		{
+			DebugPrintf("network: no LAN address (Wi-Fi off or not connected)\n");
+			enet_cleanup();
+			return NETWORK_ERROR_NO_NETWORK;
+		}
 	}
 #endif
 
@@ -831,6 +847,8 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 	// the disconnect data: reason in the low byte, a player id in the next
 	unsigned char reason[2] = { (unsigned char)( data & 0xff ), (unsigned char)( ( data >> 8 ) & 0xff ) };
 	network_peer_data_t * peer_data = (network_peer_data_t*)peer->data;
+	// a joiner (not a host) losing a player who did not say why: a timeout
+	bool joiner_timeout = ! i_am_host && reason[0] == 0 && peer_data->state == PLAYING;
 
 	// print debug info
 	{
@@ -933,6 +951,13 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 	peer_data->player = nullptr;
 
 	init_peer( peer );
+
+	// every other player timed out on a joiner: it is this machine that dropped
+	if( joiner_timeout && network_players.length == 0 && network_state == NETWORK_CONNECTED )
+	{
+		DebugPrintf("network: every other player timed out; this machine lost the session\n");
+		session_loss = NETWORK_LOSS_ALL_PEERS;
+	}
 }
 
 // other wise multiple players joining at once would block each other
@@ -1536,6 +1561,8 @@ static void new_packet( ENetEvent * event )
 network_return_t network_setup( char* player_name, int local_port )
 {
 	network_cleanup();
+	session_loss = NETWORK_LOSS_NONE;
+	service_failures = 0;
 	DebugPrintf("network: setup name='%s' connect_port=%d\n",
 		player_name, local_port);
 	set_player_name(my_player_name,player_name);
@@ -1637,9 +1664,10 @@ void network_broadcast( void* data, int size, network_flags_t flags, int channel
 void network_pump()
 {
 	ENetEvent event;
+	int serviced = 0;
 	if( enet_host == nullptr || pumping ) return;
 	pumping = true;
-	while( ! cleanup_deferred && enet_host_service( enet_host, &event, 0 ) > 0 )
+	while( ! cleanup_deferred && ( serviced = enet_host_service( enet_host, &event, 0 ) ) > 0 )
 	{
 		switch (event.type)
 		{
@@ -1663,9 +1691,30 @@ void network_pump()
 		network_cleanup();
 		return;
 	}
+	// a socket that keeps failing (send or receive) means the network is gone
+	if( serviced < 0 )
+	{
+		if( ++service_failures == SERVICE_FAILURES_LOST )
+		{
+			DebugPrintf("network: the socket keeps failing; this machine lost the session\n");
+			session_loss = NETWORK_LOSS_SOCKET;
+		}
+	}
+	else
+		service_failures = 0;
 	update_players();
 	if( i_am_host)
 		pump_synchers();
+}
+
+bool network_active( void )
+{
+	return enet_host != nullptr;
+}
+
+network_loss_t network_session_loss( void )
+{
+	return session_loss;
 }
 
 bool network_local_address( char * ip, size_t ip_size, int * port )

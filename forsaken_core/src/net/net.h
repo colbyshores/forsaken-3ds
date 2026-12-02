@@ -46,7 +46,8 @@ constexpr int NETWORK_DEFAULT_PORT = 2300;
 enum network_return_t {
 	NETWORK_OK,			// success
 	NETWORK_ERROR_INIT,	// failed to initialize
-	NETWORK_ERROR_BIND	// failed to bind socket
+	NETWORK_ERROR_BIND,	// failed to bind socket
+	NETWORK_ERROR_NO_NETWORK	// no network to play on (3DS: Wi-Fi off or not connected)
 };
 
 /*
@@ -74,6 +75,24 @@ void network_host();
 
 void network_pump();	// process network routines, fire events, marshal packets
 void network_cleanup();	// stop and cleanup networking (safe to repeat; deferred to the end of network_pump when called from an event)
+
+// A session exists: network_setup has succeeded and nothing has cleaned it up.
+bool network_active( void );
+
+// Why the transport believes this machine has lost its session, as opposed
+// to other players leaving it. NETWORK_LOSS_NONE while it has not; the
+// value stays until the next network_setup.
+//   SOCKET     the socket has kept failing (on 3DS: Wi-Fi went away)
+//   ALL_PEERS  this machine joined a game and then every other player,
+//              host included, timed out: from their side it is this
+//              machine that vanished (a host keeps hosting when its
+//              joiners time out; anyone quitting is not a loss)
+enum network_loss_t {
+	NETWORK_LOSS_NONE,
+	NETWORK_LOSS_SOCKET,
+	NETWORK_LOSS_ALL_PEERS,
+};
+network_loss_t network_session_loss( void );
 
 // Where other players reach this machine once network_setup has bound: its
 // LAN IPv4 address in dotted form ("" when it has none, e.g. no Wi-Fi) and
