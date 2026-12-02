@@ -6871,33 +6871,56 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 		CrawlNodeTransition( Object, Enemy, Move_Off, StepMat, TNode, NextTNode, LastTNode, length, AimPos, TempPos, AnglePos, Distance, Up, XRot );
 
 #ifdef EDITION_REMASTER
-		/* Lift-wait: CargoDrone parks at a node with flag 0x40 (KEX lift-base marker).
-		 * 0x40 alone = wait for lift.  0x40|0x20 = post-lift arrival, keep moving.
-		 * XZ-only distance so the wait holds while the lift raises the drone
-		 * vertically — 3D distance would release the drone as it rises away from
-		 * TNode->SolidPos.y, causing it to fight the lift and go off-track. */
+		/* Hold: the CargoDrone stays at a node it holds at (CargoDroneHoldsAt:
+		 * an enabled lift wait, flag 0x40 without 0x20, or a node whose every
+		 * link is disabled, a barrier).  0x40|0x20 = post-lift arrival, keep
+		 * moving.  XZ-only distance so the hold stays while the lift raises the
+		 * drone vertically — 3D distance would release the drone as it rises
+		 * away from TNode->SolidPos.y, causing it to fight the lift and go
+		 * off-track.
+		 *
+		 * Within the hold distance the drone drives on to the node's centre
+		 * and stops there: Remastered's crawler moves along
+		 * normalise(TNode - pos) x speed with no stop of its own (DoMovement,
+		 * ForsakenEx 0x5daba0) and keeps re-targeting the node it holds at,
+		 * so it ends on the node, not 91 short of it. */
 		{
 			bool _drone_waiting = false;
 			if( Enemy->Type == ENEMY_CargoDrone &&
-				(TNode->Flags & 0x40) && !(TNode->Flags & 0x20) )
+				CargoDroneHoldsAt( TNode, Object->NodeNetwork ) )
 			{
-				float _dx = Object->Pos.x - TNode->SolidPos.x;
-				float _dz = Object->Pos.z - TNode->SolidPos.z;
-				if( _dx*_dx + _dz*_dz < (length + 16.0F) * (length + 16.0F) )
+				float _dx = TNode->SolidPos.x - Object->Pos.x;
+				float _dz = TNode->SolidPos.z - Object->Pos.z;
+				float _d2 = _dx*_dx + _dz*_dz;
+				if( _d2 < (length + 16.0F) * (length + 16.0F) )
 				{
-					Object->Speed.z    = 0.0F;
-					/* Also zero the yaw rate AND pitch (XRot) so the drone
-					 * doesn't tilt/pitch trying to look at the wait node
-					 * while the lift Y-lerps it above the wait position.
-					 * Without these the AI keeps aiming at TNode (below)
-					 * and the drone visibly pitches/yaws on the lift.
-					 *
-					 * XRot may have been set earlier in the close-to-TNode
-					 * slope branches; the matrix update at the end of this
-					 * function would apply it.  Suppress it during wait. */
-					Object->Angle.y    = 0.0F;
-					XRot               = 0.0F;
+					float _d = sqrtf( _d2 );
+					float _step = Object->Speed.z * framelag;
 					Move_Off.x = Move_Off.y = Move_Off.z = 0.0F;
+					if( _d < 1.0F || _d <= _step )
+					{
+						/* on the node: stop */
+						Move_Off.x = _dx;
+						Move_Off.z = _dz;
+						Object->Speed.z = 0.0F;
+						/* Also zero the yaw rate so the drone doesn't turn
+						 * trying to look at the wait node while the lift
+						 * Y-lerps it above the wait position. */
+						Object->Angle.y = 0.0F;
+					}
+					else if( _step > 0.0F )
+					{
+						/* drive on to the node, no further than its centre */
+						Move_Off.x = _dx * ( _step / _d );
+						Move_Off.z = _dz * ( _step / _d );
+					}
+					Object->Pos.x += Move_Off.x;
+					Object->Pos.z += Move_Off.z;
+					/* No pitch (XRot) while holding: XRot may have been set
+					 * earlier in the close-to-TNode slope branches; the
+					 * matrix update at the end of this function would apply
+					 * it.  Suppress it during the hold. */
+					XRot = 0.0F;
 					Enemy->PickNewNodeNow = false;
 					_drone_waiting = true;
 
@@ -7014,7 +7037,7 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 			if( TempPos.z <= 0.0F )
 			{
 #ifdef EDITION_REMASTER
-				if( !(Enemy->Type == ENEMY_CargoDrone && (TNode->Flags & 0x40) && !(TNode->Flags & 0x20)) )
+				if( !(Enemy->Type == ENEMY_CargoDrone && CargoDroneHoldsAt( TNode, Object->NodeNetwork )) )
 #endif
 					Enemy->PickNewNodeNow = true;
 			}

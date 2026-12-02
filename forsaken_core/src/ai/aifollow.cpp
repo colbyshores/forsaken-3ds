@@ -25,6 +25,7 @@
 #include "math/sphere.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
+#include "game/cargodrone.h"
 #include "ai/ai.h"
 #include "game/secondary.h"
 #include "game/primary.h"
@@ -240,6 +241,15 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 			Enemy->AIMoveFlags |= AI_CONTROL_FORWARD;
 		}
 
+#ifdef EDITION_REMASTER
+		/* CargoDrone: a disabled target node counts as reached at once,
+		 * unless the drone holds there (Remastered's MODE_FollowPath,
+		 * ForsakenEx 0x5dba10). */
+		if( Enemy->Type == ENEMY_CargoDrone && ( TNode->Flags & 0x20 ) &&
+			!CargoDroneHoldsAt( TNode, Enemy->Object.NodeNetwork ) )
+			Enemy->PickNewNodeNow = true;
+#endif
+
 		if(Enemy->PickNewNodeNow)
 		{
 			Enemy->PickNewNodeNow = false;
@@ -247,14 +257,15 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 			Enemy->LastTNode = TNode;
 
 #ifdef EDITION_REMASTER
-			/* CargoDrone: do not advance past a barrier-wait node.
-			 * TNode was set by a trigger redirect (e.g. lift arrives at
-			 * barrier); PickNewNodeNow would normally hop to the next node
-			 * (past the barrier), but we must stop here until the switch
-			 * fires.  The trigger that opens the barrier sets a new TNode
-			 * (not 0x40) and re-fires PickNewNodeNow. */
+			/* CargoDrone: do not advance past a node it holds at (a lift
+			 * wait, or a node whose every link is disabled: a barrier;
+			 * CargoDroneHoldsAt).  PickNewNodeNow would normally hop to
+			 * the next node (onto the lift's top or past the barrier),
+			 * but the drone stays until a trigger enables the way on
+			 * (the lift's end in bgobjects.cpp, NodeEnable for a
+			 * barrier). */
 			if( Enemy->Type == ENEMY_CargoDrone &&
-				TNode && (TNode->Flags & 0x40) && !(TNode->Flags & 0x20) )
+				TNode && CargoDroneHoldsAt( TNode, Enemy->Object.NodeNetwork ) )
 			{
 				/* Pre-fetch NextTNode so slope/aim code has it, but keep TNode. */
 				if( !Enemy->NextTNode )

@@ -26,6 +26,7 @@
 #include "ai/ai.h"
 #include "game/primary.h"
 #include "game/secondary.h"
+#include "world/node.h"
 #include "game/cargodrone.h"
 
 /*===================================================================
@@ -76,6 +77,35 @@ void CargoDronePreLoadType( void )
 	Type.Behave.HearRange = 4096.0F;
 	Type.Behave.BlindSearchTime = 600.0F;
 	Type.Behave.RetreatTime = 1200.0F;
+}
+
+/*===================================================================
+	Procedure	:	Does the CargoDrone hold at this node?
+	Input		:	NODE	*	Node
+				:	u_int32_t	Network		( the drone's node network )
+	Output		:	bool		true = it stays on Node
+	Remastered holds the drone through its node choice:
+	kexForsakenNode::ChooseSplineNode (ForsakenEx 0x6984b0) takes only
+	links without flag 0x20 and returns the current node when there is
+	none, so the drone keeps re-targeting its node until a trigger enables
+	the next one; MODE_FollowPath (0x5dba10) has no other stop. The port's
+	FindSuitableSplineNode falls back to disabled links, so the drone asks
+	here instead. It holds at an enabled lift wait (flag 0x40 without 0x20)
+	and at any node none of whose links on its network is enabled: on
+	defend2 the barrier nodes 207, 63 and 22 and the last node 66.
+===================================================================*/
+bool CargoDroneHoldsAt( NODE * Node, u_int32_t Network )
+{
+	int	i;
+
+	if( ( Node->Flags & 0x40 ) && !( Node->Flags & 0x20 ) )
+		return true;
+	for( i = 0; i < Node->NumOfLinks; i++ )
+	{
+		if( !( Node->NodeLink[ i ]->Flags & 0x20 ) && ( Node->NodeLink[ i ]->NetMask & Network ) )
+			return false;
+	}
+	return true;
 }
 
 #endif
