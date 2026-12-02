@@ -151,6 +151,12 @@ struct ENEMY {
 	VECTOR	JumpStart;
 	VECTOR	JumpTarget;
 	float	JumpApexY;		/* parabola apex world Y (= target node->Pos.y) */
+
+	/* Boss_DreadNaught only (aidreadnaught.cpp): set at spawn when the
+	 * nearest node is disabled, cleared once the target node is enabled.
+	 * While set and the target node is disabled the boss holds where it is
+	 * (KEX kexForsakenAIBrainFly byte 0xdd, Init @0x5e3fc0). */
+	bool	HoldAtDisabledNode;
 #endif
 };
 
@@ -323,6 +329,9 @@ enum
 	GUN_RamqanBody,			// 15 — Boss_Ramqan body: Pulsar
 	GUN_RamqanScatter,		// 16 — Boss_Ramqan R cannon: Scatter
 	GUN_ShieldTurretGun,	// 17 — ShieldTurret: Pulsar_Enemy_Blue
+	GUN_DreadNaughtTopPulsar,	// 18 — Boss_DreadNaught gun_1 (top cannon): Pulsar_Enemy_Blue
+	GUN_DreadNaughtSide2,	// 19 — Boss_DreadNaught gun_2 (left cannon): Pulsar_Enemy_Blue
+	GUN_DreadNaughtSide1,	// 20 — Boss_DreadNaught gun_3 (right cannon): EnemyBullet1
 #endif
 };
 

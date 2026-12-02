@@ -158,6 +158,10 @@ PRIMARYWEAPONKNOWLEDGE PrimaryKnowledge[] = {
 ===================================================================*/
 void AI_AIR( ENEMY * Enemy )
 {
+#ifdef EDITION_REMASTER
+	if( ( ( Enemy->Type == ENEMY_Boss_DreadNaught ) || ( Enemy->Type == ENEMY_Boss_DreadNaught2 ) ) && AI_DREADNAUGHT( Enemy ) )
+		return;
+#endif
 	// Process current AI mode ...
 	if( AI_AIR_Mode[ Enemy->Object.AI_Mode ] )
 		( * AI_AIR_Mode[ Enemy->Object.AI_Mode ] )(Enemy);		//go off and do his thing...

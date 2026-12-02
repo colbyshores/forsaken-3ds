@@ -448,6 +448,63 @@ GUNTYPE	GunTypes[] = {
 		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue (custom #17): blue plasma matching pulsar_enemy_blue.particle (light_color={0,0,1}, sprite=PULSAR). Same weapon as Ghost's blasters in KEX.
 		false,	//PreciseRotation — KEX bPreciseRotation FALSE
 	},
+	/* Boss_DreadNaught's three guns, from KEX defs/enemyGuns.txt. KEX's
+	 * yRot* limit the pitch and xRot* the yaw (kexForsakenEnemyGun::Rotate
+	 * @0x5ecb50), the reverse of the names here, as for every 1998 gun. */
+	{//	GUN_DreadNaughtTopPulsar — KEX Gun_DreadNaughtTopPulsar (gun_1, top cannon)
+		3.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		6.0F,	//ReloadTime
+		80.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		20.0F,	//BurstAngle
+		-8.0F,	//XRotMin — KEX yRotMin
+		0.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue
+		false,	//PreciseRotation
+	},
+	{//	GUN_DreadNaughtSide2 — KEX Gun_DreadNaughtSide2 (gun_2, left cannon)
+		4.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		3.0F,	//ReloadTime
+		100.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		30.0F,	//BurstAngle
+		-180.0F,	//XRotMin — KEX yRotMin
+		180.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue
+		false,	//PreciseRotation
+	},
+	{//	GUN_DreadNaughtSide1 — KEX Gun_DreadNaughtSide1 (gun_3, right cannon)
+		4.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		6.0F,	//ReloadTime
+		200.0F,	//BurstMasterTime
+		6,		//BurstMasterCount
+		30.0F,	//BurstAngle
+		-180.0F,	//XRotMin — KEX yRotMin
+		180.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_BULLET1,	//WeaponType — KEX EnemyBullet1
+		false,	//PreciseRotation
+	},
 #endif
 
 };
@@ -4391,17 +4448,11 @@ void EnemyPool::release_all()
 	EnemyTypes[ ENEMY_Enforcer ].PrimaryWeaponType = NME_PULSAR;
 	EnemyTypes[ ENEMY_Enforcer ].Shield = 320;
 
-	/* Boss_DreadNaught2 (106): 4-part heavy bomber. Unused by
-	 * current level set — populated for safety / future maps. */
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ] = EnemyTypes[ ENEMY_Boss_Avatar ];
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ].ModelFilename = "n64\\dreadnaught.cob";
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ].Shield = 7500;
-
-	/* Boss_DreadNaught (107): same 4-part heavy bomber, real
-	 * encounter. */
-	EnemyTypes[ ENEMY_Boss_DreadNaught ] = EnemyTypes[ ENEMY_Boss_Avatar ];
-	EnemyTypes[ ENEMY_Boss_DreadNaught ].ModelFilename = "n64\\dreadnaught.cob";
-	EnemyTypes[ ENEMY_Boss_DreadNaught ].Shield = 8000;
+	/* Boss_DreadNaught (107): flying boss of munitions, defined from its
+	 * KEX def (aidreadnaught.cpp). Boss_DreadNaught2 (106) has no KEX
+	 * definition and no level places it; it aliases 107. */
+	DreadNaughtInitType( &EnemyTypes[ ENEMY_Boss_DreadNaught ] );
+	EnemyTypes[ ENEMY_Boss_DreadNaught2 ] = EnemyTypes[ ENEMY_Boss_DreadNaught ];
 
 	/* Ghost (108): flying enemy with blue plasma.  KEX
 	 * defs/n64Enemies.txt:
@@ -5318,6 +5369,11 @@ bool EnemyPool::preload()
 #ifdef EDITION_REMASTER
 	case ENEMY_ShieldTurret:
 		LoadEnemyShieldTurret( Enemy, Comp, TempComp );
+		break;
+
+	case ENEMY_Boss_DreadNaught2:
+	case ENEMY_Boss_DreadNaught:
+		DreadNaughtSetupComps( Enemy, Comp );
 		break;
 
 	case ENEMY_Boss_Ramqan:
