@@ -7459,6 +7459,12 @@ void InitGuns( BYTE how_many_guns , u_int16_t * GunType , OBJECT * Object )
 		GunObject->ReloadTime = 0.0F;
 		GunObject->BurstCount = 0;
 		GunObject->FirePosCount = 0;
+		/* The block is malloc'd: a precise-rotation gun of an enemy in
+		 * range turns by AI_Angle before AI_UPDATEGUNS has ever aimed it. */
+		GunObject->AIMoveFlags = 0;
+		GunObject->AI_Angle.x = 0.0F;
+		GunObject->AI_Angle.y = 0.0F;
+		GunObject->AI_Angle.z = 0.0F;
 		GunObject++;
 	}
 }
