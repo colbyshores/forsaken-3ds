@@ -16,8 +16,10 @@
  * 3) and rear view and drop mine start unbound.
  *
  * The first poll checks APT_CheckNew3DS once and loads the bindings
- * (controls_3ds_init). While the remap overlay is open it takes all input
- * and the engine sees none. START+SELECT requests quit on New 3DS only (on
+ * (controls_3ds_init). While the remap overlay or the game-rendered text
+ * editor (keyboard_3ds.cpp) is open it takes all input and the engine sees
+ * none; buttons still held when the editor
+ * closes stay hidden from the engine until released. START+SELECT requests quit on New 3DS only (on
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
  * ReadInput, not here.
  */
@@ -49,8 +51,15 @@ class HidPoller {
 	bool poll();
 
 	private:
+	void suppress_all();
+
 	bool s_is_n3ds = false;
 	bool s_n3ds_checked = false;
+	/* Buttons (and the touch) held when the text editor closed: the game
+	 * does not see them until they are released, so the press that sent or
+	 * cancelled, or a fire button held while typing, does not act on the
+	 * match. */
+	u32 release_mask = 0;
 };
 
 } // namespace
@@ -167,6 +176,12 @@ bool HidPoller::poll()
 
 	kDown = hidKeysDown();
 	kHeld = hidKeysHeld();
+	touchPosition touch;
+	hidTouchRead(&touch);
+
+	release_mask &= kHeld;
+	kDown &= ~release_mask;
+	kHeld &= ~release_mask;
 
 	if (!s_n3ds_checked)
 	{
@@ -194,13 +209,19 @@ bool HidPoller::poll()
 			 *     and selection resets every frame).
 			 *   input_buffer[]: edge-triggered key events queue,
 			 *     same problem — must be drained too. */
-			memset(joy_button_state[0], 0, sizeof(joy_button_state[0]));
-			memset(joy_axis_state[0],   0, sizeof(joy_axis_state[0]));
-			memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
-			memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
-			input_buffer_reset();
+			suppress_all();
 			return true;
 		}
+	}
+
+	/* The game-rendered text editor (keyboard_3ds.cpp) owns all input
+	 * while it is open. The game sees none of the pass that closes it, nor
+	 * the buttons still held then until they are released. */
+	if (keyboard_3ds_poll(kDown, kHeld, touch)) {
+		if (!platform_text_editor_is_open())
+			release_mask = kHeld;
+		suppress_all();
+		return true;
 	}
 
 	/* check for quit (Start + Select together) — N3DS only.
@@ -331,6 +352,18 @@ bool HidPoller::poll()
 	if (kHeld & KEY_X)      _3ds_key_state[SDLK_SPACE]  = 1;
 
 	return true;
+}
+
+/* No input reaches the game this pass: clear the gameplay axes, buttons and
+ * hat, the SDL-shaped key state the menus read (stale RETURN/ESCAPE would
+ * re-fire a menu item every frame) and the edge-triggered key queue. */
+void HidPoller::suppress_all()
+{
+	memset(joy_button_state[0], 0, sizeof(joy_button_state[0]));
+	memset(joy_axis_state[0],   0, sizeof(joy_axis_state[0]));
+	memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
+	memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
+	input_buffer_reset();
 }
 
 namespace { HidPoller g_hid; }

@@ -691,3 +691,12 @@ extern bool InitialTexturesSet;
 
 /* Nonzero while a front-end menu is up (the 3DS input layer routes keys). */
 int _3ds_is_menu_open(void);
+
+#ifdef __3DS__
+/* Is the text-entry request with this ticket (platform_text_input_begin)
+ * still wanted: the latest one SelectText made, its menu still current and
+ * its field still being edited? keyboard_3ds.cpp drops a request, and closes
+ * the editor, once this turns false (the menu changed, the level started,
+ * the session ended). */
+bool MenuTextInputWanted( u_int32_t ticket );
+#endif

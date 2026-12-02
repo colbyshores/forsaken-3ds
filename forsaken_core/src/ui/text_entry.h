@@ -33,6 +33,12 @@
 #include "game/main.h"
 #include "net/net.h"
 
+#ifdef __3DS__
+/* TextEntrySessionLive for the current MyGameStatus, network_state and
+ * network_players (title.cpp). */
+bool TextEntrySessionLiveNow( void );
+#endif
+
 inline bool TextEntrySessionLive( int game_status, network_state_t net_state, int remote_players )
 {
 	if ( net_state != NETWORK_DISCONNECTED || remote_players > 0 )
