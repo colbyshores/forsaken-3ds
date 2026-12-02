@@ -25,6 +25,7 @@
 #include "math/sphere.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
+#include "game/boss_maldroid.h"
 #include "input/controls.h"
 #include "ai/ai.h"
 
@@ -447,6 +448,46 @@ GUNTYPE	GunTypes[] = {
 		false,	// Primary
 		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue (custom #17): blue plasma matching pulsar_enemy_blue.particle (light_color={0,0,1}, sprite=PULSAR). Same weapon as Ghost's blasters in KEX.
 		false,	//PreciseRotation — KEX bPreciseRotation FALSE
+	},
+	/* Boss_Maldroid guns, defs/enemyGuns.txt. KEX's xRot limits turn the
+	 * yaw and its yRot limits the pitch (kexForsakenEnemyGun::Rotate
+	 * @005ecb50), the other way round from GUNTYPE: Gun_Pulse's KEX
+	 * yRotMin/Max -90/5 is GUN_Pulse's XRotMin/Max here. */
+	{//	GUN_MaldroidCannon — Gun_Maldroid_R and Gun_Maldroid_L (identical defs)
+		2.5F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		6.0F,	//ReloadTime
+		240.0F,	//BurstMasterTime
+		2,		//BurstMasterCount
+		12.0F,	//BurstAngle
+		-90.0F,	//XRotMin — KEX yRotMin
+		0.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0/0: no yaw limit
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		true,	// Secondary
+		ENEMYSPIRALMISSILE,	//WeaponType — MaldroidMissile flies nmemisil.mx, the 1998 enemy spiral missile's model
+		true,	//PreciseRotation
+	},
+	{//	GUN_MaldroidRockets — Gun_Maldroid_Rockets
+		2.5F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		3.0F,	//ReloadTime
+		120.0F,	//BurstMasterTime
+		8,		//BurstMasterCount
+		90.0F,	//BurstAngle
+		-80.0F,	//XRotMin — KEX yRotMin
+		80.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0/0: no yaw limit
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		true,	// Secondary
+		MULTIPLEMISSILE,	//WeaponType — EnemyMultiMissile is weaponID 5, fpin.mx, velocity 32: the 1998 MFRL
+		true,	//PreciseRotation
 	},
 #endif
 
@@ -4364,10 +4405,11 @@ void EnemyPool::release_all()
 	EnemyTypes[ ENEMY_ShieldTurret ].GunFirePoints[0] = &ShieldTurretFirePos;
 	EnemyTypes[ ENEMY_ShieldTurret ].GunAimPos[0]     = &ShieldTurretAimPos;
 
-	/* Boss_Maldroid (104): 12-part walking boss. */
+	/* Boss_Maldroid (104): 15-mesh walking boss, CRAWL_AI brain
+	 * (kexForsakenAIBrainCrawl); stats, guns and animation in
+	 * boss_maldroid.cpp. */
 	EnemyTypes[ ENEMY_Boss_Maldroid ] = EnemyTypes[ ENEMY_Mekton ];
-	EnemyTypes[ ENEMY_Boss_Maldroid ].ModelFilename = "n64\\maldroid.cob";
-	EnemyTypes[ ENEMY_Boss_Maldroid ].Shield = 5000;
+	MaldroidSetupType( EnemyTypes[ ENEMY_Boss_Maldroid ] );
 
 	/* Enforcer (105): flying combatant.  KEX
 	 * defs/n64Enemies.txt:
@@ -5419,6 +5461,12 @@ bool EnemyPool::preload()
 	case ENEMY_Boss_Avatar:
 		LoadEnemyBossAvatar( CompCount, Enemy, Comp, TempComp );
 		break;
+
+#ifdef EDITION_REMASTER
+	case ENEMY_Boss_Maldroid:
+		MaldroidLoadSetup( Enemy, Comp );
+		break;
+#endif
 
 	case ENEMY_Boss_Nukecrane:
 	case ENEMY_Supressor:
