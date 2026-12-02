@@ -69,6 +69,7 @@ NODE * ChooseAlternateNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo 
 NODE * FindSuitableSplineNode( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
 NODE * FindSuitableSplineNodeRandom( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
 #ifdef EDITION_REMASTER
+void NodeSetAuthoredHeightNetworks( u_int32_t Networks );
 NODE * ChooseNodeTowardTarget( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current );
 #endif
 float ReturnClosestNode( VECTOR * Pos, VECTOR * NearestNodePos, u_int16_t * Group, VECTOR * TopLeft, VECTOR * BottomRight );

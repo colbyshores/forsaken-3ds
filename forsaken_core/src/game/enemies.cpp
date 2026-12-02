@@ -4657,6 +4657,11 @@ bool EnemyPool::preload()
 	Difficulty = DifficlutyTab[DifficultyLevel];
 	NmeDamageModifier = NmeDamageModifierTab[DifficultyLevel];
 
+#ifdef EDITION_REMASTER
+	u_int32_t	DroneNetworks = 0;
+	NodeSetAuthoredHeightNetworks( 0 );
+#endif
+
 	if( ( ChangeLevel_MyGameStatus != STATUS_PostStartingSinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_SinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_TitleLoadGamePostStartingSinglePlayer ) )
@@ -4705,6 +4710,12 @@ bool EnemyPool::preload()
 			file_read( &Formationlink, sizeof( int16_t ), 1, fp );
 			file_read( &GenerationDelay, sizeof( float ), 1, fp );
 
+#ifdef EDITION_REMASTER
+			/* the networks Nodeload keeps at their authored height (node.cpp) */
+			if( ModelNum == ENEMY_CargoDrone )
+				DroneNetworks |= Network;
+#endif
+
 
 			/* Forsaken Remastered's .nme files reference enemy IDs from
 			 * the Remaster's expanded roster (n64Enemies, etc.) that go
@@ -4741,6 +4752,9 @@ bool EnemyPool::preload()
 
 		}
 
+#ifdef EDITION_REMASTER
+		NodeSetAuthoredHeightNetworks( DroneNetworks );
+#endif
 		NextNewModel = NextEnemyModel;
 
 		if( !file_read_ok( fp ) )

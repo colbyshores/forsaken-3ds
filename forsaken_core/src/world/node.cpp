@@ -69,6 +69,7 @@ class NodeRoutes {
 	NODE * which_retreat_node( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );
 	void update_nearest_special( OBJECT * Object );
 #ifdef EDITION_REMASTER
+	void set_authored_height_networks( u_int32_t Networks ) { AuthoredHeightNetworks = Networks; }
 	NODE * toward_target( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current );
 #endif
 
@@ -80,6 +81,9 @@ class NodeRoutes {
 	float	* NodeArray = nullptr;
 	NODE * Source = nullptr;
 	float * NA = nullptr;
+#ifdef EDITION_REMASTER
+	u_int32_t AuthoredHeightNetworks = 0;	// networks whose SolidPos stays the authored Pos
+#endif
 };
 
 } // namespace
@@ -271,11 +275,17 @@ bool NodeRoutes::load( char * Filename )
 		}
 
 #ifdef EDITION_REMASTER
-		/* CargoDrone network nodes (0x80000): the authored Pos.y is the correct
+		/* CargoDrone network nodes: the authored Pos.y is the correct
 		 * navigation altitude. The downward raycast finds the static mesh floor
 		 * which in lift-shaft areas is far below the authored node Y (the lift
-		 * platform is a BGO, not in the collision mesh). Use Pos directly. */
-		if( NodePnt->NetMask & 0x00080000 )
+		 * platform is a BGO, not in the collision mesh). Use Pos directly.
+		 * Only for the networks the level's CargoDrones use (PreLoadEnemies
+		 * sets them; 0x80000 on defend2): the same network bit carries 1998
+		 * crawlers and Boss_Manmech on other levels, and those must stand on
+		 * the floor, as in 1998 and in Forsaken Remastered, whose node loader
+		 * (kexForsakenNodeManager::LoadFromFile, ForsakenEx 0x6965b0) snaps
+		 * every node to floor + 75. */
+		if( NodePnt->NetMask & AuthoredHeightNetworks )
 			NodePnt->SolidPos = NodePnt->Pos;
 #endif
 
@@ -989,5 +999,6 @@ NODE * WhichNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return
 NODE * WhichRetreatNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return g_nodes.which_retreat_node( Network, NodeFrom, NodeTo ); }
 void UpdateNearestNodeSpecial( OBJECT * Object ) { g_nodes.update_nearest_special( Object ); }
 #ifdef EDITION_REMASTER
+void NodeSetAuthoredHeightNetworks( u_int32_t Networks ) { g_nodes.set_authored_height_networks( Networks ); }
 NODE * ChooseNodeTowardTarget( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current ) { return g_nodes.toward_target( Network, NodeFrom, Group, TargetGroup, TargetPos, Current ); }
 #endif
