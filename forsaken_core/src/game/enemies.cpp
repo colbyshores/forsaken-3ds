@@ -25,6 +25,7 @@
 #include "math/sphere.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
+#include "game/cargodrone.h"
 #include "input/controls.h"
 #include "ai/ai.h"
 
@@ -4298,25 +4299,9 @@ void EnemyPool::release_all()
 	EnemyTypes[ ENEMY_Boss_Manmech ].ModelFilename = "n64\\manmech.cob";
 	EnemyTypes[ ENEMY_Boss_Manmech ].Shield = 6500;
 
-	/* CargoDrone (101): non-combat floor-patrol drone.  KEX
-	 * defs/n64Enemies.txt:
-	 *   brainClass        kexForsakenAIBrainCrawl  (= CRAWL_AI ✓)
-	 *   primaryWeaponDef  (none)
-	 *   secondaryWeaponDef(none)
-	 *   shield            25000  (effectively invulnerable on touch)
-	 *   ai.bAttackOnSite  FALSE  (ignores player)
-	 *   ai.thinkRange     262144 (very far — patrols regardless)
-	 * Mekton template = CRAWL + 1 gun.  Suppress weapons
-	 * (NumOfGuns=0, PrimaryWeaponType=NO_PRIMARY) so the drone
-	 * patrols inertly as KEX intends. */
-	EnemyTypes[ ENEMY_CargoDrone ] = EnemyTypes[ ENEMY_Mekton ];
-	EnemyTypes[ ENEMY_CargoDrone ].ModelFilename = "n64\\cargodrone.mx";
-	EnemyTypes[ ENEMY_CargoDrone ].NumOfGuns = 0;
-	EnemyTypes[ ENEMY_CargoDrone ].PrimaryWeaponType = NO_PRIMARY;
-	EnemyTypes[ ENEMY_CargoDrone ].Shield = 25000;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_ONSITE;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_FIND;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_PROVOKE;
+	/* CargoDrone (101): defend2's non-combat track drone, from its
+	 * Remaster definition (cargodrone.cpp). */
+	CargoDronePreLoadType();
 
 	/* Boss_Ramqan (102): 19-part walking boss with parametric-
 	 * arc hop locomotion (kexForsakenAIBrainJump → JUMP_AI,
