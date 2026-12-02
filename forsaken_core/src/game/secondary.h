@@ -469,6 +469,10 @@ class SecondaryWeapons {
 	float     ticksperframe = 14.0F;
 	int8_t    SecWeaponsGot[ 256 ] = {};	/* MAXPICKUPS (checked in secondary.cpp) */
 	px_timer_t last_mine_timer = {};
+#ifdef EDITION_REMASTER
+	/* framelag left on KEX's "just scattered" timer (scatter_items_kex) */
+	float     KexScatterTimer = 0.0F;
+#endif
 
 	/* Static, so each stays its own symbol:
 	 * - the HUD, the pickups, GodMode and the per-frame targeting index the

@@ -44,6 +44,10 @@ constexpr float SEC_LAUNCH_OFFSET = ( 75.0F * GLOBAL_SCALE );
 /* items an enemy's scatter missile knocks out of the ship: the count
  * kexPuppet::OnScatter (0x0072a010) passes to kexPlayer::ScatterItems */
 constexpr int16_t KEX_SCATTER_ITEMS = 10;
+/* the "just scattered" timer kexPuppet::OnScatter sets after the scatter
+ * (60.0 at 0x0072a1b4) and kexPuppet::Tick (0x0072fc70) counts down by 1
+ * per 60 Hz tick: 60 ticks are 71 framelag */
+constexpr float KEX_SCATTER_TIME = ( 60.0F * 71.0F / 60.0F );
 #endif
 
 
@@ -1869,6 +1873,10 @@ void SecondaryWeapons::process()
 	float		NewFramelag;
 
 	i = FirstSecBullUsed;
+
+#ifdef EDITION_REMASTER
+	if( KexScatterTimer > 0.0F ) KexScatterTimer -= framelag;
+#endif
 
 	if( ImTargeted )
 	{
@@ -4913,12 +4921,16 @@ static void ScatterKexDrop( VECTOR * Dir, int16_t PickupNum, int16_t & Total )
 	kexPlayer::ScatterItems (0x0071ec40), which kexPuppet::OnScatter
 	(0x0072a010) calls with 10. Items go in this order, each only while
 	fewer than MaxItems have gone: every primary but the Pulsar; a shield
-	pickup if the ship has shield and hull left; each secondary that has
+	pickup if the ship is dead, or is hit again while the "just scattered"
+	timer from the last scatter runs and has shield; each secondary that has
 	ammo, in slot order (one pickup, and the whole weapon and its ammo go);
 	power pods (the power level drops by each one thrown); nitro (one
 	pickup per 50 fuel, and all the fuel goes even past the cap); the
 	stealth mantle and pickup invulnerability (lost even past the cap);
 	orbit pulsars (only the ones thrown go). Weapons past the cap stay.
+	Afterwards that timer runs for KEX_SCATTER_TIME (KEX also blocks
+	collecting pickups while it runs, kexPuppet::CheckPickups 0x0072aca0;
+	that part is not ported).
 	The multiplayer-only golden pod, bounty and flag steps are left out:
 	enemies, and so this hit, only exist in single player.
 ===================================================================*/
@@ -4941,7 +4953,10 @@ void SecondaryWeapons::scatter_items_kex( VECTOR * Dir, int16_t MaxItems )
 		}
 	}
 
-	if( ( Total < MaxItems ) && ( Ships[ WhoIAm ].Object.Shield > 0.0F ) && ( Ships[ WhoIAm ].Object.Hull > 0.0F ) )
+	/* ScatterItems 0x0071eee2..0x0071ef06: a dead ship, or one still on the
+	 * "just scattered" timer from an earlier scatter that has shield */
+	if( ( Total < MaxItems ) && ( ( Ships[ WhoIAm ].Object.Mode != NORMAL_MODE ) ||
+		( ( KexScatterTimer > 0.0F ) && ( Ships[ WhoIAm ].Object.Shield > 0.0F ) ) ) )
 		ScatterKexDrop( Dir, PICKUP_Shield, Total );
 
 	for( Count = 0; Count < (int) ( sizeof( ScatterKexSecondaries ) / sizeof( ScatterKexSecondaries[ 0 ] ) ); Count++ )
@@ -5004,6 +5019,8 @@ void SecondaryWeapons::scatter_items_kex( VECTOR * Dir, int16_t MaxItems )
 
 	if( !Primaries.got_weapon( Ships[ WhoIAm ].Primary ) ) Ships[ WhoIAm ].Primary = PULSAR;
 	if( !SecondaryAmmo[ Ships[ WhoIAm ].Secondary ] ) Ships[ WhoIAm ].Secondary = MUGMISSILE;
+
+	KexScatterTimer = KEX_SCATTER_TIME;
 }
 #endif
 
