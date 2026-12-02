@@ -377,59 +377,66 @@ GUNTYPE	GunTypes[] = {
 		false,	//PreciseRotation
 	},
 #ifdef EDITION_REMASTER
-	{//	GUN_Ramqan — Boss_Ramqan rockets, fired while perched / mid-arc
-		2.00F,	//MaxTurnSpeed
-		0.065F,	//TurnAccell
-		0.070F,	//TurnDecell
-		30.0F,	//ReloadTime — matches KEX Gun_RamqanLCannon
-		600.0F,	//BurstMasterTime
-		4,		//BurstMasterCount — KEX fires 4-rocket bursts
-		80.0F,	//BurstAngle — KEX uses 80°
-		-30.0F,	//XRotMin
-		30.0F,	//XRotMax
-		-45.0F,	//YRotMin
-		45.0F,	//YRotMax
-		0.0F,	//Range
-		0,		//PowerLevel
-		true,	// Secondary (SOLARISMISSILE is a secondary weapon)
-		SOLARISMISSILE,	//WeaponType — Solaris tank rockets, per KEX defs/enemyGuns.txt Gun_RamqanLCannon
-		false,	//PreciseRotation
-	},
-	{//	GUN_RamqanBody — body-mounted Pulsar, KEX Gun_RamqanBody
+	/* Boss_Ramqan's three guns, KEX defs/enemyGuns.txt:392-447. KEX gun
+	 * times are 1998 units already (its loader divides them by 71/60), so
+	 * they carry over as written. KEX xRot limits the base (yaw) angle and
+	 * yRot the gun (pitch) angle (kexForsakenEnemyGun::Rotate 0x005ecb50),
+	 * the reverse of the 1998 names: KEX xRot -> YRot, yRot -> XRot. A
+	 * +-180 yaw range is the 1998 0/0 (unlimited, wrapping). Fire
+	 * positions and aim points are in boss_ramqan.cpp. */
+	{//	GUN_Ramqan — left cannon, KEX Gun_RamqanLCannon
 		4.00F,	//MaxTurnSpeed
 		0.076F,	//TurnAccell
 		0.072F,	//TurnDecell
-		5.0F,	//ReloadTime — KEX 5.0
+		30.0F,	//ReloadTime
+		600.0F,	//BurstMasterTime
+		4,		//BurstMasterCount
+		80.0F,	//BurstAngle
+		-45.0F,	//XRotMin — KEX yRotMin
+		45.0F,	//XRotMax — KEX yRotMax
+		-45.0F,	//YRotMin — KEX xRotMin
+		45.0F,	//YRotMax — KEX xRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		true,	// Secondary
+		SOLARISMISSILE,	//WeaponType — KEX EnemySolaris (weaponID 1)
+		true,	//PreciseRotation
+	},
+	{//	GUN_RamqanBody — body Pulsar, KEX Gun_RamqanBody
+		4.00F,	//MaxTurnSpeed
+		0.076F,	//TurnAccell
+		0.072F,	//TurnDecell
+		5.0F,	//ReloadTime
 		400.0F,	//BurstMasterTime
 		20,		//BurstMasterCount
-		15.0F,	//BurstAngle — slightly looser than KEX 10° to compensate for our snap-rotation body yaw being yaw-only
-		-30.0F,	//XRotMin
-		30.0F,	//XRotMax
-		-45.0F,	//YRotMin
-		45.0F,	//YRotMax
+		10.0F,	//BurstAngle
+		-45.0F,	//XRotMin — KEX yRotMin
+		45.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRotMin -180: unlimited
+		0.0F,	//YRotMax — KEX xRotMax 180: unlimited
 		0.0F,	//Range
-		0,		//PowerLevel
+		2,		//PowerLevel
 		false,	// Primary
 		NME_PULSAR,	//WeaponType — KEX Pulsar_Ramqan ≈ NME_PULSAR
-		false,	//PreciseRotation
+		true,	//PreciseRotation
 	},
-	{//	GUN_RamqanScatter — right cannon scatter, KEX Gun_RamqanRCannon
+	{//	GUN_RamqanScatter — right cannon, KEX Gun_RamqanRCannon
 		4.00F,	//MaxTurnSpeed
 		0.076F,	//TurnAccell
 		0.072F,	//TurnDecell
-		20.0F,	//ReloadTime — bullets within a single cluster tightly spaced
-		900.0F,	//BurstMasterTime — KEX Gun_RamqanRCannon: 900 ticks (~15s) between cluster fires
-		6,		//BurstMasterCount — KEX fires 1 SECFIRE_SINGLE Scatter; we approximate with 6 bullets to read as a cluster
+		100.0F,	//ReloadTime
+		900.0F,	//BurstMasterTime
+		1,		//BurstMasterCount
 		80.0F,	//BurstAngle
-		-30.0F,	//XRotMin
-		30.0F,	//XRotMax
-		-45.0F,	//YRotMin
-		45.0F,	//YRotMax
+		-45.0F,	//XRotMin — KEX yRotMin
+		45.0F,	//XRotMax — KEX yRotMax
+		-45.0F,	//YRotMin — KEX xRotMin
+		45.0F,	//YRotMax — KEX xRotMax
 		0.0F,	//Range
-		0,		//PowerLevel
-		false,	// Primary
-		NME_SUSS_GUN,	//WeaponType — Suss Gun (verified PrimaryWeaponAttribs[12] defined + sus.mx is NOT_LEVEL_SPECIFIC DO_LOAD)
-		false,	//PreciseRotation
+		2,		//PowerLevel
+		true,	// Secondary
+		SCATTERMISSILE,	//WeaponType — KEX Scatter (weaponID 3)
+		true,	//PreciseRotation
 	},
 	{//	GUN_ShieldTurretGun — KEX Gun_ShieldTurret (authentic, all values from KEX def)
 		3.00F,	//MaxTurnSpeed   — KEX 3.0

@@ -32,62 +32,100 @@ static ANIM_SEQ RamqanSeqs[] = {
 	{ 1.3F * ANIM_SECOND, 2.0F * ANIM_SECOND },	// 4: land (78→120 ticks)
 };
 
-/* Boss_Ramqan fire positions. KEX is Z-up; we're Y-up. KEX
- * gunAimPositions per defs/n64Enemies.txt:
- *   body : (   0, -64, 148)
- *   L can: ( -61, -64, 153)
- *   R can: (  61, -64, 153)
- * The values below are not a direct axis swap of those: the body
- * point sits at (0, 150, 80) and the cannons at (±110, 200, 80),
- * i.e. above the pivot and out to the sides, near the boss's
- * head/shoulders rather than its body center. */
+/* Fire points and aim points, KEX defs/firePos.txt:311-333 and
+ * defs/n64Enemies.txt:159-164. They are in the gun component's frame, in
+ * world units; KEX space is (x, forward, up)
+ * (kexForsakenGame::ConvertToKexMatrix 0x00609a40 swaps y and z), so the
+ * port value is (kex.x, kex.z, kex.y) with no GLOBAL_SCALE factor (the
+ * 1998 MektonTurretFirePos times GLOBAL_SCALE equals KEX's
+ * MektonTurretFirePos the same way). The body Pulsar cycles through three
+ * points; every point fires along the component's forward axis. */
 static FIREPOS RamqanBodyFirePos = {
-	1,
-	{ { (    0.0F * GLOBAL_SCALE ), ( 150.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) } },
-	{ { 0.0F, 0.0F, 1.0F } }
+	3,
+	{
+		{ 35.81952F, 148.34688F, 55.75424F },
+		{ -35.81952F, 148.34688F, 55.75424F },
+		{ 0.0F, 148.34688F, 66.90304F },
+	},
+	{
+		{ 0.0F, 0.0F, 1.0F },
+		{ 0.0F, 0.0F, 1.0F },
+		{ 0.0F, 0.0F, 1.0F },
+	}
 };
 static FIREPOS RamqanLCannonFirePos = {
 	1,
-	{ { ( -110.0F * GLOBAL_SCALE ), ( 200.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) } },
+	{ { -61.0048F, 152.93952F, 25.14432F } },
 	{ { 0.0F, 0.0F, 1.0F } }
 };
 static FIREPOS RamqanRCannonFirePos = {
 	1,
-	{ { (  110.0F * GLOBAL_SCALE ), ( 200.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) } },
+	{ { 61.0048F, 152.93952F, 25.14432F } },
 	{ { 0.0F, 0.0F, 1.0F } }
 };
-static VECTOR RamqanBodyAimPos     = { (    0.0F * GLOBAL_SCALE ), ( 150.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) };
-static VECTOR RamqanLCannonAimPos  = { ( -110.0F * GLOBAL_SCALE ), ( 200.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) };
-static VECTOR RamqanRCannonAimPos  = { (  110.0F * GLOBAL_SCALE ), ( 200.0F * GLOBAL_SCALE ), ( 80.0F * GLOBAL_SCALE ) };
+static VECTOR RamqanBodyAimPos = { 0.0F, 148.34688F, -64.0F };
+static VECTOR RamqanLCannonAimPos = { -61.0048F, 152.93952F, -64.0F };
+static VECTOR RamqanRCannonAimPos = { 61.0048F, 152.93952F, -64.0F };
 
-/* Boss_Ramqan (102): 19-part walking boss with parametric-
- * arc hop locomotion (kexForsakenAIBrainJump → JUMP_AI,
- * see aijump.cpp). */
+/* Boss_Ramqan (102), KEX defs/n64Enemies.txt:146-213. The Mekton entry
+ * is copied first for the fields KEX has no counterpart for (model slot,
+ * sphere collision, stealth and level flags); every value KEX defines is
+ * then set from its def. KEX def times are 1998 units (its loader divides
+ * them by 71/60), so they carry over as written. The weapons live on the
+ * three guns, not on the enemy. */
 void RamqanInitEnemyType( void )
 {
-	EnemyTypes[ ENEMY_Boss_Ramqan ] = EnemyTypes[ ENEMY_Mekton ];
-	EnemyTypes[ ENEMY_Boss_Ramqan ].ModelFilename = "n64\\ramqan.cob";
-	EnemyTypes[ ENEMY_Boss_Ramqan ].Shield = 15000; /* KEX defs/n64Enemies.txt */
-	EnemyTypes[ ENEMY_Boss_Ramqan ].ControlType = ENEMY_CONTROLTYPE_JUMP_AI;
-	/* Three guns per KEX defs/n64Enemies.txt:
-	 *   gun 0: body-mounted Pulsar (Gun_RamqanBody)
-	 *   gun 1: left  cannon Solaris rocket (Gun_RamqanLCannon)
-	 *   gun 2: right cannon Suss-bullet cluster ≈ KEX Scatter (Gun_RamqanRCannon)
-	 * Their components are wired in RamqanSetupComponents. */
-	EnemyTypes[ ENEMY_Boss_Ramqan ].NumOfGuns = 3;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunType[0] = GUN_RamqanBody;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunType[1] = GUN_Ramqan;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunType[2] = GUN_RamqanScatter;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunFirePoints[0] = &RamqanBodyFirePos;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunFirePoints[1] = &RamqanLCannonFirePos;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunFirePoints[2] = &RamqanRCannonFirePos;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunAimPos[0]     = &RamqanBodyAimPos;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunAimPos[1]     = &RamqanLCannonAimPos;
-	EnemyTypes[ ENEMY_Boss_Ramqan ].GunAimPos[2]     = &RamqanRCannonAimPos;
-	/* Wire the KPF-sourced anim sequences so JumpBegin/JumpDoMovement
-	 * can drive the rig through the correct poses at each phase.
-	 * See RamqanSeqs[] above for the per-index time ranges. */
-	EnemyTypes[ ENEMY_Boss_Ramqan ].AnimSeqs = RamqanSeqs;
+	ENEMY_TYPES & Type = EnemyTypes[ ENEMY_Boss_Ramqan ];
+
+	Type = EnemyTypes[ ENEMY_Mekton ];
+	Type.ModelFilename = "n64\\ramqan.cob";
+	Type.CompCollision = SPHERECOLLISION;		// bComponentCollision FALSE
+	Type.AnimSeqs = RamqanSeqs;					// animSeqDefinition RamqanSeqs
+	Type.ControlType = ENEMY_CONTROLTYPE_JUMP_AI;	// kexForsakenAIBrainJump
+	Type.AiMode = AIMODE_FOLLOWPATH;			// initialMode MODE_FollowPath
+
+	Type.NumOfGuns = 3;
+	Type.GunType[ 0 ] = GUN_RamqanBody;			// gun_1 Gun_RamqanBody
+	Type.GunType[ 1 ] = GUN_Ramqan;				// gun_2 Gun_RamqanLCannon
+	Type.GunType[ 2 ] = GUN_RamqanScatter;		// gun_3 Gun_RamqanRCannon
+	Type.GunFirePoints[ 0 ] = &RamqanBodyFirePos;
+	Type.GunFirePoints[ 1 ] = &RamqanLCannonFirePos;
+	Type.GunFirePoints[ 2 ] = &RamqanRCannonFirePos;
+	Type.GunAimPos[ 0 ] = &RamqanBodyAimPos;
+	Type.GunAimPos[ 1 ] = &RamqanLCannonAimPos;
+	Type.GunAimPos[ 2 ] = &RamqanRCannonAimPos;
+
+	Type.TurnRateAccell = 0.065F;
+	Type.TurnRateDecell = 0.0611F;
+	Type.MaxTurnRate = 2.625F;
+	Type.MoveRateAccell = 0.065F;
+	Type.MoveRateDecell = 0.0611F;
+	Type.MaxMoveRate = 5.5F;
+	Type.Viewcone = 360.0F;
+	Type.MinRange = 512.0F;
+	Type.MaxRange = 4096.0F;
+	Type.Shield = 15000;
+	Type.MoveRestrictClearTime = 30.0F;
+	Type.Radius = 250.0F;
+	Type.PrimaryFireRate = 20.0F;
+	Type.SecondaryFireRate = 30.0F;
+	Type.PowerLevel = 2;
+	Type.PrimaryWeaponType = NO_PRIMARY;
+	Type.SecondaryWeaponType = NO_SECONDARY;
+
+	Type.Behave.Flags = AI_BEHAVIOUR_ATTACK_ONSITE | AI_BEHAVIOUR_ATTACK_FIND;
+	Type.Behave.Anticipate_Move = 0.8F;
+	Type.Behave.NetworkRange = 0.0F;
+	Type.Behave.Avoid_Primary = 0.0F;
+	Type.Behave.Avoid_Secondary = 0.0F;
+	Type.Behave.Avoid_Mines = 0.0F;
+	Type.Behave.IdleTime = 120.0F;
+	Type.Behave.ScanTime = 1.0F;
+	Type.Behave.ThinkTime = 1.0F;
+	Type.Behave.ThinkRange = 32768.0F;
+	Type.Behave.HearRange = 32768.0F;
+	Type.Behave.BlindSearchTime = 32768.0F;
+	Type.Behave.RetreatTime = 1200.0F;
 }
 
 /* The component at a depth-first, pre-order load index (root = 0). KEX
@@ -144,7 +182,13 @@ void RamqanSetupComponents( ENEMY * Enemy, COMP_OBJ * Comp )
 {
 	COMP_OBJ *	Base;
 	COMP_OBJ *	Gun;
+	GUNOBJECT *	GunObject;
 	int			g;
+
+	/* kexForsakenAIBrainJump::Init (0x005e8ae0) starts every gun's burst
+	 * timer at its burstMasterTime, so the first bursts wait for it. */
+	for( GunObject = Enemy->Object.FirstGun; GunObject; GunObject = GunObject->Next )
+		GunObject->BurstTime = GunTypes[ GunObject->Type ].BurstMasterTime;
 
 	for( g = 0; g < 3; g++ )
 	{
