@@ -4,6 +4,7 @@
 //
 
 #include "game/main.h"
+#include <stddef.h>
 #include <stdio.h>
 
 #include "math/new3d.h"
@@ -175,7 +176,60 @@ int16_t								NumMissedInitMines = 0;
 GLOBALSHIP              Ships[MAX_PLAYERS+1];
 
 px_timer_t	LastPacketTime[MAX_PLAYERS+1];
-BYTE	CommBuff[MAX_BUFFER_SIZE];
+
+/* The send buffer every message is composed in, field by field through a
+ * record pointer: aligned for the widest field (the 3DS faults on a VFP or
+ * multiple load/store at an unaligned address), and zeroed before each
+ * message so padding and unset fields go out as zeros, never stale bytes. */
+alignas( 8 ) BYTE	CommBuff[MAX_BUFFER_SIZE];
+
+/* Received messages are copied here before anything reads them, for the
+ * same alignment reason and so no handler reads beyond what arrived. */
+alignas( 8 ) static BYTE	EvalBuff[MAX_BUFFER_SIZE];
+
+/* The wire format. Every message is sent as raw memory, so these sizes and
+ * offsets are the protocol: the values are the desktop build's at f267f915
+ * (tests/net_wire_manifest.golden, which pins every field; make -C tests
+ * test_net_wire checks it for the host and the 3DS compiler). Asserting the
+ * sizes here makes any build that drifts -- including the 3DS build -- fail
+ * to compile rather than fail to interoperate. */
+static_assert( sizeof( UPDATEMSG ) == 68, "wire size" );
+static_assert( sizeof( HEREIAMMSG ) == 3, "wire size" );
+static_assert( sizeof( INITMSG ) == 408, "wire size" );
+static_assert( sizeof( SHIPHITMSG ) == 56, "wire size" );
+static_assert( sizeof( PRIMBULLPOSDIRMSG ) == 72, "wire size" );
+static_assert( sizeof( SECBULLPOSDIRMSG ) == 76, "wire size" );
+static_assert( sizeof( SHIPDIEDMSG ) == 20, "wire size" );
+static_assert( sizeof( DROPPICKUPMSG ) == 56, "wire size" );
+static_assert( sizeof( KILLPICKUPMSG ) == 8, "wire size" );
+static_assert( sizeof( STATUSMSG ) == 24, "wire size" );
+static_assert( sizeof( NETSETTINGSMSG ) == 20, "wire size" );
+static_assert( sizeof( SHORTPICKUPMSG ) == 264, "wire size" );
+static_assert( sizeof( SHOCKWAVEMSG ) == 28, "wire size" );
+static_assert( sizeof( FUPDATEMSG ) == 68, "wire size" );
+static_assert( sizeof( SHORTMINEMSG ) == 232, "wire size" );
+static_assert( sizeof( TEXTMSG ) == 515, "wire size" );
+static_assert( sizeof( SHORTREGENSLOTMSG ) == 244, "wire size" );
+static_assert( sizeof( SHORTTRIGGERMSG ) == 244, "wire size" );
+static_assert( sizeof( SHORTTRIGVARMSG ) == 244, "wire size" );
+static_assert( sizeof( BGOUPDATEMSG ) == 12, "wire size" );
+static_assert( sizeof( LONGSTATUSMSG ) == 64, "wire size" );
+static_assert( sizeof( SETTIMEMSG ) == 8, "wire size" );
+static_assert( sizeof( REQTIMEMSG ) == 2, "wire size" );
+static_assert( sizeof( BIKENUMMSG ) == 3, "wire size" );
+static_assert( sizeof( VERYSHORTUPDATEMSG ) == 40, "wire size" );
+static_assert( sizeof( VERYSHORTFUPDATEMSG ) == 44, "wire size" );
+static_assert( sizeof( TEAMGOALSMSG ) == 10, "wire size" );
+static_assert( sizeof( YOUQUITMSG ) == 3, "wire size" );
+static_assert( sizeof( SHORTSHIPHITMSG ) == 36, "wire size" );
+static_assert( sizeof( TITANBITSMSG ) == 184, "wire size" );
+static_assert( sizeof( GROUPONLY_VERYSHORTFUPDATEMSG ) == 28, "wire size" );
+static_assert( sizeof( VERYSHORTDROPPICKUPMSG ) == 36, "wire size" );
+static_assert( sizeof( SHIPHEALTHMSG ) == 4, "wire size" );
+/* INITMSG's sender is not byte 1 (that is PlayerReady[0]) */
+static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
+	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
+static_assert( sizeof( INITMSG ) <= MAX_BUFFER_SIZE && sizeof( TEXTMSG ) <= MAX_BUFFER_SIZE, "largest messages fit the buffers" );
 
 int		RealPacketSize[256];
 
@@ -2969,6 +3023,17 @@ void ReceiveGameMessages( void )
 
 void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 {
+	// Work on an aligned copy, and only of what fits a message: the
+	// handlers read multi-byte fields through record pointers.
+	if( len == 0 || len > sizeof( EvalBuff ) )
+	{
+		DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping a message of %u bytes\n",
+			from->name, from->ip, from->port, (unsigned) len );
+		return;
+	}
+	memcpy( EvalBuff, MsgPnt, len );
+	MsgPnt = EvalBuff;
+
 	if( EvaluateShipHealthMsg( MsgPnt ) )
 		return;
 
@@ -4036,6 +4101,9 @@ void SendGameMessage( BYTE msg, network_player_t * to, BYTE ShipNum, BYTE Type, 
 	// set flag sfx volume
 	FlagVolume = FlagSfxSlider.value / ( FlagSfxSlider.max / GLOBAL_MAX_SFX );
 
+	// padding and unset fields go out as zeros
+	memset( CommBuff, 0, sizeof( CommBuff ) );
+
 	switch( msg )
 	{
 
@@ -4213,6 +4281,13 @@ void SendGameMessage( BYTE msg, network_player_t * to, BYTE ShipNum, BYTE Type, 
 		SendTextMsg( msg, Type, nBytes, flags, MessageColour );
 		break;
 
+	}
+
+	// a code no case above builds: nothing to send
+	if( nBytes == 0 )
+	{
+		DebugPrintf("SendGameMessage: no message built for code %d\n", msg);
+		return;
 	}
 
 	// only record if message is sent to whole of the group....
