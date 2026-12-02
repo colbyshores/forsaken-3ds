@@ -178,32 +178,24 @@ static COMP_OBJ * RamqanComp( COMP_OBJ * Comp, int Index )
 static constexpr int RamqanTurretBase[ 3 ] = { 10, -1, -1 };
 static constexpr int RamqanTurretGun[ 3 ] = { 11, 14, 13 };
 
-/* Load indices of the components a save made before this wiring may still
- * have under user control: ram_head (15) and ram_thigh_f (16), which the
- * port once looked up as .cob IDs 13 and 14 for the cannons. */
-static constexpr int RamqanFormerlyAimed[ 2 ] = { 15, 16 };
-
-/* Put the turret components under user control with their authored axis
- * and pivot, and hand the head and front thigh back to their animation.
- * Run once the .cob is loaded and again after a save is restored, because
- * a save writes each component's UserControl, axis, pivot and angle back
- * over this (LoadAllCompObj), so a save made by an older build would bring
- * back its wiring. */
-void RamqanWireComponents( ENEMY * Enemy )
+void RamqanLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
 {
-	COMP_OBJ *	Comp = Enemy->Object.Components;
 	COMP_OBJ *	Base;
 	COMP_OBJ *	Gun;
-	COMP_OBJ *	Part;
+	GUNOBJECT *	GunObject;
 	int			g;
 
-	if( !Comp ) return;
-
-	for( g = 0; g < 2; g++ )
-	{
-		Part = RamqanComp( Comp, RamqanFormerlyAimed[ g ] );
-		if( Part ) Part->UserControl = false;
-	}
+	/* kexForsakenAIBrainJump::Init (0x005e8ae0): brain timer 0, grounded,
+	 * idle seq, and every gun's burst timer at its burstMasterTime, so the
+	 * first bursts wait for it. KEX's first grounded tick then clamps the
+	 * boss to the floor (the .nme spawn point is 17 units above its ledge). */
+	Enemy->Timer = 0.0F;
+	Enemy->JumpInAir = false;
+	Enemy->JumpT = 0.0F;
+	SetCurAnimSeq( 0, &Enemy->Object );
+	for( GunObject = Enemy->Object.FirstGun; GunObject; GunObject = GunObject->Next )
+		GunObject->BurstTime = GunTypes[ GunObject->Type ].BurstMasterTime;
+	JumpSnapToFloor( Enemy );
 
 	for( g = 0; g < 3; g++ )
 	{
@@ -246,26 +238,6 @@ void RamqanWireComponents( ENEMY * Enemy )
 			}
 		}
 	}
-}
-
-void RamqanLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
-{
-	GUNOBJECT *	GunObject;
-
-	/* kexForsakenAIBrainJump::Init (0x005e8ae0): brain timer 0, grounded,
-	 * idle seq, and every gun's burst timer at its burstMasterTime, so the
-	 * first bursts wait for it. KEX's first grounded tick then clamps the
-	 * boss to the floor (the .nme spawn point is 17 units above its ledge). */
-	Enemy->Timer = 0.0F;
-	Enemy->JumpInAir = false;
-	Enemy->JumpT = 0.0F;
-	SetCurAnimSeq( 0, &Enemy->Object );
-	for( GunObject = Enemy->Object.FirstGun; GunObject; GunObject = GunObject->Next )
-		GunObject->BurstTime = GunTypes[ GunObject->Type ].BurstMasterTime;
-	JumpSnapToFloor( Enemy );
-
-	Enemy->Object.Components = Comp;
-	RamqanWireComponents( Enemy );
 }
 
 #endif /* EDITION_REMASTER */

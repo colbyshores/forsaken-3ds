@@ -9285,11 +9285,6 @@ bool EnemyPool::restore( FILE * fp )
 
 		file_read( &Enemies[i].Type, sizeof( Enemies[i].Type ), 1, fp );
 		file_read( &Enemies[i].AIMoveFlags, sizeof( Enemies[i].AIMoveFlags ), 1, fp );
-#ifdef EDITION_REMASTER
-		/* the save wrote its components' user control back (boss_ramqan.cpp) */
-		if( Enemies[i].Type == ENEMY_Boss_Ramqan )
-			RamqanWireComponents( &Enemies[i] );
-#endif
 
 		/* Re-apply per-enemy GunType from the current EnemyTypes
 		 * template after Gun_Load.  Old saves preserve GunObject->Type
