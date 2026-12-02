@@ -8835,6 +8835,14 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 			Enemy->Type == 	ENEMY_Boss_Avatar	||
 			Enemy->Type == 	ENEMY_Boss_FleshMorph ||
 			Enemy->Type == 	ENEMY_Boss_Exogenon	 ||
+#ifdef EDITION_REMASTER
+			/* KEX kills Boss_Ramqan with explosion_boss.particle (a
+			 * shockwave ring and blasts), the death effect it gives the
+			 * Metatank, FleshMorph and Exogenon, and bVictoryVoice makes
+			 * the victory call certain (kexForsakenEnemy::OnDamage
+			 * 0x005ec150, Kill 0x005ed560). */
+			Enemy->Type == 	ENEMY_Boss_Ramqan ||
+#endif
 			Enemy->Type == 	ENEMY_Boss_LittleGeek )
 		{
 			PlaySfx( SFX_BIKER_VP, 0.0F );
