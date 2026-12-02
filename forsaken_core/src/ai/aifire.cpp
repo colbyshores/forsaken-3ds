@@ -30,6 +30,7 @@
 #include "game/primary.h"
 #include "game/secondary.h"
 #include "game/oct2.h"
+#include "game/boss_maldroid.h"
 
 /*===================================================================
 	Procedure	:	TURRET Fire At Target..
@@ -171,9 +172,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#ifdef EDITION_REMASTER
+							MaldroidGunFired( GObject->Type, i );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player
@@ -238,9 +242,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#ifdef EDITION_REMASTER
+							MaldroidGunFired( GObject->Type, i );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player

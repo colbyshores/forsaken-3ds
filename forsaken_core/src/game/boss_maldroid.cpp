@@ -16,6 +16,7 @@
  *   flags and times), three guns, their fire and aim positions, and the
  *   one-sequence MaldroidSeqs (animSeq.txt: walk 0..4 s).
  * - MaldroidLoadSetup: the turret components and an upright spawn.
+ * - MaldroidGunFired: makes the cannon missile fly like MaldroidMissile.
  *
  * Components. KEX resolves turretBaseComponent_N / turretGunComponent_N with
  * kexForsakenComponentedObject::GetComponentFromIndex @006ec0d0, and each
@@ -96,6 +97,17 @@ static VECTOR MaldroidRocketsAimPos = { 12.8F, 298.65216F, -80.44224F };
 static ANIM_SEQ MaldroidSeqs[] = {
 	{ 0.0F * ANIM_SECOND, 4.0F * ANIM_SECOND },	// 0: walk
 };
+
+/* MaldroidMissile (defs/secondaryWeaponInfo.txt, particles/
+ * missile_maldroid.particle): a straight, unshootable nmemisil.mx missile,
+ * velocity 40, damage 16, light (1.0, 0.4, 0.4). The guns fire it as
+ * ENEMYSPIRALMISSILE, the 1998 weapon with that model, and
+ * MaldroidGunFired gives the bullet these values. */
+constexpr float MALDROID_MISSILE_SPEED = 40.0F;
+constexpr float MALDROID_MISSILE_DAMAGE = 16.0F;
+constexpr float MALDROID_MISSILE_R = 255.0F;
+constexpr float MALDROID_MISSILE_G = 102.0F;
+constexpr float MALDROID_MISSILE_B = 102.0F;
 
 /* KEX gun -> component, as pre-order indices into maldroid.cob (-1: none). */
 static const int16_t MaldroidBaseFlat[ 3 ] = { 3, -1, -1 };
@@ -269,6 +281,27 @@ void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
 	}
 
 	MaldroidStandUp( &Enemy->Object );
+}
+
+void MaldroidGunFired( u_int16_t GunType, u_int16_t SecBull )
+{
+	SECONDARYWEAPONBULLET *	Bull;
+
+	if( ( GunType != GUN_MaldroidCannon ) || ( SecBull == INDEX_NONE ) )
+		return;
+
+	Bull = &SecBulls[ SecBull ];
+	Bull->State = MIS_STRAIGHT;
+	Bull->Speed = MALDROID_MISSILE_SPEED;
+	Bull->SpeedWanted = MALDROID_MISSILE_SPEED;
+	Bull->Damage = MALDROID_MISSILE_DAMAGE;
+	Bull->Flags &= ~SECFLAGS_CanShoot;
+	if( Bull->light != INDEX_NONE )
+	{
+		XLights[ Bull->light ].r = MALDROID_MISSILE_R;
+		XLights[ Bull->light ].g = MALDROID_MISSILE_G;
+		XLights[ Bull->light ].b = MALDROID_MISSILE_B;
+	}
 }
 
 #endif /* EDITION_REMASTER */

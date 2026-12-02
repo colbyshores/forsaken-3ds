@@ -468,7 +468,7 @@ GUNTYPE	GunTypes[] = {
 		0.0F,	//Range
 		2,		//PowerLevel
 		true,	// Secondary
-		ENEMYSPIRALMISSILE,	//WeaponType — MaldroidMissile flies nmemisil.mx, the 1998 enemy spiral missile's model
+		ENEMYSPIRALMISSILE,	//WeaponType — MaldroidMissile flies nmemisil.mx; MaldroidGunFired makes it fly straight
 		true,	//PreciseRotation
 	},
 	{//	GUN_MaldroidRockets — Gun_Maldroid_Rockets

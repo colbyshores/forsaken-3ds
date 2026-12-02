@@ -6,8 +6,10 @@
  * Remaster only. The enemy type comes from MaldroidSetupType, called by
  * PreLoadEnemies after it copies the Mekton type (the CRAWL_AI brain) into
  * slot 104; the turret components and the spawn orientation come from
- * MaldroidLoadSetup, called by LoadEnemies after the .cob is loaded. See
- * boss_maldroid.cpp for the KEX evidence behind each value.
+ * MaldroidLoadSetup, called by LoadEnemies after the .cob is loaded; the
+ * cannon missiles are adjusted by MaldroidGunFired, called by AI_UPDATEGUNS
+ * right after it fires a secondary weapon. See boss_maldroid.cpp for the
+ * KEX evidence behind each value.
  */
 
 #include "game/enemies.h"
@@ -16,5 +18,6 @@
 
 void MaldroidSetupType( ENEMY_TYPES & Type );
 void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp );
+void MaldroidGunFired( u_int16_t GunType, u_int16_t SecBull );
 
 #endif /* EDITION_REMASTER */
