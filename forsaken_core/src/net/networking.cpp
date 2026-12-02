@@ -346,6 +346,20 @@ void set_my_player_name( void )
 	set_player_name( WhoIAm, &biker_name[0] );
 }
 
+/* A length as the short messages carry it: 256 x the length in a u_int16_t
+ * (the receiver multiplies by ONEOVER256). A ship blasted faster than the
+ * field holds (several hits in one frame) gets the largest value instead
+ * of an out-of-range float conversion. */
+static u_int16_t Scalar256( float length )
+{
+	float scaled = 256.0F * length;
+	if( !( scaled < 65535.0F ) )	// also NaN
+		return 65535;
+	if( scaled < 0.0F )
+		return 0;
+	return (u_int16_t) scaled;
+}
+
 void SendANormalUpdate( void )
 {
 	VECTOR	Move_Off;
@@ -372,7 +386,7 @@ void SendANormalUpdate( void )
 		VeryShortGlobalShip.Pos.z					= (int16_t) Ships[WhoIAm].Object.Pos.z;
 		Move_Off = Ships[WhoIAm].Move_Off;
 		NormaliseVector( &Move_Off );
-		VeryShortGlobalShip.Move_Off_Scalar	= (u_int16_t) ( 256.0F * VectorLength( &Ships[WhoIAm].Move_Off ) );
+		VeryShortGlobalShip.Move_Off_Scalar	= Scalar256( VectorLength( &Ships[WhoIAm].Move_Off ) );
 		VeryShortGlobalShip.Move_Off.x			= (int16_t) (Move_Off.x * 32767.0F);
 		VeryShortGlobalShip.Move_Off.y			= (int16_t) (Move_Off.y * 32767.0F);
 		VeryShortGlobalShip.Move_Off.z			= (int16_t) (Move_Off.z * 32767.0F);
@@ -451,7 +465,7 @@ void NetworkGameUpdate()
 				FVeryShortGlobalShip.Pos.z				= (int16_t) Ships[WhoIAm].Object.Pos.z;
 				Move_Off = Ships[WhoIAm].Move_Off;
 				NormaliseVector( &Move_Off );
-				FVeryShortGlobalShip.Move_Off_Scalar	= (u_int16_t) ( 256.0F * VectorLength( &Ships[WhoIAm].Move_Off ) );
+				FVeryShortGlobalShip.Move_Off_Scalar	= Scalar256( VectorLength( &Ships[WhoIAm].Move_Off ) );
 				FVeryShortGlobalShip.Move_Off.x			= (int16_t) (Move_Off.x * 32767.0F);
 				FVeryShortGlobalShip.Move_Off.y			= (int16_t) (Move_Off.y * 32767.0F);
 				FVeryShortGlobalShip.Move_Off.z			= (int16_t) (Move_Off.z * 32767.0F);
@@ -658,7 +672,7 @@ void	IHitYou( BYTE you, float Damage, VECTOR * Recoil, VECTOR * Point, VECTOR * 
 
 			Recoil_Off = *Recoil;
 			NormaliseVector( &Recoil_Off );
-			ShortTempShipHit.Recoil_Scalar = (u_int16_t) ( 256.0F * VectorLength( Recoil ) );
+			ShortTempShipHit.Recoil_Scalar = Scalar256( VectorLength( Recoil ) );
 			ShortTempShipHit.Recoil.x = (int16_t) (Recoil_Off.x * 32767.0F);
 			ShortTempShipHit.Recoil.y = (int16_t) (Recoil_Off.y * 32767.0F);
 			ShortTempShipHit.Recoil.z = (int16_t) (Recoil_Off.z * 32767.0F);
