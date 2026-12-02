@@ -70,12 +70,10 @@ void RamqanInitEnemyType( void )
 	EnemyTypes[ ENEMY_Boss_Ramqan ].Shield = 15000; /* KEX defs/n64Enemies.txt */
 	EnemyTypes[ ENEMY_Boss_Ramqan ].ControlType = ENEMY_CONTROLTYPE_JUMP_AI;
 	/* Three guns per KEX defs/n64Enemies.txt:
-	 *   gun 0: body-mounted Pulsar (Gun_RamqanBody, comp 11)
-	 *   gun 1: left  cannon Solaris rocket (comp 14)
-	 *   gun 2: right cannon Suss-bullet cluster ≈ KEX Scatter (comp 13)
-	 * Per-COMP_OBJ aim is wired in LoadEnemies's UserContComps
-	 * switch case, so each gun's matrix actually points at the
-	 * player and the per-gun BurstAngle gates work correctly. */
+	 *   gun 0: body-mounted Pulsar (Gun_RamqanBody)
+	 *   gun 1: left  cannon Solaris rocket (Gun_RamqanLCannon)
+	 *   gun 2: right cannon Suss-bullet cluster ≈ KEX Scatter (Gun_RamqanRCannon)
+	 * Their components are wired in RamqanSetupComponents. */
 	EnemyTypes[ ENEMY_Boss_Ramqan ].NumOfGuns = 3;
 	EnemyTypes[ ENEMY_Boss_Ramqan ].GunType[0] = GUN_RamqanBody;
 	EnemyTypes[ ENEMY_Boss_Ramqan ].GunType[1] = GUN_Ramqan;
@@ -92,65 +90,101 @@ void RamqanInitEnemyType( void )
 	EnemyTypes[ ENEMY_Boss_Ramqan ].AnimSeqs = RamqanSeqs;
 }
 
+/* The component at a depth-first, pre-order load index (root = 0). KEX
+ * numbers .cob components this way: kexForsakenComponent::LoadFromFile
+ * (0x006e5c30) stores the owner's running load counter in each component
+ * and RecursiveGetComponentFromIndex (0x006e7f60) matches it. That is not
+ * the .cob ID GetCompObjAddress looks up: ramqan.cob has two ID -1 (no
+ * mesh) pivots under the body, so from index 13 on the two differ. */
+static COMP_OBJ * RamqanCompAtLoadIndex( COMP_OBJ * Comps, int16_t NumComps, int & Index )
+{
+	int16_t		Count;
+	COMP_OBJ *	Found;
+
+	for( Count = 0; Count < NumComps; Count++ )
+	{
+		if( Index-- == 0 ) return( &Comps[ Count ] );
+		if( Comps[ Count ].NumChildren )
+		{
+			Found = RamqanCompAtLoadIndex( Comps[ Count ].Children, Comps[ Count ].NumChildren, Index );
+			if( Found ) return( Found );
+		}
+	}
+	return( nullptr );
+}
+
+static COMP_OBJ * RamqanComp( COMP_OBJ * Comp, int Index )
+{
+	if( Index < 0 ) return( nullptr );
+	return( RamqanCompAtLoadIndex( Comp, 1, Index ) );
+}
+
+/* KEX defs/n64Enemies.txt: turretBaseComponent_1 10, turretGunComponent_1
+ * 11, _2 14, _3 13 (load indices). kexForsakenEnemy::InitCommonData
+ * (0x005f1120) builds a base list and a gun list from them, and gun g aims
+ * with base-list[g] (yaw) and gun-list[g] (pitch) (kexForsakenEnemy::Tick
+ * 0x005f3f80, kexForsakenEnemyGun::GetBaseComponent/GetGunComponent
+ * 0x005ec940/0x005ec850). With one base entry only gun 0 has a yaw
+ * component:
+ *   gun 0 body Pulsar : base 10 ram_spineBase, gun 11 ram_spine
+ *   gun 1 L cannon    : no base, gun 14 (second null pivot under ram_body)
+ *   gun 2 R cannon    : no base, gun 13 (first null pivot under ram_body)
+ * spineBase carries the spine, body, head and both cannon pivots, so the
+ * whole upper body turns with gun 0 and the cannons pitch on top of it.
+ * The head (index 15) and front thigh (index 16) keep their authored
+ * animation. Axis and pivot come from each component's first rotation key
+ * (KEX kexForsakenComponent::GetObjectAxis 0x006e6b10, the 1998
+ * GetCompObjAxis) with the same fall-backs and gun-axis sign rule as the
+ * 1998 turrets (LoadEnemyMekton); the spine therefore pitches about its
+ * joint at y 105.4, not about the rig origin on the floor. */
+static constexpr int RamqanTurretBase[ 3 ] = { 10, -1, -1 };
+static constexpr int RamqanTurretGun[ 3 ] = { 11, 14, 13 };
+
 void RamqanSetupComponents( ENEMY * Enemy, COMP_OBJ * Comp )
 {
-	COMP_OBJ * TempComp;
+	COMP_OBJ *	Base;
+	COMP_OBJ *	Gun;
+	int			g;
 
-	/* KEX defs/n64Enemies.txt for Boss_Ramqan:
-	 *   turretBaseComponent_1   10  (body yaw)
-	 *   turretGunComponent_1    11  (body pitch — Pulsar)
-	 *   turretGunComponent_2    14  (L cannon — Solaris)
-	 *   turretGunComponent_3    13  (R cannon — Suss-bullet cluster)
-	 * The .cob doesn't carry PROPSTATE_UserControl markers
-	 * for these comps, so the loader leaves
-	 * UserContComps[] empty and every gun falls back to the
-	 * body matrix (firing straight forward).  Wire the
-	 * pairs (base/yaw + gun/pitch) here; SetTurretVector
-	 * + UpdateCompObjChildren + GetLastCompDispMatrix then
-	 * give each gun a real aim matrix.  GunNum=i*2 (see
-	 * InitGuns) so:
-	 *   gun 0 (body)    : UserContComps[0]/[1] = comp 10/11
-	 *   gun 1 (L cannon): UserContComps[2]/[3] = comp 10/14
-	 *   gun 2 (R cannon): UserContComps[4]/[5] = comp 10/13
-	 * The body yaw comp is shared across all three since
-	 * KEX only authors one turret base for this rig. */
-	/* Force axes unconditionally — ramqan.cob may carry
-	 * authored RotateAxis properties for these comps
-	 * that GetCompObjAxis would honour and skip our
-	 * fallback, leaving the comp rotating around a
-	 * non-yaw axis that doesn't track. KEX's
-	 * AimAtTarget feeds the turret yaw + pitch directly
-	 * regardless of authored axis, so we mirror that. */
-	static const int8_t comp_base[3] = { 10, 10, 10 };
-	static const int8_t comp_gun[3]  = { 11, 14, 13 };
-	int g;
 	for( g = 0; g < 3; g++ )
 	{
-		int slot_base = g * 2;
-		int slot_gun  = g * 2 + 1;
-		Enemy->Object.UserContComps[ slot_base ] = GetCompObjAddress( comp_base[g], 1, Comp );
-		Enemy->Object.UserContComps[ slot_gun  ] = GetCompObjAddress( comp_gun[g],  1, Comp );
-		if( Enemy->Object.UserContComps[ slot_base ] )
+		Base = RamqanComp( Comp, RamqanTurretBase[ g ] );
+		Gun = RamqanComp( Comp, RamqanTurretGun[ g ] );
+		Enemy->Object.UserContComps[ g * 2 ] = Base;
+		Enemy->Object.UserContComps[ g * 2 + 1 ] = Gun;
+
+		if( Base )
 		{
-			TempComp = Enemy->Object.UserContComps[ slot_base ];
-			TempComp->UserControl = true;
-			TempComp->UserAxis.x = 0.0F;
-			TempComp->UserAxis.y = 1.0F;
-			TempComp->UserAxis.z = 0.0F;
-			TempComp->UserAxisPoint.x = 0.0F;
-			TempComp->UserAxisPoint.y = 0.0F;
-			TempComp->UserAxisPoint.z = 0.0F;
+			Base->UserControl = true;
+			if( !GetCompObjAxis( Base ) )
+			{
+				Base->UserAxis.x = 0.0F;
+				Base->UserAxis.y = 1.0F;
+				Base->UserAxis.z = 0.0F;
+				Base->UserAxisPoint.x = 0.0F;
+				Base->UserAxisPoint.y = 0.0F;
+				Base->UserAxisPoint.z = 0.0F;
+			}
 		}
-		if( Enemy->Object.UserContComps[ slot_gun ] )
+
+		if( Gun )
 		{
-			TempComp = Enemy->Object.UserContComps[ slot_gun ];
-			TempComp->UserControl = true;
-			TempComp->UserAxis.x = -1.0F;
-			TempComp->UserAxis.y = 0.0F;
-			TempComp->UserAxis.z = 0.0F;
-			TempComp->UserAxisPoint.x = 0.0F;
-			TempComp->UserAxisPoint.y = 0.0F;
-			TempComp->UserAxisPoint.z = 0.0F;
+			Gun->UserControl = true;
+			if( !GetCompObjAxis( Gun ) )
+			{
+				Gun->UserAxis.x = 1.0F;
+				Gun->UserAxis.y = 0.0F;
+				Gun->UserAxis.z = 0.0F;
+				Gun->UserAxisPoint.x = 0.0F;
+				Gun->UserAxisPoint.y = 0.0F;
+				Gun->UserAxisPoint.z = 0.0F;
+			}
+			if( Gun->UserAxis.x > 0.0F )
+			{
+				Gun->UserAxis.x = -Gun->UserAxis.x;
+				Gun->UserAxis.y = -Gun->UserAxis.y;
+				Gun->UserAxis.z = -Gun->UserAxis.z;
+			}
 		}
 	}
 }
