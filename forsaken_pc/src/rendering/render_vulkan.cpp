@@ -97,6 +97,15 @@ static uint64_t         s_frame_seq;      /* submitted frame counter */
  * have been submitted (their fences waited at slot reuse). */
 struct retire_t { struct retire_t *next; vkbuf_t *buf; uint64_t seq; };
 static retire_t        *s_retire;
+/* Textures released while a frame is being recorded wait the same way: the
+ * frame's recorded draws still bind their descriptor sets, so destroying
+ * them before the frame executes makes the submit use freed objects. A
+ * joining client does exactly that (RenderStatusWaitingToStartMultiPlayerClient
+ * draws the title room, then releases it and loads the level in the same
+ * frame), and lavapipe crashed in the queue thread. */
+struct vktex_t;
+struct tex_retire_t { struct tex_retire_t *next; vktex_t *tex; uint64_t seq; };
+static tex_retire_t    *s_tex_retire;
 /* Per-slot stream buffer the draws copy their vertices and indices into;
  * s_stream_used is the fill of the current slot's buffer. */
 static vkbuf_t         *s_stream[FRAMES_IN_FLIGHT];
@@ -113,6 +122,15 @@ static bool             s_etc2;
 static bool             s_frame_active;
 static uint32_t         s_img_idx;
 static bool             s_init_done;
+
+static void vktex_destroy(vktex_t *t)
+{
+	if (t->set) vkFreeDescriptorSets(s_dev, s_dpool, 1, &t->set);
+	if (t->view) vkDestroyImageView(s_dev, t->view, nullptr);
+	if (t->image) vkDestroyImage(s_dev, t->image, nullptr);
+	if (t->mem) vkFreeMemory(s_dev, t->mem, nullptr);
+	free(t);
+}
 
 enum { BLEND_OFF, BLEND_ADD, BLEND_WHITEOUT };
 enum { CULL_OFF, CULL_BACK, CULL_FRONT };
@@ -564,6 +582,7 @@ void render_cleanup(render_info_t *info)
 		vkDestroyFence(s_dev, s_fence[i], nullptr);
 	}
 	while (s_retire) { retire_t *r = s_retire; s_retire = r->next; vkbuf_destroy(r->buf); free(r); }
+	while (s_tex_retire) { tex_retire_t *r = s_tex_retire; s_tex_retire = r->next; vktex_destroy(r->tex); free(r); }
 	for (int i = 0; i < FRAMES_IN_FLIGHT; i++) { vkbuf_destroy(s_stream[i]); s_stream[i] = nullptr; }
 	vkDestroyCommandPool(s_dev, s_pool, nullptr);
 	vkDestroyRenderPass(s_dev, s_pass, nullptr);
@@ -652,6 +671,13 @@ bool FSBeginScene(void)
 			if (r2->seq + FRAMES_IN_FLIGHT <= s_frame_seq) {
 				*pp = r2->next; vkbuf_destroy(r2->buf); free(r2);
 			} else pp = &r2->next;
+		}
+		tex_retire_t **tp = &s_tex_retire;
+		while (*tp) {
+			tex_retire_t *r2 = *tp;
+			if (r2->seq + FRAMES_IN_FLIGHT <= s_frame_seq) {
+				*tp = r2->next; vktex_destroy(r2->tex); free(r2);
+			} else tp = &r2->next;
 		}
 	}
 	VkResult r = vkAcquireNextImageKHR(s_dev, s_swap, UINT64_MAX, s_img_avail[s_slot], VK_NULL_HANDLE, &s_img_idx);
@@ -1071,12 +1097,12 @@ void release_texture(TEXTURE_HANDLE texture)
 {
 	if (!texture) return;
 	vktex_t *t = (vktex_t *)texture;
+	if (s_frame_active) {
+		tex_retire_t *r = (tex_retire_t *)malloc(sizeof(tex_retire_t));
+		if (r) { r->tex = t; r->seq = s_frame_seq; r->next = s_tex_retire; s_tex_retire = r; return; }
+	}
 	vkDeviceWaitIdle(s_dev);
-	if (t->set) vkFreeDescriptorSets(s_dev, s_dpool, 1, &t->set);
-	if (t->view) vkDestroyImageView(s_dev, t->view, nullptr);
-	if (t->image) vkDestroyImage(s_dev, t->image, nullptr);
-	if (t->mem) vkFreeMemory(s_dev, t->mem, nullptr);
-	free(t);
+	vktex_destroy(t);
 }
 
 /* ---- drawing ---- */
