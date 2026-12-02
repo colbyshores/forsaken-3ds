@@ -62,7 +62,7 @@ void text_editor_close( void );
 
 /* An untextured one-frame screen-poly box, flagged for the bottom screen
  * when routing is on (as the glyphs around it are). Boxes are non-solid
- * polys, drawn before the solid glyphs. */
+ * polys, drawn before the solid glyphs. The chat button uses it too. */
 void text_editor_box( int x1, int y1, int x2, int y2, u8 r, u8 g, u8 b );
 
 #endif /* __3DS__ */

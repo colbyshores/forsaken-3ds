@@ -699,4 +699,10 @@ int _3ds_is_menu_open(void);
  * the editor, once this turns false (the menu changed, the level started,
  * the session ended). */
 bool MenuTextInputWanted( u_int32_t ticket );
+
+/* The gameplay Chat touch target: available while a network match is being
+ * played and no menu is up; opening it starts the same quick-text message
+ * menu the send-message key opens on PC, whose field then opens the editor. */
+bool ChatEntryAvailable( void );
+void OpenChatEntry( void );
 #endif

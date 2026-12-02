@@ -17,8 +17,8 @@
  *
  * The first poll checks APT_CheckNew3DS once and loads the bindings
  * (controls_3ds_init). While the remap overlay or the game-rendered text
- * editor (keyboard_3ds.cpp) is open it takes all input and the engine sees
- * none; buttons still held when the editor
+ * editor (keyboard_3ds.cpp; the Chat touch target opens it) is open it takes
+ * all input and the engine sees none; buttons still held when the editor
  * closes stay hidden from the engine until released. START+SELECT requests quit on New 3DS only (on
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
  * ReadInput, not here.
@@ -34,6 +34,7 @@
 #include "util/util.h"
 #include "platform_3ds/controls_3ds.h"
 #include "platform_3ds/keyboard_3ds.h"
+#include "platform_3ds/chat_button_3ds.h"
 
 /* ---- globals expected by the engine ---- */
 
@@ -215,9 +216,10 @@ bool HidPoller::poll()
 	}
 
 	/* The game-rendered text editor (keyboard_3ds.cpp) owns all input
-	 * while it is open. The game sees none of the pass that closes it, nor
-	 * the buttons still held then until they are released. */
-	if (keyboard_3ds_poll(kDown, kHeld, touch)) {
+	 * while it is open, and the Chat touch target (chat_button_3ds.cpp)
+	 * opens it. The game sees none of the pass that closes it, nor the
+	 * buttons still held then until they are released. */
+	if (keyboard_3ds_poll(kDown, kHeld, touch) || chat_button_poll(kDown, kHeld, touch)) {
 		if (!platform_text_editor_is_open())
 			release_mask = kHeld;
 		suppress_all();

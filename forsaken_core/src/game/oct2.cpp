@@ -3474,6 +3474,7 @@ void DrawMainGameMenu(void)
 			platform_text_editor_draw();
 		} else {
 			DrawSimplePanel();
+			platform_chat_button_draw();
 		}
 	}
 	ScrPolySetRouteBottom(false);

@@ -8,7 +8,8 @@
  * and declares the 3DS services that core code calls directly: the 3D
  * slider (main_3ds.cpp), the button-remap overlay (controls_3ds.cpp), text
  * entry for menu text fields (keyboard_3ds.cpp: the system keyboard, or the
- * game-rendered editor of text_editor_3ds.cpp during a network session).
+ * game-rendered editor of text_editor_3ds.cpp during a network session) and
+ * the gameplay Chat touch target (chat_button_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
  */
@@ -48,6 +49,9 @@ bool platform_text_input_result(u_int32_t ticket, char *out, size_t out_size, bo
 bool platform_text_editor_is_open(void);
 void platform_text_editor_draw(void);
 bool platform_text_editor_bottom_wanted(void);
+
+/* The live Chat touch target on the gameplay bottom screen (chat_button_3ds.cpp). */
+void platform_chat_button_draw(void);
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)

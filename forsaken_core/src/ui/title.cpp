@@ -6669,6 +6669,22 @@ bool TextEntrySessionLiveNow( void )
 {
 	return TextEntrySessionLive( MyGameStatus, network_state, network_players.length );
 }
+
+/* Chat is for a network match in play: a session is live (the single-player
+ * game uses STATUS_SinglePlayer, never STATUS_Normal) and no menu is up. */
+bool ChatEntryAvailable( void )
+{
+	return MyGameStatus == STATUS_Normal && !CurrentMenu && TextEntrySessionLiveNow();
+}
+
+/* What the send-message key does on PC (control_ship): the quick-text menu,
+ * whose auto-selected field asks for text entry and whose SendQuickText
+ * sends it and closes the menu. */
+void OpenChatEntry( void )
+{
+	if ( ChatEntryAvailable() )
+		MenuRestart( &MENU_QuickTextSend );
+}
 #endif
 
 void SelectText( MENUITEM *Item )
