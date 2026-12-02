@@ -3690,6 +3690,15 @@ void RegenerateQuedPickups( void )
 #if DEBUG_PICKUPS
 				DebugPrintf( "pickups: QUED INIT :\n" );
 #endif
+				// queued off the network before the level was loaded: check
+				// it against the level now
+				if( IP_Ptr->Group >= Mloadheader.num_groups ||
+					( IP_Ptr->TriggerMod != INDEX_NONE && IP_Ptr->TriggerMod >= NumOfTrigMods ) )
+				{
+					DebugPrintf( "pickups: queued pickup dropped (group %u, trigger mod %u)\n",
+						(unsigned) IP_Ptr->Group, (unsigned) IP_Ptr->TriggerMod );
+					break;
+				}
 				InitOnePickup( &IP_Ptr->Pos, IP_Ptr->Group,
 							   &IP_Ptr->Dir, IP_Ptr->Speed,
 							   IP_Ptr->Type, IP_Ptr->Owner,

@@ -6898,6 +6898,14 @@ void RegenerateQuedMines( void )
 			case MM_TYPE_INIT:
 				I_Ptr = (SHORTMINE *) MissedMines[ Count ].Struct;
 
+				// queued off the network before the level was loaded: check
+				// its group against the level now
+				if( I_Ptr->Group >= Mloadheader.num_groups )
+				{
+					DebugPrintf( "queued mine dropped (group %u)\n", (unsigned) I_Ptr->Group );
+					break;
+				}
+
 				DebugPrintf( "Regenerated MissedInitMine() %d\n", Count );
 
 				InitOneSecBull( I_Ptr->OwnerType, I_Ptr->Owner, I_Ptr->BulletID,
