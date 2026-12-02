@@ -2884,7 +2884,43 @@ void ReceiveGameMessages( void )
 	return true;
 }
 
-/* MSG_SHIPHEALTH is handled before any validation: flash and store the sender's hull/shield. True: the message is done */
+/* The ship slot that sent a message. Every message carries it in byte 1
+ * except MSG_INIT, whose byte 1 is PlayerReady[0]: the host's slot is its
+ * WhoIAm field (offset 24). */
+static int msg_sender( const BYTE * MsgPnt )
+{
+	if( *MsgPnt == MSG_INIT )
+		return MsgPnt[ offsetof( INITMSG, WhoIAm ) ];
+	return MsgPnt[1];
+}
+
+/* the transport still lists this player (a slot's binding can outlive a
+ * player who dropped without our noticing yet) */
+static bool player_is_connected( const network_player_t * player )
+{
+	for( const network_player_t * p = network_players.first; p; p = p->next )
+		if( p == player )
+			return true;
+	return false;
+}
+
+/* The list messages carry a count of entries in a fixed array; a count
+ * beyond the array would make the handlers read past the message. */
+static int list_count_limit( const BYTE * MsgPnt, int * count )
+{
+	switch( *MsgPnt )
+	{
+	case MSG_SHORTPICKUP:		*count = ( (const SHORTPICKUPMSG *) MsgPnt )->HowManyPickups;		return MAXGENPICKUPCOUNT;
+	case MSG_SHORTREGENSLOT:	*count = ( (const SHORTREGENSLOTMSG *) MsgPnt )->HowManyRegenSlots;	return MAXGENREGENSLOTCOUNT;
+	case MSG_SHORTTRIGGER:		*count = ( (const SHORTTRIGGERMSG *) MsgPnt )->HowManyTriggers;		return MAXGENTRIGGERCOUNT;
+	case MSG_SHORTTRIGVAR:		*count = ( (const SHORTTRIGVARMSG *) MsgPnt )->HowManyTrigVars;		return MAXGENTRIGVARCOUNT;
+	case MSG_SHORTMINE:			*count = ( (const SHORTMINEMSG *) MsgPnt )->HowManyMines;			return MAXGENMINECOUNT;
+	}
+	*count = 0;
+	return -1;
+}
+
+/* MSG_SHIPHEALTH: flash and store the sender's hull/shield; it runs after EvaluateMessageRejected like every other message. True: the message is done */
 [[gnu::always_inline]] static inline bool EvaluateShipHealthMsg( BYTE *& MsgPnt )
 {
 	SHIPHEALTHMSG *ShipHealthMsg;
@@ -2939,7 +2975,7 @@ void ReceiveGameMessages( void )
 	// check player id is valid
 
 	{
-		int id = *(MsgPnt+1);
+		int id = msg_sender( MsgPnt );
 
 		// make sure player id in valid range
 
@@ -2970,7 +3006,38 @@ void ReceiveGameMessages( void )
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, id );
 			return true;
 		}
+
+		// a slot speaks through one connection: the one it is bound to
+		// (a binding left by a player who is no longer connected moves on)
+
+		if( *MsgPnt != MSG_HEREIAM && Ships[id].network_player != nullptr && Ships[id].network_player != from )
+		{
+			if( player_is_connected( Ships[id].network_player ) )
+			{
+				DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) for player id %d, which belongs to another connection\n",
+					from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, id );
+				return true;
+			}
+			Ships[id].network_player = from;
+		}
 	}
+
+	// list messages: the count must fit the list
+
+	{
+		int count;
+		int limit = list_count_limit( MsgPnt, &count );
+		if( limit >= 0 && count > limit )
+		{
+			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) with %d entries, at most %d fit\n",
+				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, count, limit );
+			return true;
+		}
+	}
+
+	// a level name is read as a string
+	if( *MsgPnt == MSG_LONGSTATUS )
+		( (LONGSTATUSMSG *) MsgPnt )->LevelName[ sizeof( ( (LONGSTATUSMSG *) MsgPnt )->LevelName ) - 1 ] = 0;
 
 	// messages that only the host should send to you
 
@@ -3030,7 +3097,8 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 {
 	// Work on an aligned copy, and only of what fits a message: the
 	// handlers read multi-byte fields through record pointers.
-	if( len == 0 || len > sizeof( EvalBuff ) )
+	// every message has at least its code and its sender's slot
+	if( len < 2 || len > sizeof( EvalBuff ) )
 	{
 		DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping a message of %u bytes\n",
 			from->name, from->ip, from->port, (unsigned) len );
@@ -3039,20 +3107,20 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 	memcpy( EvalBuff, MsgPnt, len );
 	MsgPnt = EvalBuff;
 
-	if( EvaluateShipHealthMsg( MsgPnt ) )
-		return;
-
-	// check if it's a valid packet
+	// check if it's a valid packet: type, exact size, sender, list counts
 
 	if( EvaluateMessageRejected( from, len, MsgPnt ) )
+		return;
+
+	if( EvaluateShipHealthMsg( MsgPnt ) )
 		return;
 
 	// set flag sfx volume
 	FlagVolume = FlagSfxSlider.value / ( FlagSfxSlider.max / GLOBAL_MAX_SFX );
 
-	if( *(MsgPnt+1) < MAX_PLAYERS )
+	if( msg_sender( MsgPnt ) < MAX_PLAYERS )
 	{
-		timer_run( &LastPacketTime[*(MsgPnt+1)] );
+		timer_run( &LastPacketTime[ msg_sender( MsgPnt ) ] );
 
 		if ( DebugViews.Debug )
 		{
