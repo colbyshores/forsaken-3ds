@@ -14,6 +14,7 @@
 CC      := gcc
 CXX     := g++
 CORE    := ../forsaken_core/src
+PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
@@ -55,9 +56,10 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 	$(CXX) $(CXXFLAGS) -o $@ test_clipmath.cpp -lm
 	./test_clipmath
 
-# The core's text-entry session predicate.
-test_text_entry: test_text_entry.cpp $(CORE)/ui/text_entry.h
-	$(CXX) $(CXXFLAGS) -o $@ test_text_entry.cpp
+# The 3DS text editor's draft and key layout (pure code, no libctru) and the
+# core's text-entry session predicate.
+test_text_entry: test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.cpp $(PLAT3DS)/platform_3ds/text_editor_model.h $(CORE)/ui/text_entry.h
+	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.cpp
 	./test_text_entry
 
 clean:
