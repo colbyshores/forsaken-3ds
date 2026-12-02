@@ -68,6 +68,10 @@ class GoalZones {
 	/* Does any player of this team carry a flag? (score list, each frame) */
 	bool  team_carrying_flag( int team ) const { return TeamFlag[ team ] != 0; }
 
+	/* Goals the loaded level has, 0 with none (a goal index that comes off
+	 * the network must be below it) */
+	int   count() const { return Goal != nullptr ? NumGoals : 0; }
+
 	private:
 	float nearest_distance( int goal );
 	int   pick_team_goal( int team );

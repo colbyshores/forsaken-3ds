@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -100,8 +100,14 @@ test_net_transport: test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(CORE)/ne
 	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags libenet) -DNET_ENET_2 -o $@ test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(shell pkg-config --libs libenet)
 	./test_net_transport
 
+# test_net_check: MsgCheckFields, the range check on every received game
+# message's body (net/msg_check.cpp) -- one row per field and boundary.
+test_net_check: test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/msg_check.h $(CORE)/net/networking.h
+	$(CXX) $(CXXFLAGS) -o $@ test_net_check.cpp $(CORE)/net/msg_check.cpp -lm
+	./test_net_check
+
 clean:
 	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
-	rm -f test_net_transport test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+	rm -f test_net_transport test_net_check test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check

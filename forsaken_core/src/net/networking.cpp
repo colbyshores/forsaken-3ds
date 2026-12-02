@@ -13,6 +13,7 @@
 #include "game/bgobjects.h"
 #include "game/object.h"
 #include "net/networking.h"
+#include "net/msg_check.h"
 #include "audio/sfx.h"
 #include "data/config.h"
 #include "game/ships.h"
@@ -2992,6 +2993,54 @@ static int list_count_limit( const BYTE * MsgPnt, int * count )
 	return -1;
 }
 
+/* The limits MsgCheckFields checks a message body against, from the running
+ * game. With no level loaded, or one still loading (its triggers come after
+ * the mesh), a group is only checked against the per-group tables' size
+ * (MAXGROUPS), a trigger mod or regen slot only for sign; the pickups and
+ * mines that arrive then are queued and checked against the level when the
+ * queue is replayed (RegenerateQuedPickups, RegenerateQuedMines, and
+ * PickupPool::init_one for the regen slot). */
+static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
+{
+	MsgCheckLimits l = {};
+	bool loading = MyGameStatus >= STATUS_InitView_0 && MyGameStatus <= STATUS_InitView_9;
+	bool level = Mloadheader.state && !loading;
+	bool me = WhoIAm < MAX_PLAYERS;
+
+	l.sender = sender;
+	l.from_host = host_network_player != nullptr && host_network_player == from;
+	l.groups = level ? Mloadheader.num_groups : MAXGROUPS;
+	l.regen_points = level ? NumRegenPoints : -1;
+	l.trig_mods = level ? NumOfTrigMods : INDEX_NONE;
+	l.triggers = level ? NumOfTriggers : -1;
+	l.trig_vars = level ? NumOfTrigVars : -1;
+	l.goals = Goals.count();
+	l.pickup_sections_left = me ? Ships[WhoIAm].Pickups : 0;
+	l.regen_sections_left = me ? Ships[WhoIAm].RegenSlots : 0;
+	l.mine_sections_left = me ? Ships[WhoIAm].Mines : 0;
+	l.trigger_sections_left = me ? Ships[WhoIAm].Triggers : 0;
+	l.trigvar_sections_left = me ? Ships[WhoIAm].TrigVars : 0;
+	l.pickup_types = MAXPICKUPTYPES;
+	l.bgobjects = MAXBGOBJECTS;
+	l.primary_weapons = TOTALPRIMARYWEAPONS;
+	l.secondary_weapons = TOTALSECONDARYWEAPONS;
+	l.power_levels = MAXPOWERLEVELS;
+	l.enemies = MAXENEMIES;
+	l.owner_ship = OWNER_SHIP;
+	l.owner_kinds = OWNER_MINE + 1;
+	l.player_primaries = MAXPRIMARYWEAPONS;
+	l.primary_fire_alt1 = NME_LIGHTNING;
+	l.primary_fire_alt2 = NME_POWERLASER;
+	l.player_secondaries = MAXSECONDARYWEAPONS;
+	l.secondary_fire_first = ENEMYSPIRALMISSILE;
+	l.secondary_fire_last = ENEMYFIREBALL;
+	l.first_mine = PURGEMINE;
+	l.last_mine = SPIDERMINE;
+	l.pine_missile = PINEMISSILE;
+	l.titan_shrapnel = TITANSTARSHRAPNEL;
+	return l;
+}
+
 /* MSG_SHIPHEALTH: flash and store the sender's hull/shield; it runs after EvaluateMessageRejected like every other message. True: the message is done */
 [[gnu::always_inline]] static inline bool EvaluateShipHealthMsg( BYTE *& MsgPnt )
 {
@@ -3103,6 +3152,17 @@ static int list_count_limit( const BYTE * MsgPnt, int * count )
 		{
 			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) with %d entries, at most %d fit\n",
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, count, limit );
+			return true;
+		}
+	}
+
+	// every other field the handlers use as an index, count or divisor
+	{
+		const char * field = MsgCheckFields( MsgPnt, MsgCheckLimitsNow( from, msg_sender( MsgPnt ) ) );
+		if( field )
+		{
+			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d): %s out of range\n",
+				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, field );
 			return true;
 		}
 	}
