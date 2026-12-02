@@ -235,30 +235,25 @@ $(BUILD)/render_c3d.o: $(SHADER_HEADER) $(AMAP_SHADER_HEADER)
 # After copying, lowercase all file/directory names so convert_path() lookups work
 # (original game data has mixed-case Windows filenames; 3DS romfs is case-sensitive)
 #
-# Freshness check: a phony target compares the newest file or directory
-# under romfs/ (following symlinks) against the stamp's mtime and deletes the
-# stamp if anything is newer. That forces the real stamp rule below to rerun.
-# Directories count so that removing a file (which changes only its
-# directory's mtime) restages too, and neither the staged copy nor its
-# automap companion outlives the source. We do this via a phony rule rather
-# than listing all romfs files as prerequisites because the game assets
-# contain filenames with literal spaces which Make's space-separated
-# prerequisite list cannot express.
-.PHONY: romfs-freshness-check
-romfs-freshness-check:
-	@if [ -f $(ROMFS_STAMP) ] && \
-	   [ -z "$$(find -L $(SRCDIR)/romfs \( -type f -o -type d \) -newer $(ROMFS_STAMP) -print -quit 2>/dev/null)" ] && \
-	   [ -z "$$(find -L $(SRCDIR)/assets/level_orderings -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null)" ]; then \
-		: ; \
-	else \
-		rm -f $(ROMFS_STAMP) ; \
-	fi
+# Freshness check, done while this Makefile is read: if any file or
+# directory under romfs/ (following symlinks) or any level ordering is newer
+# than the staging stamp, the stamp is deleted before make looks at it, so
+# this same invocation restages. Directories count because removing a file
+# changes only its directory's mtime; a restage's rsync --delete then drops
+# the staged copy and the automap stage drops its companion. (Deleting the
+# stamp from a recipe, as an order-only phony prerequisite used to, is too
+# late: make has already recorded the stamp's time by then and restaged
+# only on the next run.) A find, not a prerequisite list, because the game
+# assets contain file names with literal spaces, which make's
+# space-separated prerequisite lists cannot express.
+ifneq ($(wildcard $(ROMFS_STAMP)),)
+ifneq ($(shell find -L $(SRCDIR)/romfs \( -type f -o -type d \) -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
+$(shell rm -f $(ROMFS_STAMP))
+else ifneq ($(shell find -L $(SRCDIR)/assets/level_orderings -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
+$(shell rm -f $(ROMFS_STAMP))
+endif
+endif
 
-# Order-only dependency on the phony check — make runs the check first
-# (which may delete the stamp if a source file is newer) but doesn't
-# consider the phony's "always out of date" timestamp when deciding
-# whether the stamp itself is up-to-date. Net result: restage only when
-# the check deleted the stamp.
 # Edition marker: a REAL prerequisite of the staging stamp (not an order-only
 # check — order-only prereqs are skipped when the stamp is up to date, which
 # is how a remaster mission.dat silently shipped inside an original build and
@@ -271,7 +266,7 @@ $(ROMFS_STAGING)/.edition: FORCE
 	@printf '%s' '$(EDITION)' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; echo "romfs edition changed -> restaging"; fi
 
-$(ROMFS_STAMP): $(ROMFS_STAGING)/.edition | romfs-freshness-check
+$(ROMFS_STAMP): $(ROMFS_STAGING)/.edition
 	@echo "Staging romfs data (this may take a while)..."
 	@mkdir -p $(ROMFS_STAGING) $(BUILD)
 	@# PNGs with an HD .t3x twin are never opened on 3DS (see
