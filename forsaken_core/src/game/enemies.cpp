@@ -9011,6 +9011,13 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 			Enemy->Type == 	ENEMY_Boss_Avatar	||
 			Enemy->Type == 	ENEMY_Boss_FleshMorph ||
 			Enemy->Type == 	ENEMY_Boss_Exogenon	 ||
+#ifdef EDITION_REMASTER
+			/* Remaster kills it with explosion_boss.particle, as the
+			 * Metatank, FleshMorph and Exogenon, and always plays the
+			 * victory voice (bVictoryVoice; kexForsakenEnemy::OnDamage
+			 * 0x005ec150, Kill 0x005ed560). */
+			Enemy->Type == 	ENEMY_Boss_Maldroid ||
+#endif
 			Enemy->Type == 	ENEMY_Boss_LittleGeek )
 		{
 			PlaySfx( SFX_BIKER_VP, 0.0F );
