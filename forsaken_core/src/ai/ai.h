@@ -127,6 +127,9 @@ constexpr auto AI_BEHAVIOUR_CLOAK = (1<<20); // I Can Cloak...
 constexpr auto AI_BEHAVIOUR_NOBOB = (1<<21); // I Dont Bob...
 constexpr auto AI_BEHAVIOUR_NOTURN = (1<<22); // I Dont Turn..
 constexpr auto AI_BEHAVIOUR_RANDSECONDARYFIREPOS = (1<<23); // Fire my secondary bullets randomly...
+// Forsaken Remastered (KEX) ai.bCrawlFollowTarget, same bit: a crawler picks
+// each next node toward its target instead of along the spline (Boss_Manmech).
+constexpr auto AI_BEHAVIOUR_CRAWLFOLLOWTARGET = (1<<28);
 
 
 constexpr auto AI_CONTROL_FORWARD = (1<<0);

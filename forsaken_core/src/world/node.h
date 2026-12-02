@@ -28,6 +28,9 @@ constexpr int MAXLINKSPERNODE = 32;
 constexpr auto NODE_DECISION = (1<<0);
 constexpr auto NODE_DROPMINES = (1<<1);
 constexpr auto NODE_TERMINATE = (1<<4);
+/* Set and cleared at run time by the Remaster node enable/disable trigger
+ * events (triggers.cpp); routing skips a node that has it. */
+constexpr auto NODE_DISABLED = (1<<5);
 
 struct NODE
 {
@@ -65,6 +68,9 @@ NODE * ChooseAlternateNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo 
 
 NODE * FindSuitableSplineNode( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
 NODE * FindSuitableSplineNodeRandom( u_int32_t Network, NODE * NodeFrom , NODE *Node1 , NODE *Node2 , NODE *Node3 , NODE *Node4 );
+#ifdef EDITION_REMASTER
+NODE * ChooseNodeTowardTarget( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current );
+#endif
 float ReturnClosestNode( VECTOR * Pos, VECTOR * NearestNodePos, u_int16_t * Group, VECTOR * TopLeft, VECTOR * BottomRight );
 
 /* Defined in node.cpp; shared with the modules that use it. */
