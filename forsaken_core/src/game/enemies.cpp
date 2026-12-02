@@ -486,7 +486,7 @@ GUNTYPE	GunTypes[] = {
 		0.0F,	//Range
 		2,		//PowerLevel
 		true,	// Secondary
-		MULTIPLEMISSILE,	//WeaponType — EnemyMultiMissile is weaponID 5, fpin.mx, velocity 32: the 1998 MFRL
+		MULTIPLEMISSILE,	//WeaponType — EnemyMultiMissile is weaponID 5 (the MFRL), fpin.mx; MaldroidGunFired slows it from 36 to its velocity 32
 		true,	//PreciseRotation
 	},
 #endif

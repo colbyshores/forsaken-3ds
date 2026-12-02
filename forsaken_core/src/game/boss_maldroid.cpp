@@ -16,7 +16,8 @@
  *   flags and times), three guns, their fire and aim positions, and the
  *   one-sequence MaldroidSeqs (animSeq.txt: walk 0..4 s).
  * - MaldroidLoadSetup: the turret components and an upright spawn.
- * - MaldroidGunFired: makes the cannon missile fly like MaldroidMissile.
+ * - MaldroidGunFired: makes the cannon missile fly like MaldroidMissile
+ *   and slows the rockets to EnemyMultiMissile's speed.
  *
  * Components. KEX resolves turretBaseComponent_N / turretGunComponent_N with
  * kexForsakenComponentedObject::GetComponentFromIndex @006ec0d0, and each
@@ -108,6 +109,13 @@ constexpr float MALDROID_MISSILE_DAMAGE = 16.0F;
 constexpr float MALDROID_MISSILE_R = 255.0F;
 constexpr float MALDROID_MISSILE_G = 102.0F;
 constexpr float MALDROID_MISSILE_B = 102.0F;
+
+/* EnemyMultiMissile (particles/enemy_mrfl.particle) flies at 32; the 1998
+ * MULTIPLEMISSILE the rocket pod fires accelerates to 36. KEX gives the
+ * 1998 weapons their 1998 speeds (Mug 18, MFRL 36, Titan 13.5), so the
+ * enemy rocket is genuinely slower. MaldroidGunFired caps the rocket's
+ * acceleration at 32 (MIS_ACCELERATE clamps Speed to SpeedWanted). */
+constexpr float MALDROID_ROCKET_SPEED = 32.0F;
 
 /* KEX gun -> component, as pre-order indices into maldroid.cob (-1: none). */
 static const int16_t MaldroidBaseFlat[ 3 ] = { 3, -1, -1 };
@@ -287,10 +295,18 @@ void MaldroidGunFired( u_int16_t GunType, u_int16_t SecBull )
 {
 	SECONDARYWEAPONBULLET *	Bull;
 
-	if( ( GunType != GUN_MaldroidCannon ) || ( SecBull == INDEX_NONE ) )
+	if( SecBull == INDEX_NONE )
 		return;
 
 	Bull = &SecBulls[ SecBull ];
+	if( GunType == GUN_MaldroidRockets )
+	{
+		Bull->SpeedWanted = MALDROID_ROCKET_SPEED;
+		return;
+	}
+	if( GunType != GUN_MaldroidCannon )
+		return;
+
 	Bull->State = MIS_STRAIGHT;
 	Bull->Speed = MALDROID_MISSILE_SPEED;
 	Bull->SpeedWanted = MALDROID_MISSILE_SPEED;
