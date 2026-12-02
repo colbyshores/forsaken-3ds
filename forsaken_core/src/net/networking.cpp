@@ -3197,7 +3197,7 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 			}
 			else
 			{
-				DebugPrintf_("%s (%s:%n)",
+				DebugPrintf_("%s (%s:%d)",
 					host_network_player->name, host_network_player->ip, host_network_player->port );
 			}
 			DebugPrintf_(" is allowed to send this.\n");
