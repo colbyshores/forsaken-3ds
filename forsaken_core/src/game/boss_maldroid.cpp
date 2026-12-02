@@ -14,7 +14,7 @@
  * - MaldroidSetupType: n64Enemies.txt kEnemy_Boss_Maldroid stats (shield
  *   12000, move 3.0, radius 300, view cone 180, ranges 512/6144, the ai.*
  *   flags and times), three guns and their fire and aim positions.
- * - MaldroidLoadSetup: the turret components.
+ * - MaldroidLoadSetup: the turret components and an upright spawn.
  *
  * Components. KEX resolves turretBaseComponent_N / turretGunComponent_N with
  * kexForsakenComponentedObject::GetComponentFromIndex @006ec0d0, and each
@@ -196,6 +196,50 @@ static void MaldroidUserComp( COMP_OBJ * Comp, bool Gun )
 	}
 }
 
+/* The temple spawn record points the Maldroid's Dir straight up with Up
+ * along -Z: the boss pitched 90 degrees back. KEX never uses that pitch --
+ * kexForsakenAIBrainCrawl::DoMovement @005daba0 builds the body matrix
+ * every frame from the floor normal (a 1000-unit trace down the group's up
+ * vector) and a separate yaw -- whereas AutoMovementCrawl only turns the
+ * matrix it is given, so the boss would walk on its back until its first
+ * node transition rebuilt the matrix. Stand it up on the same heading:
+ * the horizontal part of Dir, or for a vertical Dir the facing it was
+ * pitched up from (-Up when pitched up, Up when pitched down). */
+static void MaldroidStandUp( OBJECT * Object )
+{
+	VECTOR	Fwd;
+	VECTOR	Up = { 0.0F, 1.0F, 0.0F };
+	VECTOR	SpawnUp;
+
+	ApplyMatrix( &Object->Mat, &Forward, &Fwd );
+	ApplyMatrix( &Object->Mat, &SlideUp, &SpawnUp );
+	Fwd.y = 0.0F;
+	if( ( Fwd.x * Fwd.x + Fwd.z * Fwd.z ) < 0.01F )
+	{
+		Fwd.x = SpawnUp.x;
+		Fwd.z = SpawnUp.z;
+		if( Object->DirVector.y > 0.0F )
+		{
+			Fwd.x = -Fwd.x;
+			Fwd.z = -Fwd.z;
+		}
+		if( ( Fwd.x * Fwd.x + Fwd.z * Fwd.z ) < 0.01F )
+		{
+			Fwd.x = 0.0F;
+			Fwd.z = 1.0F;
+		}
+	}
+	NormaliseVector( &Fwd );
+
+	Object->Quat.FromDirAndUp( &Fwd, &Up );
+	Object->Quat.ToMatrix( &Object->Mat );
+	MatrixTranspose( &Object->Mat, &Object->InvMat );
+	Object->FinalQuat = Object->Quat;
+	Object->FinalMat = Object->Mat;
+	Object->FinalInvMat = Object->InvMat;
+	Object->DirVector = Fwd;
+}
+
 void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
 {
 	int16_t		Gun;
@@ -213,6 +257,8 @@ void MaldroidLoadSetup( ENEMY * Enemy, COMP_OBJ * Comp )
 		if( TempComp )
 			MaldroidUserComp( TempComp, true );
 	}
+
+	MaldroidStandUp( &Enemy->Object );
 }
 
 #endif /* EDITION_REMASTER */
