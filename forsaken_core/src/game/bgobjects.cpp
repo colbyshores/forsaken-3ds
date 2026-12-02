@@ -626,7 +626,6 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					NODE * wait_node;
 					NODE * upper_node;
 					float dx, dz;
-					bool upper_is_intermediate_wait;
 					if( drone->Type != ENEMY_CargoDrone ) continue;
 					if( !drone->TNode ) continue;
 					wait_node = (NODE*)drone->TNode;
@@ -638,38 +637,23 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					if( dx*dx + dz*dz > 200.0F*200.0F ) continue;
 					upper_node = ( wait_node->NumOfLinks > 0 ) ? wait_node->NodeLink[0] : nullptr;
 					if( !upper_node ) continue;
-					/* Always advance the drone's TNode forward — the post-
-					 * lift NodeDisable(wait) + NodeEnable(upper) trigger pair
-					 * has already fired by now, so wait_node is 0x60-disabled
-					 * and upper_node is either 0x40 (intermediate shaft wait)
-					 * or 0x00 (regular track). */
+					/* Advance the drone's TNode to the upper node.  The
+					 * lift's end trigger (NodeDisable on the wait, NodeEnable
+					 * on the upper node) is queued and runs later this
+					 * frame; the drone does not wait for it.
+					 *
+					 * The drone is not moved: the AI drives it from the
+					 * lift's top to the upper node, as Remastered's crawler
+					 * does (it has no teleport; a disabled target counts as
+					 * reached and it drives on, MODE_FollowPath, ForsakenEx
+					 * 0x5dba10).  Where the upper node is the next lift's
+					 * wait (lift 2's middle segments) the drone holds there
+					 * (CargoDroneHoldsAt), drives onto it and parks, and
+					 * entering that wait's zone fires its Drone<N>Wait. */
 					drone->TNode         = upper_node;
 					drone->NextTNode     = nullptr;
 					drone->LastTNode     = wait_node;
 					drone->PickNewNodeNow = true;
-
-					/* Only teleport drone POSITION when upper_node is now an
-					 * intermediate shaft wait (0x40 set, e.g. lift 2 shaft).
-					 * For those, the drone must "be there" so the wait
-					 * suppressor parks it and the next switch's
-					 * Drone<N>Wait zone-enter fires.
-					 *
-					 * For single-segment lifts (1, 5, 6, 7, 8 + lift 2's top
-					 * segment) upper_node ends up 0x00 — regular track.
-					 * Don't teleport position there.  Just advancing TNode
-					 * is enough; the AI will walk the drone from the
-					 * wait's XZ over to upper_node naturally, no visible
-					 * jump on lift end. */
-					upper_is_intermediate_wait = (upper_node->Flags & 0x40) != 0;
-					if( upper_is_intermediate_wait )
-					{
-						VECTOR oldPos = drone->Object.Pos;
-						drone->Object.Pos.x = upper_node->SolidPos.x;
-						drone->Object.Pos.y = upper_node->SolidPos.y;
-						drone->Object.Pos.z = upper_node->SolidPos.z;
-						drone->Object.Group = (u_int16_t)upper_node->Group;
-						TriggerAreaEnemyCheck( &oldPos, &drone->Object.Pos, (u_int16_t)upper_node->Group );
-					}
 				}
 			}
 #endif
