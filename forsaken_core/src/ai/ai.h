@@ -284,6 +284,10 @@ void AI_FLESHMORPH( ENEMY * Enemy );
 /* The two AI_JUMP entries live in aijump.cpp, defined only in EDITION_REMASTER builds. */
 void AI_JUMP( ENEMY * Enemy );
 void AI_JUMP_FOLLOWPATH( ENEMY * Enemy );
+/* Boss_DreadNaught, aidreadnaught.cpp (EDITION_REMASTER builds only). */
+bool AI_DREADNAUGHT( ENEMY * Enemy );
+void DreadNaughtInitType( ENEMY_TYPES * Type );
+void DreadNaughtSetupComps( ENEMY * Enemy, struct COMP_OBJ * Comp );
 bool Enemy2EnemyFriendlyFireCheck( ENEMY * SEnemy );
 
 // aiidle.cpp

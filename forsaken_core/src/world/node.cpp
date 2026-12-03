@@ -556,6 +556,117 @@ void UpdateNearestNode( OBJECT * Object )
 	}
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:		Update the nearest node, skipping disabled ones
+	Input		:		OBJECT * Object
+	Output		:		Nothing
+	Notes		:		UpdateNearestNode as Forsaken Remastered does it:
+						kexForsakenObject::UpdateNearestNode (0x61a520) skips a
+						link whose disabled bit (0x20, set and cleared by trigger
+						events 26 / 25) is set (0x61a6a6 TEST [RDX+2],0x20).
+						Used only for enemies whose follow path also honours
+						that bit (Boss_DreadNaught); the 1998 follow path still
+						targets disabled nodes and needs the plain update.
+===================================================================*/
+void UpdateNearestOpenNode( OBJECT * Object )
+{
+	float Distance;
+	int i;
+	float Temp;
+	NODE * Node;
+	NODE * NodeLink;
+
+	if( !NodeNetworkHeader.State )
+		return;
+
+	if( !Object->NearestNode )
+		return;
+	Node = (NODE *) Object->NearestNode;
+
+	Distance = DistanceVector2Vector( (VECTOR*) &Node->Pos , (VECTOR*) &Object->Pos );
+
+	for( i = 0 ; i < Node->NumOfLinks ; i ++ )
+	{
+		NodeLink = Node->NodeLink[i];
+
+		if( NodeLink->Flags & 0x20 )
+			continue;
+
+		Temp = DistanceVector2Vector( (VECTOR*) &NodeLink->Pos , (VECTOR*) &Object->Pos );
+
+		if( ( Temp < Distance ) && AI_ClearLOS( &Object->Pos ,Object->Group, &NodeLink->Pos ) )
+		{
+			Distance = Temp;
+
+			if( !( Object->NodeNetwork & NodeLink->NetMask ) )
+			{
+				if( ( Object->NodeNetwork & Node->NetMask ) )
+				{
+					Object->LastNearestNode = (void*) Node;
+				}
+			}
+
+			Object->NearestNode = (void*) NodeLink;
+		}
+	}
+}
+/*===================================================================
+	Procedure	:		Save the node flags
+	Input		:		FILE * fp
+	Output		:		FILE * fp
+	Notes		:		Trigger events 25 / 26 clear and set the disabled bit
+						(0x20) during play, and nothing else in the save
+						records it. Forsaken Remastered saves every node's
+						flags (operator<<= on kexForsakenNode, 0x698760).
+						Written as the node count (i32), then each node's
+						u16 Flags in array order.
+===================================================================*/
+FILE * SaveNodeFlags( FILE * fp )
+{
+	int32_t	Num;
+	int32_t	i;
+
+	if( fp )
+	{
+		Num = NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0;
+		fwrite( &Num, sizeof( Num ), 1, fp );
+
+		for( i = 0; i < Num; i++ )
+			fwrite( &NodeNetworkHeader.FirstNode[ i ].Flags, sizeof( u_int16_t ), 1, fp );
+	}
+
+	return( fp );
+}
+
+/*===================================================================
+	Procedure	:		Load the node flags
+	Input		:		FILE * fp
+	Output		:		FILE * fp (nullptr, closed, if the node count differs)
+===================================================================*/
+FILE * LoadNodeFlags( FILE * fp )
+{
+	int32_t	Num;
+	int32_t	i;
+
+	if( fp )
+	{
+		file_read( &Num, sizeof( Num ), 1, fp );
+
+		if( Num != ( NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0 ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
+
+		for( i = 0; i < Num; i++ )
+			file_read( &NodeNetworkHeader.FirstNode[ i ].Flags, sizeof( u_int16_t ), 1, fp );
+	}
+
+	return( fp );
+}
+#endif
+
 /*===================================================================
 	Procedure	:		Which Node to aim for to get to my target Node....
 	Input		:		int16_t Network..Which Network...

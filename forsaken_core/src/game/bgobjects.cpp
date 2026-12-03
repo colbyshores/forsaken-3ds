@@ -2202,24 +2202,55 @@ bool CheckBGObjectToEnemies( BGOBJECT * Object )
 					{
 						/* intentionally empty — no HitFlag, no pos change */
 					}
+					/* An invulnerable Boss_DreadNaught is pushed but does not stop
+					 * the object: with munitions' crusher pulled early it would
+					 * otherwise pin the shielded boss under the plate and hold
+					 * the plate there for good, so the crusher could never be
+					 * reset and run again. */
+					else if( ( ( Enemy->Type == ENEMY_Boss_DreadNaught ) || ( Enemy->Type == ENEMY_Boss_DreadNaught2 ) ) &&
+							 ( Enemy->Object.Flags & SHIP_Invul ) )
+					{
+						Enemy->Object.ExternalForce.x += PushVector.x;
+						Enemy->Object.ExternalForce.y += PushVector.y;
+						Enemy->Object.ExternalForce.z += PushVector.z;
+					}
 					else
 #endif
 					{
 						HitFlag = true;
 
 						{
+#ifdef EDITION_REMASTER
+							/* Forsaken Remastered sends BGO zone damage through
+							 * kexForsakenEnemy::OnDamage (kexForsakenBGObject::
+							 * PushMoveObjects @0x5a8530), which ignores an
+							 * invulnerable enemy and applies the no-death state.
+							 * munitions' crusher plate must not kill the
+							 * shielded Boss_DreadNaught short of the kill zone. */
+							if( ( Damage != 0.0F ) && !( Enemy->Object.Flags & SHIP_Invul ) )
+#else
 							if( Damage != 0.0F )
+#endif
 							{
 								Enemy->Object.Shield -= Damage;
-								if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
-								if( Enemy->Object.Shield == 0 )
-								{
-									CreateNewExplosion( &Enemy->Object.Pos, &PushVector, CurrentGroup );
-									KillUsedEnemy( Enemy );
-								}
-								else
+#ifdef EDITION_REMASTER
+								if( EnemyNoDeathClamp( Enemy ) )
 								{
 									CreateColSparks( &Enemy->Object.Pos, &PushVector, CurrentGroup );
+								}
+								else
+#endif
+								{
+									if( Enemy->Object.Shield < 0 ) Enemy->Object.Shield = 0;
+									if( Enemy->Object.Shield == 0 )
+									{
+										CreateNewExplosion( &Enemy->Object.Pos, &PushVector, CurrentGroup );
+										KillUsedEnemy( Enemy );
+									}
+									else
+									{
+										CreateColSparks( &Enemy->Object.Pos, &PushVector, CurrentGroup );
+									}
 								}
 							}
 						}

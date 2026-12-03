@@ -489,6 +489,63 @@ GUNTYPE	GunTypes[] = {
 		MULTIPLEMISSILE,	//WeaponType — EnemyMultiMissile is weaponID 5 (the MFRL), fpin.mx; MaldroidGunFired slows it from 36 to its velocity 32
 		true,	//PreciseRotation
 	},
+	/* Boss_DreadNaught's three guns, from KEX defs/enemyGuns.txt. KEX's
+	 * yRot* limit the pitch and xRot* the yaw (kexForsakenEnemyGun::Rotate
+	 * @0x5ecb50), the reverse of the names here, as for every 1998 gun. */
+	{//	GUN_DreadNaughtTopPulsar — KEX Gun_DreadNaughtTopPulsar (gun_1, top cannon)
+		3.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		6.0F,	//ReloadTime
+		80.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		20.0F,	//BurstAngle
+		-8.0F,	//XRotMin — KEX yRotMin
+		0.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue
+		false,	//PreciseRotation
+	},
+	{//	GUN_DreadNaughtSide2 — KEX Gun_DreadNaughtSide2 (gun_2, left cannon)
+		4.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		3.0F,	//ReloadTime
+		100.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		30.0F,	//BurstAngle
+		-180.0F,	//XRotMin — KEX yRotMin
+		180.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_PULSAR_BLUE,	//WeaponType — KEX Pulsar_Enemy_Blue
+		false,	//PreciseRotation
+	},
+	{//	GUN_DreadNaughtSide1 — KEX Gun_DreadNaughtSide1 (gun_3, right cannon)
+		4.00F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.070F,	//TurnDecell
+		6.0F,	//ReloadTime
+		200.0F,	//BurstMasterTime
+		6,		//BurstMasterCount
+		30.0F,	//BurstAngle
+		-180.0F,	//XRotMin — KEX yRotMin
+		180.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin — KEX xRot 0..0: yaw unlimited
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_BULLET1,	//WeaponType — KEX EnemyBullet1
+		false,	//PreciseRotation
+	},
 #endif
 
 };
@@ -4433,17 +4490,11 @@ void EnemyPool::release_all()
 	EnemyTypes[ ENEMY_Enforcer ].PrimaryWeaponType = NME_PULSAR;
 	EnemyTypes[ ENEMY_Enforcer ].Shield = 320;
 
-	/* Boss_DreadNaught2 (106): 4-part heavy bomber. Unused by
-	 * current level set — populated for safety / future maps. */
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ] = EnemyTypes[ ENEMY_Boss_Avatar ];
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ].ModelFilename = "n64\\dreadnaught.cob";
-	EnemyTypes[ ENEMY_Boss_DreadNaught2 ].Shield = 7500;
-
-	/* Boss_DreadNaught (107): same 4-part heavy bomber, real
-	 * encounter. */
-	EnemyTypes[ ENEMY_Boss_DreadNaught ] = EnemyTypes[ ENEMY_Boss_Avatar ];
-	EnemyTypes[ ENEMY_Boss_DreadNaught ].ModelFilename = "n64\\dreadnaught.cob";
-	EnemyTypes[ ENEMY_Boss_DreadNaught ].Shield = 8000;
+	/* Boss_DreadNaught (107): flying boss of munitions, defined from its
+	 * KEX def (aidreadnaught.cpp). Boss_DreadNaught2 (106) has no KEX
+	 * definition and no level places it; it aliases 107. */
+	DreadNaughtInitType( &EnemyTypes[ ENEMY_Boss_DreadNaught ] );
+	EnemyTypes[ ENEMY_Boss_DreadNaught2 ] = EnemyTypes[ ENEMY_Boss_DreadNaught ];
 
 	/* Ghost (108): flying enemy with blue plasma.  KEX
 	 * defs/n64Enemies.txt:
@@ -5362,6 +5413,11 @@ bool EnemyPool::preload()
 		LoadEnemyShieldTurret( Enemy, Comp, TempComp );
 		break;
 
+	case ENEMY_Boss_DreadNaught2:
+	case ENEMY_Boss_DreadNaught:
+		DreadNaughtSetupComps( Enemy, Comp );
+		break;
+
 	case ENEMY_Boss_Ramqan:
 		/* KEX defs/n64Enemies.txt for Boss_Ramqan:
 		 *   turretBaseComponent_1   10  (body yaw)
@@ -6005,7 +6061,17 @@ void ProcessEnemies( void )
 				if( ( (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_FLY_AI) ||
 					  (Enemy->Object.ControlType == ENEMY_CONTROLTYPE_SPLINE) ) &&
 					  ( ( OldPos.x != Enemy->Object.Pos.x) || ( OldPos.y != Enemy->Object.Pos.y) || ( OldPos.z != Enemy->Object.Pos.z) ) )
-					UpdateNearestNode( &Enemy->Object );
+				{
+#ifdef EDITION_REMASTER
+					/* Boss_DreadNaught's follow path honours disabled nodes
+					 * (aidreadnaught.cpp), so its nearest node must not
+					 * latch onto one either. */
+					if( ( Enemy->Type == ENEMY_Boss_DreadNaught ) || ( Enemy->Type == ENEMY_Boss_DreadNaught2 ) )
+						UpdateNearestOpenNode( &Enemy->Object );
+					else
+#endif
+						UpdateNearestNode( &Enemy->Object );
+				}
 
 				if( Enemy->AIFlags & AI_ANYPLAYERINRANGE )
 				{
@@ -8979,6 +9045,36 @@ u_int16_t FindDuplicateModel( int8_t * Filename, int16_t NumModels )
 	Input		:	ENEMY * Enemy
 	Output		:	bool Destroyed
 ===================================================================*/
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:	Forsaken Remastered's no-death state
+	Input		:	ENEMY * Enemy ( its shield already reduced )
+	Output		:	bool	true: the enemy survives at 1 shield
+	Notes		:	kexForsakenEnemy::OnDamage @0x5ec150: while the component
+					animation has state 8 (PROPSTATE_NoDeath) active, damage that
+					leaves no shield leaves 1 and fires the enemy's trigger mod
+					once. KEX sends every damage source through OnDamage, so every
+					site that lowers an enemy's shield calls this before its
+					death test. Boss_DreadNaught's "shields reactivate" phase
+					depends on it.
+===================================================================*/
+bool EnemyNoDeathClamp( ENEMY * Enemy )
+{
+	if( ( Enemy->Object.Shield > 0.0F ) || !Enemy->Object.Components ||
+		!CompObjStateSet( Enemy->Object.Components, 1, Enemy->Object.Time, PROPSTATE_NoDeath ) )
+		return false;
+
+	Enemy->Object.Shield = 1.0F;
+	if( Enemy->TriggerModPtr != nullptr )
+	{
+		ApplyTriggerMod( Enemy->TriggerModPtr );
+		Enemy->TriggerModPtr = nullptr;
+		Enemy->TriggerMod = INDEX_NONE;
+	}
+	return true;
+}
+#endif
+
 bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR * Dir, float Speed , u_int16_t Owner , u_int16_t OwnerType )
 {
 	u_int16_t Random;
@@ -8995,6 +9091,11 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 		}
 		Enemy->AIFlags |= AI_IVEBEENHITBYPLAYER;
 	}
+
+#ifdef EDITION_REMASTER
+	if( EnemyNoDeathClamp( Enemy ) )
+		return false;
+#endif
 
 	if( Enemy->Type == 	ENEMY_Boss_FleshMorph )
 	{
@@ -9390,6 +9491,9 @@ bool EnemyPool::save( FILE * fp )
 		fwrite( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		fwrite( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		fwrite( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+#ifdef EDITION_REMASTER
+		fwrite( &Enemies[i].HoldAtDisabledNode, sizeof( Enemies[i].HoldAtDisabledNode ), 1, fp );
+#endif
 	}
 
 
@@ -9648,6 +9752,9 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		file_read( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		file_read( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+#ifdef EDITION_REMASTER
+		file_read( &Enemies[i].HoldAtDisabledNode, sizeof( Enemies[i].HoldAtDisabledNode ), 1, fp );
+#endif
 
 		if( Enemies[i].Alive || (Enemies[i].Status & ENEMY_STATUS_Enable) )
 		{

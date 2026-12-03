@@ -405,6 +405,7 @@ void TriggerState::process_active_conditions()
 #ifdef EDITION_REMASTER
 void EVENT_EnemySetTargetNode( u_int8_t * Data );
 void EVENT_EnemySetNextTargetNode( u_int8_t * Data );
+void EVENT_SetEnemyAnimSeq( u_int8_t * Data );
 #endif
 void (* EventList[ ])( u_int8_t * Data ) = {
 		EVENT_PickupGenerate,			// TRIGGEREVENT_Pickup				0
@@ -435,11 +436,12 @@ void (* EventList[ ])( u_int8_t * Data ) = {
 #ifdef EDITION_REMASTER
 		EVENT_EnemySetTargetNode,		// TRIGGEREVENT_EnemySetTargetNode		25
 		EVENT_EnemySetNextTargetNode,	// TRIGGEREVENT_EnemySetNextTargetNode	26
+		EVENT_SetEnemyAnimSeq,			// KEX SetEnemyAnimSeq					27
 #else
 		nullptr,
 		nullptr,
-#endif
 		nullptr,
+#endif
 		nullptr,
 		nullptr,
 		nullptr,
@@ -758,6 +760,37 @@ void EVENT_EnemySetNextTargetNode( u_int8_t * Data )
 	if( (int32_t)node_idx >= NodeNetworkHeader.NumOfNodes ) return;
 	node = NodeNetworkHeader.FirstNode + node_idx;
 	node->Flags |= 0x20;
+}
+
+/*===================================================================
+	KEX event 27 = SetEnemyAnimSeq (kexForsakenTriggerMgr::ProcessEvent
+	@0x6aee80 case 0x1b -> kexForsakenLevel::SetEnemyAnimSeq @0x5eef20):
+		u16 enemy (its index in the level's .NME), u16 sequence,
+		u16 speed; the speed is divided by 50.704227 (3600 / 71).
+	KEX's anim time runs at 60 ticks/s in units of 60*60/71 per second
+	and the port's at 71 framelag/s in ANIM_SECOND (60) per second, so
+	the same divided value is the port's Object.AnimSpeed.
+	Only munitions uses it, on Boss_DreadNaught (stop / activate / squish).
+	kexForsakenEnemy::SetAnimSeq (0x5eee30) rejects a sequence outside
+	0 .. count-1 (the u16 widened to int, so never negative), and the
+	speed is set even when the sequence is rejected.
+===================================================================*/
+void EVENT_SetEnemyAnimSeq( u_int8_t * Data )
+{
+	u_int16_t	Index;
+	u_int16_t	Seq;
+	u_int16_t	Speed;
+	ENEMY	*	Enemy;
+
+	memcpy( &Index, Data, sizeof( u_int16_t ) );
+	memcpy( &Seq, Data + 2, sizeof( u_int16_t ) );
+	memcpy( &Speed, Data + 4, sizeof( u_int16_t ) );
+	if( Index >= MAXENEMIES ) return;
+	Enemy = &Enemies[ Index ];
+	if( !Enemy->Used ) return;
+	if( Enemy->Object.AnimSeqs && ( Seq < (u_int16_t) EnemyTypes[ Enemy->Type ].NumAnimSeqs ) )
+		SetCurAnimSeq( (int16_t) Seq, &Enemy->Object );
+	Enemy->Object.AnimSpeed = (float) Speed / 50.704227F;
 }
 #endif /* EDITION_REMASTER */
 

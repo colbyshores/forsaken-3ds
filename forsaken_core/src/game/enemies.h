@@ -151,6 +151,12 @@ struct ENEMY {
 	VECTOR	JumpStart;
 	VECTOR	JumpTarget;
 	float	JumpApexY;		/* parabola apex world Y (= target node->Pos.y) */
+
+	/* Boss_DreadNaught only (aidreadnaught.cpp): set at spawn when the
+	 * nearest node is disabled, cleared once the target node is enabled.
+	 * While set and the target node is disabled the boss holds where it is
+	 * (KEX kexForsakenAIBrainFly byte 0xdd, Init @0x5e3fc0). */
+	bool	HoldAtDisabledNode;
 #endif
 };
 
@@ -211,6 +217,12 @@ struct ENEMY_TYPES {
 	//	bool	DoIBank;					// When Turning Left and Right Do I Bank???
 
 	struct	AI_BEHAVIOUR Behave;
+
+#ifdef EDITION_REMASTER
+	/* Entries in AnimSeqs, for the level trigger event that sets an
+	 * enemy's sequence (EVENT_SetEnemyAnimSeq); 0 = the event is ignored. */
+	int16_t	NumAnimSeqs;
+#endif
 };
 
 
@@ -319,6 +331,9 @@ enum
 	GUN_ShieldTurretGun,	// 17 — ShieldTurret: Pulsar_Enemy_Blue
 	GUN_MaldroidCannon,		// 18 — Boss_Maldroid arm cannons: MaldroidMissile
 	GUN_MaldroidRockets,	// 19 — Boss_Maldroid rocket pod: EnemyMultiMissile
+	GUN_DreadNaughtTopPulsar,	// 20 — Boss_DreadNaught gun_1 (top cannon): Pulsar_Enemy_Blue
+	GUN_DreadNaughtSide2,	// 21 — Boss_DreadNaught gun_2 (left cannon): Pulsar_Enemy_Blue
+	GUN_DreadNaughtSide1,	// 22 — Boss_DreadNaught gun_3 (right cannon): EnemyBullet1
 #endif
 };
 
@@ -436,6 +451,9 @@ void ObjectForceExternalOneOff( OBJECT * Object, VECTOR *force );
 BYTE BodgePrimaryWeapon( BYTE Weapon, u_int16_t Pickup );
 u_int16_t FindDuplicateModel( int8_t * Filename, int16_t NumModels );
 bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR * Dir, float Speed ,u_int16_t Owner , u_int16_t OwnerType);
+#ifdef EDITION_REMASTER
+bool EnemyNoDeathClamp( ENEMY * Enemy );
+#endif
 void ObjectRotateExternal( OBJECT * Object, VECTOR *Pos, VECTOR *point, VECTOR *dir, float force , float Radius );
 void ReleaseAllEnemies( void );
 void DispUntriggeredNMEs( void );

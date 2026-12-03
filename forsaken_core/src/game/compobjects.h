@@ -55,6 +55,10 @@ constexpr int PROPSTATE_UserControl = 4;
 constexpr int PROPSTATE_Invulnerable = 5;
 constexpr int PROPSTATE_Destroy = 6;
 constexpr int PROPSTATE_DisableSpotFX = 7;
+/* Forsaken Remastered's state 8 (only n64\dreadnaught.cob uses it): while it
+ * is active, a hit that would leave the enemy at no shield leaves it at 1 and
+ * fires its trigger mod instead (KEX kexForsakenEnemy::OnDamage @0x5ec150). */
+constexpr int PROPSTATE_NoDeath = 8;
 
 constexpr int COMPFLAG_Enable = 1;
 
@@ -234,6 +238,9 @@ void UpdateCompObjClipGroup( COMP_OBJ * Children, int16_t NumChildren, u_int16_t
 void MaximizeBoundingBox( VECTOR * TopLeft, VECTOR * BottomRight );
 void SetCompObjRealLighting( COMP_OBJ * Children, int16_t NumChildren, float Radius );
 bool AmIInvulnerable( COMP_OBJ * Children, int16_t NumChildren, float Time );
+#ifdef EDITION_REMASTER
+bool CompObjStateSet( COMP_OBJ * Children, int16_t NumChildren, float Time, int16_t State );
+#endif
 void UpdateCompObjFlags( COMP_OBJ * Children, int16_t NumChildren, u_int16_t Flags );
 FILE * SaveAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren );
 FILE * LoadAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren );
