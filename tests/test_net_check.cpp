@@ -147,6 +147,9 @@ void base( BYTE type )
 		for( int i = 0; i < MAX_TEAMS; i++ )
 			as< TEAMGOALSMSG >()->TeamGoalsInfo.TeamGoals[i] = INDEX_NONE;
 		break;
+	case MSG_SCORESNAPSHOT:
+		as< SCORESNAPSHOTMSG >()->Rows = SCORE_SNAPSHOT_ROWS;	// piece 0
+		break;
 	}
 }
 
@@ -197,6 +200,7 @@ const float INF = HUGE_VALF;
 #define STV ( *as< SHORTTRIGVARMSG >() )
 #define SMN ( *as< SHORTMINEMSG >() )
 #define TGL as< TEAMGOALSMSG >()->TeamGoalsInfo
+#define SNAP ( *as< SCORESNAPSHOTMSG >() )
 
 const Case cases[] = {
 	// every type's valid base is accepted
@@ -231,6 +235,7 @@ const Case cases[] = {
 	OK( MSG_TEAMGOALS, "TEAMGOALS base", ),
 	OK( MSG_YOUQUIT, "YOUQUIT base", ),
 	OK( MSG_SHIPHEALTH, "SHIPHEALTH base", ),
+	OK( MSG_SCORESNAPSHOT, "SCORESNAPSHOT base", ),
 
 	// ship flags (all five update forms share them; UPDATE and VERYSHORTFUPDATE shown)
 	OK( MSG_UPDATE, "UPDATE.Flags max", UPD.Flags = ship_flags( MAXMULTIPLES, MAXPOWERLEVELS - 1, LIMBO_MODE ) ),
@@ -453,6 +458,20 @@ const Case cases[] = {
 	NO( MSG_SHORTMINE, "SHORTMINE.Weapon after mines", SMN.ShortMine[0].Weapon = SPIDERMINE + 1, "SHORTMINE.Weapon" ),
 	NO( MSG_SHORTMINE, "SHORTMINE.Group groups", SMN.ShortMine[0].Group = GROUPS, "SHORTMINE.Group" ),
 	NO( MSG_SHORTMINE, "SHORTMINE.LifeCount NaN", SMN.ShortMine[0].LifeCount = NaN, "SHORTMINE.floats" ),
+
+	// late-join score snapshot: the piece's rows, then each value
+	OK( MSG_SCORESNAPSHOT, "SCORESNAPSHOT last piece", { SNAP.Piece = SCORE_SNAPSHOT_PIECES - 1; SNAP.Rows = MAX_PLAYERS + 1 - ( SCORE_SNAPSHOT_PIECES - 1 ) * SCORE_SNAPSHOT_ROWS; } ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.Piece count", SNAP.Piece = SCORE_SNAPSHOT_PIECES, "SCORESNAPSHOT.Piece" ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.Piece 255", SNAP.Piece = 255, "SCORESNAPSHOT.Piece" ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.Rows too many", { SNAP.Piece = SCORE_SNAPSHOT_PIECES - 1; SNAP.Rows = SCORE_SNAPSHOT_ROWS; }, "SCORESNAPSHOT.Rows" ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.Rows short", SNAP.Rows = 1, "SCORESNAPSHOT.Rows" ),
+	OK( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.KillStats 1e6", SNAP.KillStats[5][16] = 1000000 ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.KillStats 1e6+1", SNAP.KillStats[5][16] = 1000001, "SCORESNAPSHOT.KillStats" ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.KillStats -1", SNAP.KillStats[0][0] = -1, "SCORESNAPSHOT.KillStats" ),
+	OK( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.BonusStats -1e6", SNAP.BonusStats[3] = -1000000 ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.BonusStats -1e6-1", SNAP.BonusStats[3] = -1000001, "SCORESNAPSHOT.BonusStats" ),
+	NO( MSG_SCORESNAPSHOT, "SCORESNAPSHOT.KillCounter -1", SNAP.KillCounter[0] = -1, "SCORESNAPSHOT.KillCounter" ),
+	OK( MSG_SCORESNAPSHOT, "SCORESNAPSHOT rows past Rows unchecked", { SNAP.Piece = SCORE_SNAPSHOT_PIECES - 1; SNAP.Rows = MAX_PLAYERS + 1 - ( SCORE_SNAPSHOT_PIECES - 1 ) * SCORE_SNAPSHOT_ROWS; SNAP.KillStats[ SCORE_SNAPSHOT_ROWS - 1 ][0] = -5; } ),
 
 	// CTF goals
 	OK( MSG_TEAMGOALS, "TEAMGOALS.TeamGoals last", TGL.TeamGoals[ MAX_TEAMS - 1 ] = GOALS - 1 ),

@@ -594,6 +594,7 @@ constexpr auto MSG_TITANBITS = 0xfd;
 constexpr auto MSG_GROUPONLY_VERYSHORTFUPDATE = 0xec;
 constexpr auto MSG_VERYSHORTDROPPICKUP = 0xed;
 constexpr auto MSG_SHIPHEALTH = 0xcc;
+constexpr auto MSG_SCORESNAPSHOT = 0x9f;	// added after f267f915 (net/score_snapshot.h)
 
 struct YOUQUITMSG
 {
@@ -931,6 +932,24 @@ struct SHIPHEALTHMSG
 	BYTE WhoIAm;
 	u_int8_t Hull;
 	u_int8_t Shield;
+};
+
+/* MSG_SCORESNAPSHOT (net/score_snapshot.h): one piece of the host's score
+ * tables, absolute values, killer rows Piece * SCORE_SNAPSHOT_ROWS on. */
+constexpr int SCORE_SNAPSHOT_ROWS = 6;
+constexpr int SCORE_SNAPSHOT_PIECES = ( MAX_PLAYERS + 1 + SCORE_SNAPSHOT_ROWS - 1 ) / SCORE_SNAPSHOT_ROWS;
+
+struct SCORESNAPSHOTMSG
+{
+	BYTE		MsgCode;
+	BYTE		WhoIAm;			// the host's slot
+	BYTE		Snapshot;		// the same in every piece of one snapshot
+	BYTE		Piece;			// 0 .. SCORE_SNAPSHOT_PIECES-1
+	BYTE		Rows;			// killer rows in this piece (the last has fewer)
+	BYTE		pad[ 3 ];
+	int32_t		KillStats[ SCORE_SNAPSHOT_ROWS ][ MAX_PLAYERS + 1 ];	// [killer row][victim]
+	int32_t		BonusStats[ SCORE_SNAPSHOT_ROWS ];
+	int32_t		KillCounter[ SCORE_SNAPSHOT_ROWS ];
 };
 
 

@@ -416,3 +416,12 @@ SHIPHEALTHMSG.MsgCode offset 0 size 1
 SHIPHEALTHMSG.WhoIAm offset 1 size 1
 SHIPHEALTHMSG.Hull offset 2 size 1
 SHIPHEALTHMSG.Shield offset 3 size 1
+SCORESNAPSHOTMSG size 464 align 4
+SCORESNAPSHOTMSG.MsgCode offset 0 size 1
+SCORESNAPSHOTMSG.WhoIAm offset 1 size 1
+SCORESNAPSHOTMSG.Snapshot offset 2 size 1
+SCORESNAPSHOTMSG.Piece offset 3 size 1
+SCORESNAPSHOTMSG.Rows offset 4 size 1
+SCORESNAPSHOTMSG.KillStats offset 8 size 408
+SCORESNAPSHOTMSG.BonusStats offset 416 size 24
+SCORESNAPSHOTMSG.KillCounter offset 440 size 24

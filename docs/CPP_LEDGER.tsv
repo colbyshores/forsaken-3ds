@@ -97,5 +97,6 @@ sound_openal	forsaken_pc/src/audio/sound_openal.cpp	cpp	3568753	7a3ddb2 AudioDev
 input_sdl	forsaken_pc/src/input/input_sdl.cpp	cpp	3568753	todo	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal
 net_enet_2	forsaken_core/src/net/net_enet_2.cpp	cpp	f3dbde2	todo	tests/test_net_transport.cpp	n/a (moved to core; in the 3DS build since the ARM ENet build)	
 msg_check	forsaken_core/src/net/msg_check.cpp	cpp	new	n/a (free functions)	tests/test_net_check.cpp	n/a (new; checks received messages only)	
+score_snapshot	forsaken_core/src/net/score_snapshot.cpp	cpp	new	n/a (free functions + ScoreSnapshotAssembly)	tests/test_score_snapshot.cpp	n/a (new; multiplayer late join only)	
 net_tracker	forsaken_pc/src/net/net_tracker.cpp	cpp	961da60	todo	-	n/a (not in 3DS build)	
 render_vulkan	forsaken_pc/src/rendering/render_vulkan.cpp	cpp	3568753	todo	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal

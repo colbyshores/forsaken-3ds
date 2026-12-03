@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check test_score_snapshot
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -57,9 +57,11 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 
 # test_net_wire: the multiplayer wire format. Byte fixtures (encode and
 # decode) on the host, then the layout manifest of every wire record -- the
-# transport's channel-0 records and the 33 game messages -- from the host
+# transport's channel-0 records and the game messages -- from the host
 # compiler and from the 3DS compiler with the 3DS flags, each diffed against
-# the desktop golden (net_wire_manifest.golden, captured at f267f915). The 3DS
+# the desktop golden (net_wire_manifest.golden, captured at f267f915; the
+# records added since, the capability record and MSG_SCORESNAPSHOT, appended
+# by the commit that added them, every earlier line unchanged). The 3DS
 # numbers come out of a compiled object: objcopy extracts its .netwire
 # section, net_wire_manifest --values prints it. Without devkitARM only the
 # host half runs. ARM_FLAGS mirrors Makefile.3ds's ARCH and code flags.
@@ -102,12 +104,19 @@ test_net_transport: test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(CORE)/ne
 
 # test_net_check: MsgCheckFields, the range check on every received game
 # message's body (net/msg_check.cpp) -- one row per field and boundary.
-test_net_check: test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/msg_check.h $(CORE)/net/networking.h
-	$(CXX) $(CXXFLAGS) -o $@ test_net_check.cpp $(CORE)/net/msg_check.cpp -lm
+test_net_check: test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/msg_check.h $(CORE)/net/networking.h $(CORE)/net/score_snapshot.cpp
+	$(CXX) $(CXXFLAGS) -o $@ test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/score_snapshot.cpp -lm
 	./test_net_check
+
+# test_score_snapshot: the late-join score snapshot (net/score_snapshot.cpp):
+# the host's tables in pieces and back, values past a byte, every killer row,
+# pieces out of order, a new snapshot id starting over.
+test_score_snapshot: test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp $(CORE)/net/score_snapshot.h $(CORE)/net/networking.h
+	$(CXX) $(CXXFLAGS) -o $@ test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp -lm
+	./test_score_snapshot
 
 clean:
 	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
-	rm -f test_net_transport test_net_check test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+	rm -f test_net_transport test_net_check test_score_snapshot test_net_wire net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_net_wire test_net_transport test_net_check test_score_snapshot

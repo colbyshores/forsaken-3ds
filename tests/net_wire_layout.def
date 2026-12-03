@@ -2,9 +2,10 @@
  * layout manifest (net_wire_manifest.cpp, net_wire_values.cpp).
  *
  * W_SIZE( T ) records sizeof and alignof of a record, W_FIELD( T, f ) the
- * offset and size of one field. The game records are the 33 messages
- * SetupNetworkGame registers in RealPacketSize[] and every record nested in
- * them; the transport records are the channel-0 handshake (p2p_wire.h).
+ * offset and size of one field. The game records are the messages
+ * SetupNetworkGame registers in RealPacketSize[] (33 at f267f915,
+ * MSG_SCORESNAPSHOT since) and every record nested in them; the transport
+ * records are the channel-0 handshake (p2p_wire.h).
  * Explicit pad members are left out: the size and the other offsets cover
  * them, and builds that predate p2p_wire.h have no such members.
  * Generated once from the struct bodies in networking.h (2026-12-02); add a
@@ -434,3 +435,14 @@ W_FIELD( SHIPHEALTHMSG, MsgCode )
 W_FIELD( SHIPHEALTHMSG, WhoIAm )
 W_FIELD( SHIPHEALTHMSG, Hull )
 W_FIELD( SHIPHEALTHMSG, Shield )
+
+/* added after f267f915: the late-join score snapshot */
+W_SIZE( SCORESNAPSHOTMSG )
+W_FIELD( SCORESNAPSHOTMSG, MsgCode )
+W_FIELD( SCORESNAPSHOTMSG, WhoIAm )
+W_FIELD( SCORESNAPSHOTMSG, Snapshot )
+W_FIELD( SCORESNAPSHOTMSG, Piece )
+W_FIELD( SCORESNAPSHOTMSG, Rows )
+W_FIELD( SCORESNAPSHOTMSG, KillStats )
+W_FIELD( SCORESNAPSHOTMSG, BonusStats )
+W_FIELD( SCORESNAPSHOTMSG, KillCounter )

@@ -8,6 +8,7 @@
  */
 
 #include "net/msg_check.h"
+#include "net/score_snapshot.h"
 
 namespace {
 
@@ -34,6 +35,7 @@ constexpr int PU_REGENSTAT_MAX = 3;			// Free, Used, TrigGen, TimeGen
 constexpr int PU_GENTYPE_MAX = 2;
 constexpr int PU_REGENTYPE_MAX = 2;
 constexpr int KILLPICKUP_STYLE_MAX = 1;		// Immediate, Disappear
+constexpr int SCORE_MAX = 1000000;			// kills, a kill run, bonus points (either sign)
 constexpr int NO_REGEN_SLOT = -1;
 constexpr int NO_REGEN_SLOT_SHORT = 255;	// VERYSHORTPICKUPINFO's "none" (-1 as a BYTE)
 
@@ -422,6 +424,21 @@ const char * check_teamgoals( const BYTE * msg, const MsgCheckLimits & l )
 	return nullptr;
 }
 
+const char * check_scoresnapshot( const BYTE * msg, const MsgCheckLimits & )
+{
+	const SCORESNAPSHOTMSG * m = (const SCORESNAPSHOTMSG *) msg;
+	if( m->Piece >= SCORE_SNAPSHOT_PIECES ) return "SCORESNAPSHOT.Piece";		// a bit per piece, row offset
+	if( m->Rows != ScoreSnapshotRows( m->Piece ) ) return "SCORESNAPSHOT.Rows";	// rows written from Piece * ROWS on
+	for( int r = 0; r < m->Rows; r++ )
+	{
+		for( int v = 0; v < MAX_PLAYERS + 1; v++ )
+			if( m->KillStats[r][v] < 0 || m->KillStats[r][v] > SCORE_MAX ) return "SCORESNAPSHOT.KillStats";
+		if( m->KillCounter[r] < 0 || m->KillCounter[r] > SCORE_MAX ) return "SCORESNAPSHOT.KillCounter";
+		if( m->BonusStats[r] < -SCORE_MAX || m->BonusStats[r] > SCORE_MAX ) return "SCORESNAPSHOT.BonusStats";
+	}
+	return nullptr;
+}
+
 } // namespace
 
 bool MsgCheckStatus( int status )
@@ -486,6 +503,7 @@ const char * MsgCheckFields( const BYTE * msg, const MsgCheckLimits & l )
 	case MSG_SHORTTRIGVAR:					return check_shorttrigvar( msg, l );
 	case MSG_SHORTMINE:						return check_shortmine( msg, l );
 	case MSG_TEAMGOALS:						return check_teamgoals( msg, l );
+	case MSG_SCORESNAPSHOT:					return check_scoresnapshot( msg, l );
 	}
 	// YOUQUIT, HEREIAM, REQTIME, SHIPHEALTH: no field reaches an index
 	return nullptr;

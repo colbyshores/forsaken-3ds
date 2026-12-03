@@ -14,6 +14,7 @@
 #include "game/object.h"
 #include "net/networking.h"
 #include "net/msg_check.h"
+#include "net/score_snapshot.h"
 #include "audio/sfx.h"
 #include "data/config.h"
 #include "game/ships.h"
@@ -229,6 +230,7 @@ static_assert( sizeof( TITANBITSMSG ) == 184, "wire size" );
 static_assert( sizeof( GROUPONLY_VERYSHORTFUPDATEMSG ) == 28, "wire size" );
 static_assert( sizeof( VERYSHORTDROPPICKUPMSG ) == 36, "wire size" );
 static_assert( sizeof( SHIPHEALTHMSG ) == 4, "wire size" );
+static_assert( sizeof( SCORESNAPSHOTMSG ) == 8 + SCORE_SNAPSHOT_ROWS * ( MAX_PLAYERS + 1 + 2 ) * 4, "wire size" );
 /* INITMSG's sender is not byte 1 (that is PlayerReady[0]) */
 static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
 	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
@@ -286,6 +288,7 @@ bool msg_is_valid( int msg_type )
 	case MSG_VERYSHORTINTERPOLATE:
 	case MSG_INTERPOLATE:
 	case MSG_SHIPHEALTH:
+	case MSG_SCORESNAPSHOT:
 		return true;
 	}
 	return false;
@@ -330,6 +333,7 @@ const char* msg_to_str( int msg_type )
 	case MSG_VERYSHORTINTERPOLATE:           return "MSG_VERYSHORTINTERPOLATE";         break;
 	case MSG_INTERPOLATE:                    return "MSG_INTERPOLATE";                  break;
 	case MSG_SHIPHEALTH:                     return "MSG_SHIPHEALTH";                   break;
+	case MSG_SCORESNAPSHOT:                  return "MSG_SCORESNAPSHOT";                break;
 	}
 	return "UNKNOWN";
 }
@@ -922,6 +926,7 @@ void SetupNetworkGame()
 	RealPacketSize[MSG_GROUPONLY_VERYSHORTFUPDATE]     = sizeof(GROUPONLY_VERYSHORTFUPDATEMSG);
 	RealPacketSize[MSG_VERYSHORTDROPPICKUP]            = sizeof(VERYSHORTDROPPICKUPMSG);
 	RealPacketSize[MSG_SHIPHEALTH]                     = sizeof(SHIPHEALTHMSG);
+	RealPacketSize[MSG_SCORESNAPSHOT]                  = sizeof(SCORESNAPSHOTMSG);
 
 	for( i = 0; i < 256; i++ )
 	{
@@ -2434,6 +2439,31 @@ void ReceiveGameMessages( void )
 	===================================================================*/
 }
 
+enum channel_t {
+	CHANNEL_RESERVED,			// cannot use channel 0 !!!
+	CHANNEL_MAIN,				// default channel send pkts reliable or unreliabe, sequenced or unsequenced
+	CHANNEL_BIKE_POSITIONS,		// position updates are unreliable|sequenced... late pkts will get dropped...
+};
+
+/* The host's whole score tables to one player, in SCORE_SNAPSHOT_PIECES
+ * reliable messages with one id (net/score_snapshot.h). */
+static void SendScoreSnapshot( network_player_t * to )
+{
+	static BYTE next_id = 0;
+	ScoreTables tables;
+	SCORESNAPSHOTMSG msg;
+	BYTE id = next_id++;
+
+	Stats.export_scores( tables.kills, tables.bonus, tables.counter );
+	for( int piece = 0; piece < SCORE_SNAPSHOT_PIECES; piece++ )
+	{
+		ScoreSnapshotPack( msg, WhoIAm, id, piece, tables );
+		network_send( to, &msg, sizeof( msg ), NETWORK_RELIABLE, CHANNEL_MAIN );
+		BytesPerSecSent += sizeof( msg );
+	}
+	DebugPrintf( "net_msg: MSG_SCORESNAPSHOT %d sent to %s\n", id, to->name );
+}
+
 /* MSG_STATUS */
 [[gnu::always_inline]] static inline void EvaluateStatusMsg( network_player_t * from, BYTE * MsgPnt )
 {
@@ -2445,7 +2475,12 @@ void ReceiveGameMessages( void )
 		reset_tracker();
 
 	if( ( GameStatus[StatusMsg->WhoIAm] != STATUS_Normal) && (StatusMsg->Status == STATUS_Normal ) )
+	{
 		CreateReGen( StatusMsg->WhoIAm );
+		// a player reaching play gets the whole score tables, if its build takes them
+		if( IsHost && network_player_can_snapshot_scores( from ) )
+			SendScoreSnapshot( from );
+	}
 
 	GameStatus[StatusMsg->WhoIAm] = StatusMsg->Status;
 
@@ -2488,6 +2523,23 @@ void ReceiveGameMessages( void )
 		// update network pointer and name
 		UpdatePlayer( from, StatusMsg->WhoIAm );
 
+	}
+}
+
+/* MSG_SCORESNAPSHOT (from the host): one piece of its score tables. The
+ * tables are replaced when the last piece of a snapshot is in, and only in
+ * play: the host sends it when this machine reports STATUS_Normal. */
+[[gnu::always_inline]] static inline void EvaluateScoreSnapshotMsg( BYTE * MsgPnt )
+{
+	static ScoreSnapshotAssembly assembly;
+	const SCORESNAPSHOTMSG * msg = (const SCORESNAPSHOTMSG *) MsgPnt;
+
+	if( MyGameStatus != STATUS_Normal )
+		return;
+	if( assembly.add( *msg ) )
+	{
+		Stats.import_scores( assembly.tables().kills, assembly.tables().bonus, assembly.tables().counter );
+		DebugPrintf( "net_msg: MSG_SCORESNAPSHOT %d applied\n", msg->Snapshot );
 	}
 }
 
@@ -3203,6 +3255,7 @@ static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
 	case MSG_SHORTTRIGGER:
 	case MSG_SHORTREGENSLOT:
 	case MSG_LONGSTATUS:
+	case MSG_SCORESNAPSHOT:
 
 		// (no host known yet: nobody may send them)
 		if(IsHost || host_network_player == nullptr || host_network_player != from)
@@ -3437,6 +3490,10 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 		EvaluateTeamGoalsMsg( MsgPnt );
 		return;
 
+	case MSG_SCORESNAPSHOT:
+		EvaluateScoreSnapshotMsg( MsgPnt );
+		return;
+
 	case MSG_SHOCKWAVE:
 		EvaluateShockwaveMsg( MsgPnt );
 		return;
@@ -3518,12 +3575,6 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 			from->name, from->ip, from->port,
 			msg_to_str(*MsgPnt), *MsgPnt);
 }
-
-enum channel_t {
-	CHANNEL_RESERVED,			// cannot use channel 0 !!!
-	CHANNEL_MAIN,				// default channel send pkts reliable or unreliabe, sequenced or unsequenced
-	CHANNEL_BIKE_POSITIONS,		// position updates are unreliable|sequenced... late pkts will get dropped...
-};
 
 /* MSG_INIT -- false: SendGameMessage returns */
 [[gnu::always_inline]] static inline bool SendInitMsg( BYTE & msg, network_player_t *& to, BYTE & ShipNum, BYTE & mask, DWORD & nBytes, int & flags, int & i )
