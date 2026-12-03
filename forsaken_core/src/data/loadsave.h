@@ -15,7 +15,15 @@
 #define SAVEGAME_EXTENSION		".SAV"
 #define SAVEGAMEPIC_EXTENSION	".PPM"
 
-constexpr int LOADSAVE_VERSION_NUMBER = 6;
+/* One number per save layout. The editions write different layouts
+ * (the Remaster one adds the node flags, Boss_DreadNaught's hold state and
+ * the jump state), so each has its own number and refuses the other's
+ * saves, as it refuses every older version. */
+#ifdef EDITION_REMASTER
+constexpr int LOADSAVE_VERSION_NUMBER = 0x10007;
+#else
+constexpr int LOADSAVE_VERSION_NUMBER = 7;
+#endif
 
 /*
  * fn prototypes
