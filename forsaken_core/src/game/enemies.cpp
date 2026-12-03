@@ -9508,10 +9508,23 @@ bool EnemyPool::restore( FILE * fp )
 		/* the hop in progress (EnemyPool::save) */
 #ifdef EDITION_REMASTER
 		file_read( &Enemies[i].JumpT, sizeof( Enemies[i].JumpT ), 1, fp );
-		file_read( &Enemies[i].JumpInAir, sizeof( Enemies[i].JumpInAir ), 1, fp );
+		{
+			/* the flag as a byte: a damaged file can hold any value there,
+			 * and a bool may only be 0 or 1 */
+			unsigned char	InAir = 0;
+
+			static_assert( sizeof( InAir ) == sizeof( Enemies[i].JumpInAir ), "JumpInAir is saved as one byte" );
+			file_read( &InAir, sizeof( InAir ), 1, fp );
+			Enemies[i].JumpInAir = ( InAir != 0 );
+		}
 		file_read( &Enemies[i].JumpStart, sizeof( Enemies[i].JumpStart ), 1, fp );
 		file_read( &Enemies[i].JumpTarget, sizeof( Enemies[i].JumpTarget ), 1, fp );
 		file_read( &Enemies[i].JumpApexY, sizeof( Enemies[i].JumpApexY ), 1, fp );
+		if( !JumpStateValid( &Enemies[i] ) )
+		{
+			fclose( fp );
+			return false;
+		}
 #else
 		{
 			float	NoFloat;

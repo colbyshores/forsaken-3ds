@@ -23,6 +23,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <float.h>
 
 #include "game/main.h"
 #include "math/new3d.h"
@@ -157,6 +158,32 @@ static void JumpBegin( ENEMY * Enemy )
 		Enemy->JumpTarget = Floor;
 	Enemy->JumpApexY = target->Pos.y;
 	Enemy->Object.NearestNode = target;
+}
+
+/* Finite: NaN fails both comparisons and the infinities fail the bounds. */
+static bool JumpFinite( float x )
+{
+	return ( x >= -FLT_MAX ) && ( x <= FLT_MAX );
+}
+
+/* Whether a hop state read back from a save is one the brain can have made
+ * (EnemyPool::restore refuses the file if not). JumpT is finite and not
+ * negative. An airborne hop is short of its landing, because JumpDoMovement
+ * lands it on the step that reaches JUMP_DURATION_TICKS, and its arc is
+ * finite. A grounded boss keeps the last step's JumpT, which may be past
+ * 75 by up to one step (framelag is capped at 10), until its next hop
+ * resets it. A corrupt value must not get through: a NaN JumpT never
+ * lands, and MoveGroup loops forever on a NaN position. */
+bool JumpStateValid( const ENEMY * Enemy )
+{
+	if( !JumpFinite( Enemy->JumpT ) || ( Enemy->JumpT < 0.0F ) )
+		return false;
+	if( !Enemy->JumpInAir )
+		return true;
+	return ( Enemy->JumpT < JUMP_DURATION_TICKS )
+		&& JumpFinite( Enemy->JumpStart.x ) && JumpFinite( Enemy->JumpStart.y ) && JumpFinite( Enemy->JumpStart.z )
+		&& JumpFinite( Enemy->JumpTarget.x ) && JumpFinite( Enemy->JumpTarget.y ) && JumpFinite( Enemy->JumpTarget.z )
+		&& JumpFinite( Enemy->JumpApexY );
 }
 
 /* KEX DoMovement (0x005e97a0): one step of the 75-tick arc, lerp in x/z
