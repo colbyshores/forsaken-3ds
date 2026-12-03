@@ -1010,6 +1010,11 @@ void InitShipStructure( int i , bool ResetScore )
 	Ships[i].Object.Shield	= Start_Shield;
 	Ships[i].Object.Hull	= Start_Hull;
 	Ships[i].JustRecievedPacket = true;
+	// a ship disabled by a status message keeps its headlight (ProcessShips
+	// handles the light only for an enabled ship): give it back before the
+	// slot goes to the next player, or every reuse leaks one
+	if( Ships[i].Object.light != INDEX_NONE )
+		KillUsedXLight( Ships[i].Object.light );
 	Ships[i].Object.light = INDEX_NONE;
 	for( Count = 0; Count < MAXMULTIPLES; Count++ ) Ships[i].OrbModels[ Count ] = INDEX_NONE;
 	Ships[i].NumMultiples = 0;

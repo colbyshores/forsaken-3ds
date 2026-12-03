@@ -1407,9 +1407,13 @@ InitScene(void)
 	InitBGObjects();
 	InitEnemies();
 
+	// the model and light pools were just reset: a ship's index into either
+	// names nothing now (a headlight index kept past it would be freed a
+	// second time when the slot is reset or its player leaves)
 	for( i = 0 ; i < MAX_PLAYERS ; i++ )
 	{
 		Ships[i].ModelNum = INDEX_NONE;
+		Ships[i].Object.light = INDEX_NONE;
 	}
 
 	switch( MyGameStatus )
