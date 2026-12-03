@@ -69,7 +69,6 @@ class NodeRoutes {
 	NODE * which_retreat_node( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );
 	void update_nearest_special( OBJECT * Object );
 #ifdef EDITION_REMASTER
-	void set_authored_height_networks( u_int32_t Networks ) { AuthoredHeightNetworks = Networks; }
 	NODE * toward_target( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current );
 #endif
 
@@ -81,9 +80,6 @@ class NodeRoutes {
 	float	* NodeArray = nullptr;
 	NODE * Source = nullptr;
 	float * NA = nullptr;
-#ifdef EDITION_REMASTER
-	u_int32_t AuthoredHeightNetworks = 0;	// networks whose SolidPos stays the authored Pos
-#endif
 };
 
 } // namespace
@@ -273,21 +269,6 @@ bool NodeRoutes::load( char * Filename )
 		}else{
 			DebugPrintf( "Node %d Is not in any Legal Group..This is Very Bad...FIX IT!\n", e );
 		}
-
-#ifdef EDITION_REMASTER
-		/* CargoDrone network nodes: the authored Pos.y is the correct
-		 * navigation altitude. The downward raycast finds the static mesh floor
-		 * which in lift-shaft areas is far below the authored node Y (the lift
-		 * platform is a BGO, not in the collision mesh). Use Pos directly.
-		 * Only for the networks the level's CargoDrones use (PreLoadEnemies
-		 * sets them; 0x80000 on defend2): the same network bit carries 1998
-		 * crawlers and Boss_Manmech on other levels, and those must stand on
-		 * the floor, as in 1998 and in Forsaken Remastered, whose node loader
-		 * (kexForsakenNodeManager::LoadFromFile, ForsakenEx 0x6965b0) snaps
-		 * every node to floor + 75. */
-		if( NodePnt->NetMask & AuthoredHeightNetworks )
-			NodePnt->SolidPos = NodePnt->Pos;
-#endif
 
 		NodePnt->LegalGroup = LegalGroup;
 
@@ -624,8 +605,7 @@ void UpdateNearestOpenNode( OBJECT * Object )
 		}
 	}
 }
-/*===================================================================
-	Procedure	:		Save the node flags
+/*============================================================	Procedure	:		Save the node flags
 	Input		:		FILE * fp
 	Output		:		FILE * fp
 	Notes		:		Trigger events 25 / 26 clear and set the disabled bit
@@ -1102,6 +1082,55 @@ float ReturnClosestNode( VECTOR * Pos, VECTOR * NearestNodePos, u_int16_t * Grou
 	return( Distance );
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:	Stand each lift-wait node on its lift
+	Input		:	Nothing
+	Output		:	Nothing
+	Forsaken Remastered's node loader (kexForsakenLevel::LoadPathNodes,
+	ForsakenEx 0x6971a0) traces every node 4000 down and stands it 75
+	above what it hits, as Nodeload does. Nodes with flag 0x40 (lift waits)
+	are traced against the BG objects as well (RayCast::Trace mode 2), and
+	its level loader places the BG objects before the nodes, so a lift-wait
+	node stands on its lift at the lift's start pose. Nodeload runs before
+	the BG objects exist; this re-traces those nodes once LoadBGOFiles has
+	placed them. A node the trace misses keeps its authored position, as in
+	Remastered. Only defend2 has flag-0x40 nodes (its CargoDrone's lift
+	waits); its other drone nodes keep Nodeload's floor snap, which is
+	Remastered's mode-1 trace.
+===================================================================*/
+void NodeSnapLiftWaits( void )
+{
+	VECTOR		Move_Off = { 0.0F, -4000.0F, 0.0F };
+	VECTOR		Hit;
+	VECTOR		NewTarget;
+	NORMAL		Normal;
+	u_int16_t	HitGroup;
+	NODE	*	NodePnt;
+	int			e;
+
+	if( !NodeNetworkHeader.State )
+		return;
+
+	NodePnt = NodeNetworkHeader.FirstNode;
+	for( e = 0; e < NodeNetworkHeader.NumOfNodes; e++, NodePnt++ )
+	{
+		if( !( NodePnt->Flags & 0x40 ) || !NodePnt->LegalGroup )
+			continue;
+		if( BackgroundCollide( &MCloadheadert0, &Mloadheader, &NodePnt->Pos, NodePnt->Group, &Move_Off,
+							   &Hit, &HitGroup, &Normal, &NewTarget, true, nullptr ) )
+		{
+			NodePnt->SolidPos = Hit;
+			NodePnt->SolidPos.y += 75.0F;
+		}
+		else
+		{
+			NodePnt->SolidPos = NodePnt->Pos;
+		}
+	}
+}
+#endif
+
 namespace { NodeRoutes g_nodes; }
 
 bool Nodeload( char * Filename ) { return g_nodes.load( Filename ); }
@@ -1110,6 +1139,5 @@ NODE * WhichNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return
 NODE * WhichRetreatNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return g_nodes.which_retreat_node( Network, NodeFrom, NodeTo ); }
 void UpdateNearestNodeSpecial( OBJECT * Object ) { g_nodes.update_nearest_special( Object ); }
 #ifdef EDITION_REMASTER
-void NodeSetAuthoredHeightNetworks( u_int32_t Networks ) { g_nodes.set_authored_height_networks( Networks ); }
 NODE * ChooseNodeTowardTarget( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current ) { return g_nodes.toward_target( Network, NodeFrom, Group, TargetGroup, TargetPos, Current ); }
 #endif

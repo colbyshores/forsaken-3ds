@@ -26,6 +26,7 @@
 #include "game/pickups.h"
 #include "game/enemies.h"
 #include "game/boss_maldroid.h"
+#include "game/cargodrone.h"
 #include "input/controls.h"
 #include "ai/ai.h"
 
@@ -4404,25 +4405,9 @@ void EnemyPool::release_all()
 	 * definition, guns and aim (boss_manmech.cpp). */
 	ManmechPreLoadType();
 
-	/* CargoDrone (101): non-combat floor-patrol drone.  KEX
-	 * defs/n64Enemies.txt:
-	 *   brainClass        kexForsakenAIBrainCrawl  (= CRAWL_AI ✓)
-	 *   primaryWeaponDef  (none)
-	 *   secondaryWeaponDef(none)
-	 *   shield            25000  (effectively invulnerable on touch)
-	 *   ai.bAttackOnSite  FALSE  (ignores player)
-	 *   ai.thinkRange     262144 (very far — patrols regardless)
-	 * Mekton template = CRAWL + 1 gun.  Suppress weapons
-	 * (NumOfGuns=0, PrimaryWeaponType=NO_PRIMARY) so the drone
-	 * patrols inertly as KEX intends. */
-	EnemyTypes[ ENEMY_CargoDrone ] = EnemyTypes[ ENEMY_Mekton ];
-	EnemyTypes[ ENEMY_CargoDrone ].ModelFilename = "n64\\cargodrone.mx";
-	EnemyTypes[ ENEMY_CargoDrone ].NumOfGuns = 0;
-	EnemyTypes[ ENEMY_CargoDrone ].PrimaryWeaponType = NO_PRIMARY;
-	EnemyTypes[ ENEMY_CargoDrone ].Shield = 25000;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_ONSITE;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_FIND;
-	EnemyTypes[ ENEMY_CargoDrone ].Behave.Flags &= ~AI_BEHAVIOUR_ATTACK_PROVOKE;
+	/* CargoDrone (101): defend2's non-combat track drone, from its
+	 * Remaster definition (cargodrone.cpp). */
+	CargoDronePreLoadType();
 
 	/* Boss_Ramqan (102): set up in boss_ramqan.cpp. */
 	RamqanInitEnemyType();
@@ -4689,11 +4674,6 @@ bool EnemyPool::preload()
 	Difficulty = DifficlutyTab[DifficultyLevel];
 	NmeDamageModifier = NmeDamageModifierTab[DifficultyLevel];
 
-#ifdef EDITION_REMASTER
-	u_int32_t	DroneNetworks = 0;
-	NodeSetAuthoredHeightNetworks( 0 );
-#endif
-
 	if( ( ChangeLevel_MyGameStatus != STATUS_PostStartingSinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_SinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_TitleLoadGamePostStartingSinglePlayer ) )
@@ -4742,12 +4722,6 @@ bool EnemyPool::preload()
 			file_read( &Formationlink, sizeof( int16_t ), 1, fp );
 			file_read( &GenerationDelay, sizeof( float ), 1, fp );
 
-#ifdef EDITION_REMASTER
-			/* the networks Nodeload keeps at their authored height (node.cpp) */
-			if( ModelNum == ENEMY_CargoDrone )
-				DroneNetworks |= Network;
-#endif
-
 
 			/* Forsaken Remastered's .nme files reference enemy IDs from
 			 * the Remaster's expanded roster (n64Enemies, etc.) that go
@@ -4784,9 +4758,6 @@ bool EnemyPool::preload()
 
 		}
 
-#ifdef EDITION_REMASTER
-		NodeSetAuthoredHeightNetworks( DroneNetworks );
-#endif
 		NextNewModel = NextEnemyModel;
 
 		if( !file_read_ok( fp ) )
@@ -6949,33 +6920,56 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 		CrawlNodeTransition( Object, Enemy, Move_Off, StepMat, TNode, NextTNode, LastTNode, length, AimPos, TempPos, AnglePos, Distance, Up, XRot );
 
 #ifdef EDITION_REMASTER
-		/* Lift-wait: CargoDrone parks at a node with flag 0x40 (KEX lift-base marker).
-		 * 0x40 alone = wait for lift.  0x40|0x20 = post-lift arrival, keep moving.
-		 * XZ-only distance so the wait holds while the lift raises the drone
-		 * vertically — 3D distance would release the drone as it rises away from
-		 * TNode->SolidPos.y, causing it to fight the lift and go off-track. */
+		/* Hold: the CargoDrone stays at a node it holds at (CargoDroneHoldsAt:
+		 * an enabled lift wait, flag 0x40 without 0x20, or a node whose every
+		 * link is disabled, a barrier).  0x40|0x20 = post-lift arrival, keep
+		 * moving.  XZ-only distance so the hold stays while the lift raises the
+		 * drone vertically — 3D distance would release the drone as it rises
+		 * away from TNode->SolidPos.y, causing it to fight the lift and go
+		 * off-track.
+		 *
+		 * Within the hold distance the drone drives on to the node's centre
+		 * and stops there: Remastered's crawler moves along
+		 * normalise(TNode - pos) x speed with no stop of its own (DoMovement,
+		 * ForsakenEx 0x5daba0) and keeps re-targeting the node it holds at,
+		 * so it ends on the node, not 91 short of it. */
 		{
 			bool _drone_waiting = false;
 			if( Enemy->Type == ENEMY_CargoDrone &&
-				(TNode->Flags & 0x40) && !(TNode->Flags & 0x20) )
+				CargoDroneHoldsAt( TNode, Object->NodeNetwork ) )
 			{
-				float _dx = Object->Pos.x - TNode->SolidPos.x;
-				float _dz = Object->Pos.z - TNode->SolidPos.z;
-				if( _dx*_dx + _dz*_dz < (length + 16.0F) * (length + 16.0F) )
+				float _dx = TNode->SolidPos.x - Object->Pos.x;
+				float _dz = TNode->SolidPos.z - Object->Pos.z;
+				float _d2 = _dx*_dx + _dz*_dz;
+				if( _d2 < (length + 16.0F) * (length + 16.0F) )
 				{
-					Object->Speed.z    = 0.0F;
-					/* Also zero the yaw rate AND pitch (XRot) so the drone
-					 * doesn't tilt/pitch trying to look at the wait node
-					 * while the lift Y-lerps it above the wait position.
-					 * Without these the AI keeps aiming at TNode (below)
-					 * and the drone visibly pitches/yaws on the lift.
-					 *
-					 * XRot may have been set earlier in the close-to-TNode
-					 * slope branches; the matrix update at the end of this
-					 * function would apply it.  Suppress it during wait. */
-					Object->Angle.y    = 0.0F;
-					XRot               = 0.0F;
+					float _d = sqrtf( _d2 );
+					float _step = Object->Speed.z * framelag;
 					Move_Off.x = Move_Off.y = Move_Off.z = 0.0F;
+					if( _d < 1.0F || _d <= _step )
+					{
+						/* on the node: stop */
+						Move_Off.x = _dx;
+						Move_Off.z = _dz;
+						Object->Speed.z = 0.0F;
+						/* Also zero the yaw rate so the drone doesn't turn
+						 * trying to look at the wait node while the lift
+						 * Y-lerps it above the wait position. */
+						Object->Angle.y = 0.0F;
+					}
+					else if( _step > 0.0F )
+					{
+						/* drive on to the node, no further than its centre */
+						Move_Off.x = _dx * ( _step / _d );
+						Move_Off.z = _dz * ( _step / _d );
+					}
+					Object->Pos.x += Move_Off.x;
+					Object->Pos.z += Move_Off.z;
+					/* No pitch (XRot) while holding: XRot may have been set
+					 * earlier in the close-to-TNode slope branches; the
+					 * matrix update at the end of this function would apply
+					 * it.  Suppress it during the hold. */
+					XRot = 0.0F;
 					Enemy->PickNewNodeNow = false;
 					_drone_waiting = true;
 
@@ -7092,7 +7086,7 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 			if( TempPos.z <= 0.0F )
 			{
 #ifdef EDITION_REMASTER
-				if( !(Enemy->Type == ENEMY_CargoDrone && (TNode->Flags & 0x40) && !(TNode->Flags & 0x20)) )
+				if( !(Enemy->Type == ENEMY_CargoDrone && CargoDroneHoldsAt( TNode, Object->NodeNetwork )) )
 #endif
 					Enemy->PickNewNodeNow = true;
 			}
@@ -7143,11 +7137,11 @@ void AutoMovementCrawl( OBJECT * Object , ENEMY * Enemy )
 	 * position to clamp Y to actual mesh-poly floor regardless of where
 	 * the AI node ended up. Mirrors Nodeload's snap math.
 	 *
-	 * CargoDrone excluded: its nodes are authored at the correct floor Y
-	 * already, and in lift-shaft areas the collision mesh floor is the
-	 * structural bottom of the shaft (far below the node Y), not the lift
-	 * platform (a BGO). Snapping there pulls the drone into the floor and
-	 * takes it below Zone[39]'s Y range, preventing Drone1Wait from firing. */
+	 * CargoDrone excluded: Remastered's definition sets ai.bNoTrackBSP, so
+	 * its crawler is never snapped to the floor (DoMovement, ForsakenEx
+	 * 0x5daba0); it follows its nodes' heights, and on a lift it rides the
+	 * lift (the Y-lerp in bgobjects.cpp). Under a lift the collision mesh
+	 * floor is the bottom of the shaft, far below the platform (a BGO). */
 	CrawlGroundSnap( Object, Enemy );
 #endif
 }

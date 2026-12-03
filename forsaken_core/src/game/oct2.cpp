@@ -3016,6 +3016,9 @@ char NodeName[256];
 		SeriousError = true;
 		return( false );
 	}
+#ifdef EDITION_REMASTER
+	NodeSnapLiftWaits();
+#endif
 
 	if( !LoadEnemies() )
 	{

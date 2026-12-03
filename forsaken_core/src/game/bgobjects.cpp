@@ -489,6 +489,54 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 	}
 }
 
+#ifdef EDITION_REMASTER
+/* Is this lift the one under a CargoDrone's wait node? Forsaken Remastered's
+ * crawler rides whatever BG object is under it (DoMovement re-traces down
+ * every tick, ForsakenEx 0x5daba0), so only the lift the drone stands on
+ * carries it. Here a lift carries, and on finishing moves on, only a drone
+ * whose wait node is the one bound to the lift at load (the flag-0x40 node
+ * nearest the lift's Center in X and Z; CargoDroneWait). A lift whose
+ * lever is worked again later starts over (StartBGOAnim restarts a finished
+ * one-off, in Remastered too) and must leave a drone waiting at another
+ * lift alone. A collision-box test is not enough: the boxes of lifts
+ * placed at the world origin (lift 2's segments, lift 5B) reach from the
+ * origin to the geometry and hold other lifts' waits. */
+[[gnu::always_inline]] static inline bool LiftUnderWaitNode( BGOBJECT * Lift, NODE * Wait )
+{
+	return Lift->CargoDroneWait && Lift->CargoDroneWait == Wait;
+}
+
+/* The flag-0x40 node nearest Center in X and Z (nullptr if none): the lift
+ * wait a lift at Center belongs to. On defend2 every lift's own wait is
+ * 98-181 units from its Center and the next nearest much farther. */
+static NODE * NearestLiftWait( VECTOR * Center )
+{
+	NODE	*	Best = nullptr;
+	NODE	*	Node;
+	float		BestD2 = 0.0F;
+	float		dx, dz, d2;
+	int			e;
+
+	if( !NodeNetworkHeader.State )
+		return nullptr;
+	Node = NodeNetworkHeader.FirstNode;
+	for( e = 0; e < NodeNetworkHeader.NumOfNodes; e++, Node++ )
+	{
+		if( !( Node->Flags & 0x40 ) )
+			continue;
+		dx = Node->Pos.x - Center->x;
+		dz = Node->Pos.z - Center->z;
+		d2 = dx * dx + dz * dz;
+		if( !Best || d2 < BestD2 )
+		{
+			Best = Node;
+			BestD2 = d2;
+		}
+	}
+	return Best;
+}
+#endif
+
 /* BGOTYPE_OneOff_Anim */
 [[gnu::always_inline]] static inline void BGObjectOneOffAnim( bool & Collide, float & Damage, BGOBJECT *& Object, VECTOR & PushVector, bool & UndoAnim )
 {
@@ -533,7 +581,7 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					if( drone->Type != ENEMY_CargoDrone ) continue;
 					if( !drone->TNode ) continue;
 					wait_node = (NODE*)drone->TNode;
-					if( !( wait_node->Flags & 0x40 ) )
+					if( !LiftUnderWaitNode( Object, wait_node ) )
 					{
 						continue;
 					}
@@ -553,23 +601,28 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					}
 					/* Lerp drone Y from wait node to its IMMEDIATE upper
 					 * neighbor (NodeLink[0]) — Y only, not XZ.  Lerping
-					 * X/Z too is geometrically correct for slanted shafts,
-					 * but it breaks the wait suppressor's XZ-distance
-					 * check (drone moves away from wait_node XZ → wait
-					 * disengages → drone tries AI movement → chaos).
+					 * X/Z too would move the drone off the wait node's
+					 * XZ, release the wait suppressor and let the AI
+					 * fight the lift.  The lifts move straight up or
+					 * down; the upper node is the next node of the
+					 * track, beside the lift's top.
 					 *
-					 * Trade-off: drone Y-rises straight up at wait_node's
-					 * XZ; lift platform mesh may visually pull away on
-					 * slanted shafts.  Better to look slightly off than
-					 * to break parking.  When the animation ends, the
-					 * block below advances the drone's TNode to the
-					 * upper node. */
+					 * SolidPos, not the authored Pos: the wait node
+					 * stands 75 above the lift's surface at its start
+					 * pose and the upper node 75 above the floor the
+					 * lift delivers to (NodeSnapLiftWaits, Nodeload),
+					 * so the drone stays 75 above the moving surface,
+					 * as Remastered's crawler does (it re-traces the BG
+					 * object under it every tick, DoMovement, ForsakenEx
+					 * 0x5daba0).  When the animation ends, the block
+					 * below advances the drone's TNode to the upper
+					 * node. */
 					upper_node = ( wait_node->NumOfLinks > 0 ) ? wait_node->NodeLink[0] : nullptr;
 					if( upper_node )
 					{
 						float progress = Object->Time / Object->OverallTime;
 						if( progress > 1.0F ) progress = 1.0F;
-						drone->Object.Pos.y = wait_node->Pos.y + ( upper_node->Pos.y - wait_node->Pos.y ) * progress;
+						drone->Object.Pos.y = wait_node->SolidPos.y + ( upper_node->SolidPos.y - wait_node->SolidPos.y ) * progress;
 					}
 				}
 			}
@@ -602,49 +655,34 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 					NODE * wait_node;
 					NODE * upper_node;
 					float dx, dz;
-					bool upper_is_intermediate_wait;
 					if( drone->Type != ENEMY_CargoDrone ) continue;
 					if( !drone->TNode ) continue;
 					wait_node = (NODE*)drone->TNode;
-					/* Drone must have been parked at wait associated
-					 * with this lift (XZ-close). */
+					/* Drone must have been parked at the wait on this
+					 * lift (XZ-close). */
+					if( !LiftUnderWaitNode( Object, wait_node ) ) continue;
 					dx = drone->Object.Pos.x - wait_node->Pos.x;
 					dz = drone->Object.Pos.z - wait_node->Pos.z;
 					if( dx*dx + dz*dz > 200.0F*200.0F ) continue;
 					upper_node = ( wait_node->NumOfLinks > 0 ) ? wait_node->NodeLink[0] : nullptr;
 					if( !upper_node ) continue;
-					/* Always advance the drone's TNode forward — the post-
-					 * lift NodeDisable(wait) + NodeEnable(upper) trigger pair
-					 * has already fired by now, so wait_node is 0x60-disabled
-					 * and upper_node is either 0x40 (intermediate shaft wait)
-					 * or 0x00 (regular track). */
+					/* Advance the drone's TNode to the upper node.  The
+					 * lift's end trigger (NodeDisable on the wait, NodeEnable
+					 * on the upper node) is queued and runs later this
+					 * frame; the drone does not wait for it.
+					 *
+					 * The drone is not moved: the AI drives it from the
+					 * lift's top to the upper node, as Remastered's crawler
+					 * does (it has no teleport; a disabled target counts as
+					 * reached and it drives on, MODE_FollowPath, ForsakenEx
+					 * 0x5dba10).  Where the upper node is the next lift's
+					 * wait (lift 2's middle segments) the drone holds there
+					 * (CargoDroneHoldsAt), drives onto it and parks, and
+					 * entering that wait's zone fires its Drone<N>Wait. */
 					drone->TNode         = upper_node;
 					drone->NextTNode     = nullptr;
 					drone->LastTNode     = wait_node;
 					drone->PickNewNodeNow = true;
-
-					/* Only teleport drone POSITION when upper_node is now an
-					 * intermediate shaft wait (0x40 set, e.g. lift 2 shaft).
-					 * For those, the drone must "be there" so the wait
-					 * suppressor parks it and the next switch's
-					 * Drone<N>Wait zone-enter fires.
-					 *
-					 * For single-segment lifts (1, 5, 6, 7, 8 + lift 2's top
-					 * segment) upper_node ends up 0x00 — regular track.
-					 * Don't teleport position there.  Just advancing TNode
-					 * is enough; the AI will walk the drone from the
-					 * wait's XZ over to upper_node naturally, no visible
-					 * jump on lift end. */
-					upper_is_intermediate_wait = (upper_node->Flags & 0x40) != 0;
-					if( upper_is_intermediate_wait )
-					{
-						VECTOR oldPos = drone->Object.Pos;
-						drone->Object.Pos.x = upper_node->SolidPos.x;
-						drone->Object.Pos.y = upper_node->SolidPos.y;
-						drone->Object.Pos.z = upper_node->SolidPos.z;
-						drone->Object.Group = (u_int16_t)upper_node->Group;
-						TriggerAreaEnemyCheck( &oldPos, &drone->Object.Pos, (u_int16_t)upper_node->Group );
-					}
 				}
 			}
 #endif
@@ -1402,6 +1440,11 @@ bool BGObjectState::load_files()
 			Object->ColRadius = CalcObjectRadius( &Object->ColCenter, &Object->ColTopLeft, &Object->ColBottomRight );
 
 			SetCompObjRealLighting( Object->Children, Object->NumChildren, Object->Radius );
+#ifdef EDITION_REMASTER
+			/* Nodeload has run (RenderStatusChangeLevelPostInitView loads
+			 * nodes before BG objects). */
+			Object->CargoDroneWait = Object->IsCargoDroneLift ? NearestLiftWait( &Object->Center ) : nullptr;
+#endif
 
 			FilePtr++;
 		}
@@ -1602,6 +1645,7 @@ BGOBJECT * LoadBGObjectData( int8_t * Filename, int16_t Type, VECTOR * Pos, VECT
 		 * "data\levels\defend2\bgobjects\lift1.cob" — check the last
 		 * path component. */
 		Object->IsCargoDroneLift = false;
+		Object->CargoDroneWait = nullptr;
 		{
 			const char * fn = (const char *)Filename;
 			const char * base = fn;
