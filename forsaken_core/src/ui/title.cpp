@@ -1405,7 +1405,7 @@ MENU	MENU_NEW_Visuals = {
 
 #ifdef __3DS__
 MENU	MENU_NEW_3DS_Visuals = {
-	(u_int8_t*)"", nullptr, nullptr, nullptr, TITLE_TIMER_Visuals,
+	(u_int8_t*)"", nullptr, (MenuFunc) SetGamePrefs, nullptr, TITLE_TIMER_Visuals,
 	{
 		{  0,   0, 200,  20, 0, (u_int8_t*)"3DS Visual Settings",	FONT_Large, TEXTFLAG_CentreX | TEXTFLAG_CentreY, nullptr, nullptr, nullptr, DrawFlatMenuItem, nullptr, 0 },
 		{ 20,  40, 150,  40, 0, (u_int8_t*)"Object shine",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_object_shine,      nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
@@ -2264,7 +2264,7 @@ MENU	MENU_Visuals = {
 
 #ifdef __3DS__
 MENU	MENU_3DS_Visuals = {
-	(u_int8_t*)"3DS Visual Settings", nullptr, nullptr, nullptr, 0,
+	(u_int8_t*)"3DS Visual Settings", nullptr, (MenuFunc) SetGamePrefs, nullptr, 0,
 	{
 		{ 200, 128 + ( 0*16 ), 0, 0, 0, (u_int8_t*)"Object shine",      0, 0, &VideoOpts.g_object_shine,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 1*16 ), 0, 0, 0, (u_int8_t*)"Wall detail",       0, 0, &VideoOpts.g_wall_detail,       nullptr, SelectToggle, DrawToggle, nullptr, 0 },
@@ -5867,6 +5867,7 @@ void ExitBikerMenu( MENU *Menu )
 		*player_config = Config;
 		write_config( player_config, biker_config );
 	}
+	SetGamePrefs();	// the main config holds the pilot's name (PlayerName)
 
 	KillBikeChar( Menu );
 }
@@ -12529,6 +12530,7 @@ void HostAboutToStart( MENUITEM *Item )
 void ExitSoundMenu( MENU * /*Menu*/ )
 {
 	write_config( player_config, biker_config );
+	SetGamePrefs();	// the volumes are in the main config
 }
 
 void SendQuickText( MENUITEM * /*Item*/ )
