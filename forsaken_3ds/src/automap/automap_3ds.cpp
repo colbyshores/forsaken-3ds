@@ -98,6 +98,11 @@ constexpr float MAP_CX = AUTOMAP_W * 0.5F;
 constexpr float MAP_CY = ( AUTOMAP_MAP_TOP + AUTOMAP_MAP_BOTTOM ) * 0.5F;
 constexpr float MAP_HALF_W = AUTOMAP_W * 0.5F - 4.0F;
 constexpr float MAP_HALF_H = ( AUTOMAP_MAP_BOTTOM - AUTOMAP_MAP_TOP ) * 0.5F - 4.0F;
+/* The cull keeps groups this far (logical pixels) outside the scissored map
+ * rectangle and the depth range: its float arithmetic differs from the
+ * GPU's by up to about 0.002 px on real levels, so a group exactly on an
+ * edge must not depend on rounding. */
+constexpr float CULL_MARGIN_PX = 1.0F;
 
 constexpr int TEXT_W = 8;					/* Print4x5Text glyph advance */
 constexpr int TITLE_MAX = 38;
@@ -425,17 +430,17 @@ void Automap::cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], co
 	float sr = ship_pos[ 0 ] * rx + ship_pos[ 2 ] * rz;
 	float su = ship_pos[ 0 ] * ux + ship_pos[ 1 ] * uy + ship_pos[ 2 ] * uz;
 	float sf = ship_pos[ 0 ] * f[ 0 ] + ship_pos[ 1 ] * f[ 1 ] + ship_pos[ 2 ] * f[ 2 ];
-	float depth_max = CLIP_SPAN * FADE_SPAN * MAP_HALF_H * upp;
+	float depth_max = ( CLIP_SPAN * FADE_SPAN * MAP_HALF_H + CULL_MARGIN_PX ) * upp;
 	for( int g = 0; g < map.num_groups; g++ )
 	{
 		const float *b = box[ g ];
 		float sx = b[ 0 ] * rx + b[ 2 ] * rz - sr;
 		float ex = fabsf( b[ 3 ] * rx ) + fabsf( b[ 5 ] * rz );
-		if( fabsf( sx ) > MAP_HALF_W + 4.0F + ex )
+		if( fabsf( sx ) > MAP_HALF_W + 4.0F + CULL_MARGIN_PX + ex )
 			continue;
 		float sy = b[ 0 ] * ux + b[ 1 ] * uy + b[ 2 ] * uz - su;
 		float ey = fabsf( b[ 3 ] * ux ) + fabsf( b[ 4 ] * uy ) + fabsf( b[ 5 ] * uz );
-		if( fabsf( sy ) > MAP_HALF_H + 4.0F + ey )
+		if( fabsf( sy ) > MAP_HALF_H + 4.0F + CULL_MARGIN_PX + ey )
 			continue;
 		if( depth_limited )
 		{
