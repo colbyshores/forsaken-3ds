@@ -1183,12 +1183,36 @@ static void pump_synchers( void )
 	}
 }
 
-/* MY_ID */
+/* MY_ID
+ * A player's id decides who becomes host when the host leaves (the lowest
+ * id left, find_player_with_lowest_id), so a peer may only announce an id
+ * that contradicts nothing this machine knows: not NO_ID, not mine, not a
+ * different one from the id the host gave it (CONNECT) or it announced
+ * before, not LOWEST_ID unless it is the host (only the first host has it:
+ * find_free_id never gives it out), and not one another peer holds. */
+static const char * my_id_refused( const p2p_id_packet_t * packet, ENetPeer * peer, const network_peer_data_t * peer_data )
+{
+	ENetPeer * other = find_peer_by_id( packet->id );
+	if( packet->id == NO_ID ) return "no id";
+	if( packet->id == my_id ) return "my own id";
+	if( peer_data->id != NO_ID && peer_data->id != packet->id ) return "it already has another";
+	if( peer != host && packet->id == LOWEST_ID ) return "only the first host has it";
+	if( other != nullptr && other != peer ) return "another player has it";
+	return nullptr;
+}
+
 [[gnu::always_inline]] static inline void PacketMyId( const p2p_id_packet_t * packet, ENetPeer *& peer, network_peer_data_t *& peer_data )
 {
 	{
 		if ( ! i_am_host )
 		{
+			const char * refused = my_id_refused( packet, peer, peer_data );
+			if( refused )
+			{
+				DebugPrintf("network security: %s says their id is %d, refused: %s (it is %d)\n",
+					address_to_str(&peer->address), packet->id, refused, peer_data->id );
+				return;
+			}
 			peer_data->id = packet->id;
 			DebugPrintf("network: %s says their id is %d\n",
 				address_to_str(&peer->address), peer_data->id );

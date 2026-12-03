@@ -27,6 +27,9 @@
  *             contact an address they name: from a peer that is not the
  *             host they are ignored (no datagram reaches the named port);
  *             the same punch list from the host is still followed.
+ *   election  X hosts, Y joins, Z joins last (ids 1, 2, 3). Z tells Y its
+ *             id is 0, 2, 9 and 1 (MY_ID); Y refuses each. When X leaves,
+ *             Y (the lowest id left) becomes host and Z takes Y for it.
  *   loss      network_session_loss: a socket that keeps failing reports
  *             SOCKET; a joiner whose host vanishes without a word (the
  *             process dies) reports ALL_PEERS once ENet times it out; a host
@@ -782,6 +785,94 @@ static int role_authority( char which, int base )
 	return 0;
 }
 
+/* ---- election: X hosts, Y joins, Z joins last; Z announces false ids to Y, then X leaves ---- */
+static int role_election( char which, int base )
+{
+	role = which == 'X' ? "X" : which == 'Y' ? "Y" : "Z";
+	int port = base + ( which - 'X' );
+	if( which == 'Z' )
+		usleep( 700 * 1000 );	// Y is in first: Y gets id 2, Z id 3
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "election: setup" );
+	if( which == 'X' )
+		network_host();
+	else if( network_join( (char *) "127.0.0.1", base ) != 1 )
+		return fail( "election: join did not start" );
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 2 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 2 )
+		return fail( "election: mesh did not form" );
+	pump_for( 1.0 );
+
+	if( which == 'X' )
+	{
+		pump_for( 3.0 );		// Z's claims reach Y first
+		network_cleanup();		// the host leaves
+		printf( "X: election ok (left)\n" );
+		return 0;
+	}
+	if( which == 'Z' )
+	{
+		// ids that contradict what Y knows: none (0), Y's own (2), another
+		// than the 3 the host gave Y for Z (9), and last the first host's
+		// (1), which would make Z the lowest id left once X has gone
+		static const uint8_t claims[] = { 0, 2, 9, 1 };
+		for( uint8_t id : claims )
+		{
+			p2p_id_packet_t record = {};
+			record.type = MY_ID;
+			record.id = id;
+			send_record( "Y", &record, sizeof( record ) );
+		}
+	}
+	end = now_s() + 12;
+	while( now_s() < end && lefts == 0 )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	pump_for( 0.5 );
+	if( lefts != 1 )
+		return fail( "election: X's departure" );
+	if( which == 'Y' )
+	{
+		if( host_self != 1 )
+		{
+			printf( "Y: takes %s for the host\n", host_name[0] ? host_name : "nobody" );
+			return fail( "election: Y did not become host" );
+		}
+		// stay until Z has checked too: Z would see Y leave as well
+		Seen * z = find_seen( "Z" );
+		end = now_s() + 5;
+		while( now_s() < end && !z->after )
+		{
+			network_pump();
+			usleep( 1000 );
+		}
+		printf( "Y: election ok (Z's MY_ID 0, 2, 9, 1 refused; Y became host)\n" );
+	}
+	else
+	{
+		if( host_self || strcmp( host_name, "Y" ) )
+			return fail( "election: Z does not take Y for the host" );
+		double next_say = 0;
+		end = now_s() + 1.0;
+		while( now_s() < end )
+		{
+			if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
+			network_pump();
+			usleep( 1000 );
+		}
+		printf( "Z: election ok (takes Y for the host)\n" );
+	}
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 /* Whether nothing on the machine holds any of the `span` UDP ports from
@@ -864,12 +955,13 @@ int main( int argc, char ** argv )
 	failures += run( 4, "PQUV", free_ports( from, 4 ), role_busy );
 	failures += run( 2, "OR", free_ports( from, 2 ), role_limits );
 	failures += run( 3, "XYZ", free_ports( from, 4 ), role_authority );
+	failures += run( 3, "XYZ", free_ports( from, 3 ), role_election );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits and authority pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits, authority and election pass\n" );
 	return 0;
 }
