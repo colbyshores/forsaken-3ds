@@ -491,6 +491,7 @@ sound_buffer_t * SfxCatalog::buffer_create( char *file, int sfxnum )
 	if( sound_buffers[ sfxnum ] )
 		return sound_buffers[ sfxnum ];
 
+	network_keepalive();	// the level's sounds load in one pass: keep a network session answering
 	buffer = sound_load( file );
 
 	if ( ! buffer )

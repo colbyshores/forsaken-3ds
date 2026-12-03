@@ -127,6 +127,33 @@ LIBS := -lcitro3d
 LIBS += -lctru -lpng -lz -llua5.1 -lm
 
 #---------------------------------------------------------------------------------
+# ENet (multiplayer transport), pinned. Third-party C, built here as C with
+# the same ARCH into its own static library under $(BUILD) (so `clean`
+# removes it), outside the engine source glob. Its unix.c is left out:
+# forsaken_3ds/src/net/enet_socket_3ds.cpp is the socket layer on libctru
+# (sendto/recvfrom; SOC has no sendmsg). The source is fetched once into
+# tools/enet-build/ (gitignored, like makerom) and must be the exact commit
+# below; `make -f Makefile.3ds enet-fetch` does it by hand. The PC build
+# links the system libenet (pkg-config); the wire protocol is ENet 1.3's
+# either way. License: MIT, tools/enet-build/enet-$(ENET_VERSION)/LICENSE.
+#---------------------------------------------------------------------------------
+
+ENET_VERSION := 1.3.18
+ENET_COMMIT  := 2662c0de09e36f2a2030ccc2c528a3e4c9e8138a
+ENET_REPO    := https://github.com/lsalzman/enet.git
+ENET_SRC     := $(SRCDIR)/tools/enet-build/enet-$(ENET_VERSION)
+ENET_PINNED  := $(ENET_SRC)/.pinned
+ENET_BUILD   := $(BUILD)/enet
+ENET_LIB     := $(ENET_BUILD)/libenet.a
+ENET_CFILES  := callbacks.c compress.c host.c list.c packet.c peer.c protocol.c
+ENET_OFILES  := $(addprefix $(ENET_BUILD)/,$(ENET_CFILES:.c=.o))
+ENET_CFLAGS  := $(ARCH) -O2 -std=gnu99 -ffunction-sections -fdata-sections \
+	-I$(ENET_SRC)/include -I$(DEVKITPRO)/libctru/include
+
+# the engine is built against the same headers and links the library
+CFLAGS += -DNET_ENET_2 -I$(ENET_SRC)/include
+
+#---------------------------------------------------------------------------------
 # SMDH metadata
 #---------------------------------------------------------------------------------
 
@@ -360,10 +387,35 @@ $(OUTPUT_3DSX): $(OUTPUT_ELF) $(OUTPUT_SMDH) $(ROMFS_STAMP)
 	@echo "Creating 3DSX..."
 	3dsxtool $< $@ --smdh=$(OUTPUT_SMDH) --romfs=$(ROMFS_STAGING)
 
-$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES))
+$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB)
 	@echo "Linking $(notdir $@)..."
 	@mkdir -p $(OUTDIR)
-	$(LINK_CC) $(LDFLAGS) $^ $(LIBS) -o $@
+	$(LINK_CC) $(LDFLAGS) $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(LIBS) -o $@
+
+# --- ENet ---------------------------------------------------------------------
+.PHONY: enet-fetch
+enet-fetch: $(ENET_PINNED)
+
+# Clone the release tag, then refuse anything but the pinned commit.
+$(ENET_PINNED):
+	@if [ ! -d $(ENET_SRC)/.git ]; then \
+		echo "Fetching ENet $(ENET_VERSION)..."; \
+		mkdir -p $(dir $(ENET_SRC)) && \
+		git -c advice.detachedHead=false clone -q --depth 1 --branch v$(ENET_VERSION) $(ENET_REPO) $(ENET_SRC) || exit 1; \
+	fi
+	@test "$$(git -C $(ENET_SRC) rev-parse HEAD)" = "$(ENET_COMMIT)" || \
+		{ echo "ENet at $(ENET_SRC) is not commit $(ENET_COMMIT)"; exit 1; }
+	@touch $@
+
+$(ENET_BUILD)/%.o: $(ENET_SRC)/%.c $(ENET_PINNED) $(STAMP)
+	@mkdir -p $(ENET_BUILD)
+	$(CC) $(ENET_CFLAGS) -c $< -o $@
+
+$(ENET_LIB): $(ENET_OFILES)
+	$(AR) rcs $@ $^
+
+# every engine object may include enet/enet.h
+$(addprefix $(BUILD)/,$(OFILES)): | $(ENET_PINNED)
 
 # C++ translation units (phase 2). Same numeric flags as C -- the contract
 # applies to both -- plus the language flags AGENTS.md 9 requires. -std=gnu99

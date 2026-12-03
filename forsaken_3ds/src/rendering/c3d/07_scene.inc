@@ -195,6 +195,7 @@ bool FSBeginScene(void)
 #endif
 
 		g_frame.inFrame = true;
+		g_frame.pendingClearTarget = nullptr;
 	}
 	return true;
 }

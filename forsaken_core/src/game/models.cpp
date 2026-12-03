@@ -705,6 +705,7 @@ bool InitModel( MODELNAME * NamePnt)
 		{
 			if( NamePnt->LoadEnable )
 			{
+				network_keepalive();	// the models load in one pass: keep a network session answering
 				copy_string( (char*)&TempFilename[0], sizeof( TempFilename ), (char*)NamePnt->Name );
 
 #ifdef __3DS__
@@ -1794,6 +1795,12 @@ VECTOR ModelPool::BloodOffsets[] = {
 	}
 	else
 	{
+		// the ship must not keep the dead orb: CreateOrbitPulsar kills the
+		// slots past a lower orb count, and a stale slot is a model already
+		// free (or since reused), which corrupts the model lists
+		for( int16_t Orb = 0; Orb < MAXMULTIPLES; Orb++ )
+			if( Ships[ Models[ i ].Ship ].OrbModels[ Orb ] == i )
+				Ships[ Models[ i ].Ship ].OrbModels[ Orb ] = INDEX_NONE;
 		KillUsedModel( i );
 	}
 }

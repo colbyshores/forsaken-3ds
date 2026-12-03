@@ -111,6 +111,11 @@ static bool _video_initialized = false;
 
 static u_int64_t _ticks_base = 0;
 
+u64 platform_wall_ms(void)
+{
+	return osGetTime();
+}
+
 u_int32_t platform_get_ticks(void)
 {
 	u_int64_t now = svcGetSystemTick();

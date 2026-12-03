@@ -337,6 +337,8 @@ extern int16_t NumPrimaryPickups;
 extern char CTFMessage[ MAXTEXTMSG ];
 void SfxForCollectPickup( u_int16_t Owner, u_int16_t ID );
 extern const char *Messages[];
+// a pickup type's name for messages; "" for a type with none (Messages[] covers the 1998 types)
+const char *PickupMessage( u_int16_t Type );
 void InitValidPickups();
 
 /* The pickup pool's bookkeeping and the pickups owed back to the level (one

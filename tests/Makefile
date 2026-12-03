@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -66,7 +66,68 @@ test_text_entry: test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.c
 	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.cpp
 	./test_text_entry
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry
+# test_net_wire: the multiplayer wire format. Byte fixtures (encode and
+# decode) on the host, then the layout manifest of every wire record -- the
+# transport's channel-0 records and the game messages -- from the host
+# compiler and from the 3DS compiler with the 3DS flags, each diffed against
+# the desktop golden (net_wire_manifest.golden, captured at f267f915; the
+# records added since, the capability record and MSG_SCORESNAPSHOT, appended
+# by the commit that added them, every earlier line unchanged). The 3DS
+# numbers come out of a compiled object: objcopy extracts its .netwire
+# section, net_wire_manifest --values prints it. Without devkitARM only the
+# host half runs. ARM_FLAGS mirrors Makefile.3ds's ARCH and code flags.
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+ARM_CXX := $(DEVKITARM)/bin/arm-none-eabi-g++
+ARM_OBJCOPY := $(DEVKITARM)/bin/arm-none-eabi-objcopy
+ARM_FLAGS := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 \
+	-ffunction-sections -fdata-sections -fno-math-errno -D__3DS__ \
+	-DLUA_USE_APICHECK -DGPU_LIGHTING -DEDITION_REMASTER \
+	-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	-I$(CORE) -I../forsaken_3ds/src -I$(DEVKITPRO)/portlibs/3ds/include -I$(DEVKITPRO)/libctru/include
+NET_WIRE_DEPS := net_wire_layout.def net_wire_values.h net_wire_values.cpp net_wire_manifest.golden \
+	$(CORE)/net/networking.h $(CORE)/net/p2p_wire.h
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry
+test_net_wire: test_net_wire.cpp net_wire_manifest.cpp $(NET_WIRE_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ test_net_wire.cpp
+	./test_net_wire
+	$(CXX) $(CXXFLAGS) -o net_wire_manifest net_wire_manifest.cpp net_wire_values.cpp
+	./net_wire_manifest > net_wire_manifest.host.txt
+	diff -u net_wire_manifest.golden net_wire_manifest.host.txt
+	@echo "test_net_wire: host layout matches the desktop golden"
+ifneq ($(wildcard $(ARM_CXX)),)
+	$(ARM_CXX) $(ARM_FLAGS) -c -o net_wire_values.arm.o net_wire_values.cpp
+	$(ARM_OBJCOPY) -O binary -j .netwire net_wire_values.arm.o net_wire_values.arm.bin
+	./net_wire_manifest --values net_wire_values.arm.bin > net_wire_manifest.arm.txt
+	diff -u net_wire_manifest.golden net_wire_manifest.arm.txt
+	@echo "test_net_wire: 3DS (devkitARM) layout matches the desktop golden"
+else
+	@echo "test_net_wire: devkitARM not found at $(DEVKITARM); 3DS layout NOT checked"
+endif
+
+# test_net_transport: the real ENet backend (net_enet_2.cpp, system libenet)
+# in several processes on loopback -- a 3-way mesh with data on channels 1
+# and 2, host migration, bind failure and retry, cleanup from inside an
+# event. Transport only; no game.
+test_net_transport: test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(CORE)/net/net_enet_2.h $(CORE)/net/net.h $(CORE)/net/p2p_wire.h
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags libenet) -DNET_ENET_2 -o $@ test_net_transport.cpp $(CORE)/net/net_enet_2.cpp $(shell pkg-config --libs libenet)
+	./test_net_transport
+
+# test_net_check: MsgCheckFields, the range check on every received game
+# message's body (net/msg_check.cpp) -- one row per field and boundary.
+test_net_check: test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/msg_check.h $(CORE)/net/networking.h $(CORE)/net/score_snapshot.cpp
+	$(CXX) $(CXXFLAGS) -o $@ test_net_check.cpp $(CORE)/net/msg_check.cpp $(CORE)/net/score_snapshot.cpp -lm
+	./test_net_check
+
+# test_score_snapshot: the late-join score snapshot (net/score_snapshot.cpp):
+# the host's tables in pieces and back, values past a byte, every killer row,
+# pieces out of order, a new snapshot id starting over.
+test_score_snapshot: test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp $(CORE)/net/score_snapshot.h $(CORE)/net/networking.h
+	$(CXX) $(CXXFLAGS) -o $@ test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp -lm
+	./test_score_snapshot
+
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot
+	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot

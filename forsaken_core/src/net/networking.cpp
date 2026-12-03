@@ -4,6 +4,7 @@
 //
 
 #include "game/main.h"
+#include <stddef.h>
 #include <stdio.h>
 
 #include "math/new3d.h"
@@ -12,6 +13,8 @@
 #include "game/bgobjects.h"
 #include "game/object.h"
 #include "net/networking.h"
+#include "net/msg_check.h"
+#include "net/score_snapshot.h"
 #include "audio/sfx.h"
 #include "data/config.h"
 #include "game/ships.h"
@@ -46,6 +49,8 @@ bool PlayerReady[MAX_PLAYERS];
 #include "util/timer.h"
 #include "game/oct2.h"
 #include "game/debugview.h"
+#include "input/input.h"
+#include "util/platform.h"
 
 BYTE WhoIAm = UNASSIGNED_SHIP;
 
@@ -175,7 +180,61 @@ int16_t								NumMissedInitMines = 0;
 GLOBALSHIP              Ships[MAX_PLAYERS+1];
 
 px_timer_t	LastPacketTime[MAX_PLAYERS+1];
-BYTE	CommBuff[MAX_BUFFER_SIZE];
+
+/* The send buffer every message is composed in, field by field through a
+ * record pointer: aligned for the widest field (the 3DS faults on a VFP or
+ * multiple load/store at an unaligned address), and zeroed before each
+ * message so padding and unset fields go out as zeros, never stale bytes. */
+alignas( 8 ) BYTE	CommBuff[MAX_BUFFER_SIZE];
+
+/* Received messages are copied here before anything reads them, for the
+ * same alignment reason and so no handler reads beyond what arrived. */
+alignas( 8 ) static BYTE	EvalBuff[MAX_BUFFER_SIZE];
+
+/* The wire format. Every message is sent as raw memory, so these sizes and
+ * offsets are the protocol: the values are the desktop build's at f267f915
+ * (tests/net_wire_manifest.golden, which pins every field; make -C tests
+ * test_net_wire checks it for the host and the 3DS compiler). Asserting the
+ * sizes here makes any build that drifts -- including the 3DS build -- fail
+ * to compile rather than fail to interoperate. */
+static_assert( sizeof( UPDATEMSG ) == 68, "wire size" );
+static_assert( sizeof( HEREIAMMSG ) == 3, "wire size" );
+static_assert( sizeof( INITMSG ) == 408, "wire size" );
+static_assert( sizeof( SHIPHITMSG ) == 56, "wire size" );
+static_assert( sizeof( PRIMBULLPOSDIRMSG ) == 72, "wire size" );
+static_assert( sizeof( SECBULLPOSDIRMSG ) == 76, "wire size" );
+static_assert( sizeof( SHIPDIEDMSG ) == 20, "wire size" );
+static_assert( sizeof( DROPPICKUPMSG ) == 56, "wire size" );
+static_assert( sizeof( KILLPICKUPMSG ) == 8, "wire size" );
+static_assert( sizeof( STATUSMSG ) == 24, "wire size" );
+static_assert( sizeof( NETSETTINGSMSG ) == 20, "wire size" );
+static_assert( sizeof( SHORTPICKUPMSG ) == 264, "wire size" );
+static_assert( sizeof( SHOCKWAVEMSG ) == 28, "wire size" );
+static_assert( sizeof( FUPDATEMSG ) == 68, "wire size" );
+static_assert( sizeof( SHORTMINEMSG ) == 232, "wire size" );
+static_assert( sizeof( TEXTMSG ) == 515, "wire size" );
+static_assert( sizeof( SHORTREGENSLOTMSG ) == 244, "wire size" );
+static_assert( sizeof( SHORTTRIGGERMSG ) == 244, "wire size" );
+static_assert( sizeof( SHORTTRIGVARMSG ) == 244, "wire size" );
+static_assert( sizeof( BGOUPDATEMSG ) == 12, "wire size" );
+static_assert( sizeof( LONGSTATUSMSG ) == 64, "wire size" );
+static_assert( sizeof( SETTIMEMSG ) == 8, "wire size" );
+static_assert( sizeof( REQTIMEMSG ) == 2, "wire size" );
+static_assert( sizeof( BIKENUMMSG ) == 3, "wire size" );
+static_assert( sizeof( VERYSHORTUPDATEMSG ) == 40, "wire size" );
+static_assert( sizeof( VERYSHORTFUPDATEMSG ) == 44, "wire size" );
+static_assert( sizeof( TEAMGOALSMSG ) == 10, "wire size" );
+static_assert( sizeof( YOUQUITMSG ) == 3, "wire size" );
+static_assert( sizeof( SHORTSHIPHITMSG ) == 36, "wire size" );
+static_assert( sizeof( TITANBITSMSG ) == 184, "wire size" );
+static_assert( sizeof( GROUPONLY_VERYSHORTFUPDATEMSG ) == 28, "wire size" );
+static_assert( sizeof( VERYSHORTDROPPICKUPMSG ) == 36, "wire size" );
+static_assert( sizeof( SHIPHEALTHMSG ) == 4, "wire size" );
+static_assert( sizeof( SCORESNAPSHOTMSG ) == 8 + SCORE_SNAPSHOT_ROWS * ( MAX_PLAYERS + 1 + 2 ) * 4, "wire size" );
+/* INITMSG's sender is not byte 1 (that is PlayerReady[0]) */
+static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
+	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
+static_assert( sizeof( INITMSG ) <= MAX_BUFFER_SIZE && sizeof( TEXTMSG ) <= MAX_BUFFER_SIZE, "largest messages fit the buffers" );
 
 int		RealPacketSize[256];
 
@@ -229,6 +288,7 @@ bool msg_is_valid( int msg_type )
 	case MSG_VERYSHORTINTERPOLATE:
 	case MSG_INTERPOLATE:
 	case MSG_SHIPHEALTH:
+	case MSG_SCORESNAPSHOT:
 		return true;
 	}
 	return false;
@@ -273,6 +333,7 @@ const char* msg_to_str( int msg_type )
 	case MSG_VERYSHORTINTERPOLATE:           return "MSG_VERYSHORTINTERPOLATE";         break;
 	case MSG_INTERPOLATE:                    return "MSG_INTERPOLATE";                  break;
 	case MSG_SHIPHEALTH:                     return "MSG_SHIPHEALTH";                   break;
+	case MSG_SCORESNAPSHOT:                  return "MSG_SCORESNAPSHOT";                break;
 	}
 	return "UNKNOWN";
 }
@@ -287,6 +348,20 @@ void set_player_name( int BikeNum, char* name )
 void set_my_player_name( void )
 {
 	set_player_name( WhoIAm, &biker_name[0] );
+}
+
+/* A length as the short messages carry it: 256 x the length in a u_int16_t
+ * (the receiver multiplies by ONEOVER256). A ship blasted faster than the
+ * field holds (several hits in one frame) gets the largest value instead
+ * of an out-of-range float conversion. */
+static u_int16_t Scalar256( float length )
+{
+	float scaled = 256.0F * length;
+	if( !( scaled < 65535.0F ) )	// also NaN
+		return 65535;
+	if( scaled < 0.0F )
+		return 0;
+	return (u_int16_t) scaled;
 }
 
 void SendANormalUpdate( void )
@@ -315,7 +390,7 @@ void SendANormalUpdate( void )
 		VeryShortGlobalShip.Pos.z					= (int16_t) Ships[WhoIAm].Object.Pos.z;
 		Move_Off = Ships[WhoIAm].Move_Off;
 		NormaliseVector( &Move_Off );
-		VeryShortGlobalShip.Move_Off_Scalar	= (u_int16_t) ( 256.0F * VectorLength( &Ships[WhoIAm].Move_Off ) );
+		VeryShortGlobalShip.Move_Off_Scalar	= Scalar256( VectorLength( &Ships[WhoIAm].Move_Off ) );
 		VeryShortGlobalShip.Move_Off.x			= (int16_t) (Move_Off.x * 32767.0F);
 		VeryShortGlobalShip.Move_Off.y			= (int16_t) (Move_Off.y * 32767.0F);
 		VeryShortGlobalShip.Move_Off.z			= (int16_t) (Move_Off.z * 32767.0F);
@@ -394,7 +469,7 @@ void NetworkGameUpdate()
 				FVeryShortGlobalShip.Pos.z				= (int16_t) Ships[WhoIAm].Object.Pos.z;
 				Move_Off = Ships[WhoIAm].Move_Off;
 				NormaliseVector( &Move_Off );
-				FVeryShortGlobalShip.Move_Off_Scalar	= (u_int16_t) ( 256.0F * VectorLength( &Ships[WhoIAm].Move_Off ) );
+				FVeryShortGlobalShip.Move_Off_Scalar	= Scalar256( VectorLength( &Ships[WhoIAm].Move_Off ) );
 				FVeryShortGlobalShip.Move_Off.x			= (int16_t) (Move_Off.x * 32767.0F);
 				FVeryShortGlobalShip.Move_Off.y			= (int16_t) (Move_Off.y * 32767.0F);
 				FVeryShortGlobalShip.Move_Off.z			= (int16_t) (Move_Off.z * 32767.0F);
@@ -601,7 +676,7 @@ void	IHitYou( BYTE you, float Damage, VECTOR * Recoil, VECTOR * Point, VECTOR * 
 
 			Recoil_Off = *Recoil;
 			NormaliseVector( &Recoil_Off );
-			ShortTempShipHit.Recoil_Scalar = (u_int16_t) ( 256.0F * VectorLength( Recoil ) );
+			ShortTempShipHit.Recoil_Scalar = Scalar256( VectorLength( Recoil ) );
 			ShortTempShipHit.Recoil.x = (int16_t) (Recoil_Off.x * 32767.0F);
 			ShortTempShipHit.Recoil.y = (int16_t) (Recoil_Off.y * 32767.0F);
 			ShortTempShipHit.Recoil.z = (int16_t) (Recoil_Off.z * 32767.0F);
@@ -725,6 +800,71 @@ void	SetTime( float Time )
 	SendGameMessage( MSG_SETTIME, 0, 0, 0, 0 );
 }
 
+/* NetworkCheckSession -- once per main-loop pass, outside any frame and any
+ * network pump (main.cpp), so a lost session is released at a safe point.
+ *
+ * A pass that took long (HOME menu, sleep, a stalled machine) shows up as a
+ * wall-clock gap. If it reached ENet's longest peer timeout the other
+ * players have certainly dropped this machine; the transport may also
+ * report the loss itself (its socket keeps failing, or a joiner saw every
+ * other player time out). Then the session ends here once: the reason goes
+ * to the title screen with how to rejoin, and SpecialDestroyGame leaves the
+ * match and calls network_cleanup, which releases the socket service and
+ * its memory. A shorter gap keeps the session (ENet decides whether the
+ * peers still answer) but the frame timer is rebased so the world does not
+ * jump by the time spent away. Single player is never touched: nothing
+ * here runs without an active network session, and the title screen
+ * (where the Join screen shows its own failures) is left alone. */
+constexpr u_int32_t NET_AWAY_EXPIRED_MS = 30000;	// ENet's default peer timeoutMaximum
+constexpr u_int32_t NET_AWAY_REBASE_MS = 1000;
+
+static u_int64_t net_wall_ms( void )
+{
+#ifdef __3DS__
+	return platform_wall_ms();
+#else
+	return SDL_GetTicks();
+#endif
+}
+
+void NetworkCheckSession( void )
+{
+	static u_int64_t last_ms = 0;
+	u_int64_t now = net_wall_ms();
+	u_int64_t gap = last_ms ? now - last_ms : 0;
+	char why[ 128 ];
+	char notice[ 200 ];
+	network_loss_t loss;
+
+	last_ms = now;
+	if( !network_active() || MyGameStatus == STATUS_Title )
+		return;
+
+	loss = network_session_loss();
+	if( gap >= NET_AWAY_EXPIRED_MS )
+		snprintf( why, sizeof( why ), "You were away for %u seconds and the game went on.", (unsigned)( gap / 1000 ) );
+	else if( loss == NETWORK_LOSS_SOCKET )
+		copy_string( why, sizeof( why ), "The network connection was lost." );
+	else if( loss == NETWORK_LOSS_ALL_PEERS )
+		copy_string( why, sizeof( why ), "Lost contact with every other player." );
+	else
+	{
+		if( gap >= NET_AWAY_REBASE_MS )
+		{
+			DebugPrintf( "network: away %u ms; frame timer rebased\n", (unsigned) gap );
+			RebaseFramelag();
+		}
+		return;
+	}
+
+	DebugPrintf( "network: session ended (%s) host=%d status=%d\n", why, IsHost ? 1 : 0, MyGameStatus );
+	snprintf( notice, sizeof( notice ), "%s Rejoin from Death Match, Join Game.", why );
+	SetTitleNotify( notice );
+	input_buffer_reset();		// nothing held from before goes to the next screen
+	SpecialDestroyGame();		// leaves the match; network_cleanup releases the session once
+	RebaseFramelag();
+}
+
 static float tracker_timer = 0;
 void reset_tracker()
 {
@@ -786,6 +926,7 @@ void SetupNetworkGame()
 	RealPacketSize[MSG_GROUPONLY_VERYSHORTFUPDATE]     = sizeof(GROUPONLY_VERYSHORTFUPDATEMSG);
 	RealPacketSize[MSG_VERYSHORTDROPPICKUP]            = sizeof(VERYSHORTDROPPICKUPMSG);
 	RealPacketSize[MSG_SHIPHEALTH]                     = sizeof(SHIPHEALTHMSG);
+	RealPacketSize[MSG_SCORESNAPSHOT]                  = sizeof(SCORESNAPSHOTMSG);
 
 	for( i = 0; i < 256; i++ )
 	{
@@ -1742,7 +1883,12 @@ void ReceiveGameMessages( void )
 	NumPrimaryPickups			= InitMsg->NumPrimaryPickups;
 
 	memmove( PlayerReady,	InitMsg->PlayerReady,	sizeof(PlayerReady));//memcpy
-	memmove( GameStatus,		InitMsg->GameStatus,		sizeof(GameStatus));//memcpy
+	// the message carries MAX_PLAYERS entries; GameStatus has one more
+	// local slot (MAX_PLAYERS), which is not on the wire: it used to take
+	// the next byte of the message (ColPerspective)
+	static_assert( sizeof( InitMsg->GameStatus ) == MAX_PLAYERS && sizeof( GameStatus ) == MAX_PLAYERS + 1, "GameStatus wire/local sizes" );
+	memmove( GameStatus,		InitMsg->GameStatus,		sizeof(InitMsg->GameStatus));//memcpy
+	GameStatus[ MAX_PLAYERS ] = STATUS_Null;
 	memmove( TeamNumber,		InitMsg->TeamNumber,		sizeof(TeamNumber));//memcpy
 	/* FIXME(multiplayer): the packet carries BYTE[16][16] / BYTE[16]
 	 * but the stats are int[17][17] / int[17] (GameStats, stats.h), so these
@@ -1821,8 +1967,8 @@ void ReceiveGameMessages( void )
 
 	DropPickupMsg = (DROPPICKUPMSG *)MsgPnt;
 #if DEBUG_PICKUPS
-	if( DropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], Messages[ DropPickupMsg->PickupInfo.Type ], &Names[ DropPickupMsg->WhoIAm ][ 0 ], DropPickupMsg->PickupInfo.IDCount );
-	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], Messages[ DropPickupMsg->PickupInfo.Type ], DropPickupMsg->PickupInfo.IDCount );
+	if( DropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], PickupMessage( DropPickupMsg->PickupInfo.Type ), &Names[ DropPickupMsg->WhoIAm ][ 0 ], DropPickupMsg->PickupInfo.IDCount );
+	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ DropPickupMsg->WhoIAm ][ 0 ], PickupMessage( DropPickupMsg->PickupInfo.Type ), DropPickupMsg->PickupInfo.IDCount );
 #endif
 	InitOnePickup( &DropPickupMsg->PickupInfo.Pos, DropPickupMsg->PickupInfo.Group,
 					   &DropPickupMsg->PickupInfo.Dir, DropPickupMsg->PickupInfo.Speed,
@@ -1853,8 +1999,8 @@ void ReceiveGameMessages( void )
 	TempPickup.LifeCount = VeryShortDropPickupMsg->PickupInfo.LifeCount;
 	TempPickup.TriggerMod = VeryShortDropPickupMsg->PickupInfo.TriggerMod;
 #if DEBUG_PICKUPS
-	if( VeryShortDropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], Messages[ TempPickup.Type ], &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], TempPickup.IDCount );
-	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], Messages[ TempPickup.Type ], TempPickup.IDCount );
+	if( VeryShortDropPickupMsg->WhoIAm != INDEX_NONE ) DebugPrintf( "PACKET OWNER '%s' : Init '%s', Owner '%s', ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], PickupMessage( TempPickup.Type ), &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], TempPickup.IDCount );
+	else DebugPrintf( "PACKET OWNER '%s' : Init '%s', No Owner, ID %d\n", &Names[ VeryShortDropPickupMsg->WhoIAm ][ 0 ], PickupMessage( TempPickup.Type ), TempPickup.IDCount );
 #endif
 	InitOnePickup( &TempPickup.Pos, TempPickup.Group,
 					   &TempPickup.Dir, TempPickup.Speed,
@@ -2266,6 +2412,11 @@ void ReceiveGameMessages( void )
 			// gee someone killed themselves...
 			AddColourMessageToQue(MsgColours.KillMessageColour, "%s %s %s", &Names[ShipDiedMsg->WhoIAm][0], "KILLED HIMSELF WITH", &methodstr[0] );
 		}
+		// WhoKilledMe MAX_PLAYERS: no ship did it (Names and TeamNumber have no such slot)
+		else if( ShipDiedMsg->WhoKilledMe >= MAX_PLAYERS )
+		{
+			AddColourMessageToQue( MsgColours.KillMessageColour, "%s %s %s", &Names[ShipDiedMsg->WhoIAm][0], "WAS KILLED BY", &methodstr[0] );
+		}
 		else
 		{
 			if (TeamGame && (TeamNumber[ShipDiedMsg->WhoIAm] == TeamNumber[ShipDiedMsg->WhoKilledMe]))
@@ -2288,6 +2439,31 @@ void ReceiveGameMessages( void )
 	===================================================================*/
 }
 
+enum channel_t {
+	CHANNEL_RESERVED,			// cannot use channel 0 !!!
+	CHANNEL_MAIN,				// default channel send pkts reliable or unreliabe, sequenced or unsequenced
+	CHANNEL_BIKE_POSITIONS,		// position updates are unreliable|sequenced... late pkts will get dropped...
+};
+
+/* The host's whole score tables to one player, in SCORE_SNAPSHOT_PIECES
+ * reliable messages with one id (net/score_snapshot.h). */
+static void SendScoreSnapshot( network_player_t * to )
+{
+	static BYTE next_id = 0;
+	ScoreTables tables;
+	SCORESNAPSHOTMSG msg;
+	BYTE id = next_id++;
+
+	Stats.export_scores( tables.kills, tables.bonus, tables.counter );
+	for( int piece = 0; piece < SCORE_SNAPSHOT_PIECES; piece++ )
+	{
+		ScoreSnapshotPack( msg, WhoIAm, id, piece, tables );
+		network_send( to, &msg, sizeof( msg ), NETWORK_RELIABLE, CHANNEL_MAIN );
+		BytesPerSecSent += sizeof( msg );
+	}
+	DebugPrintf( "net_msg: MSG_SCORESNAPSHOT %d sent to %s\n", id, to->name );
+}
+
 /* MSG_STATUS */
 [[gnu::always_inline]] static inline void EvaluateStatusMsg( network_player_t * from, BYTE * MsgPnt )
 {
@@ -2299,7 +2475,12 @@ void ReceiveGameMessages( void )
 		reset_tracker();
 
 	if( ( GameStatus[StatusMsg->WhoIAm] != STATUS_Normal) && (StatusMsg->Status == STATUS_Normal ) )
+	{
 		CreateReGen( StatusMsg->WhoIAm );
+		// a player reaching play gets the whole score tables, if its build takes them
+		if( IsHost && network_player_can_snapshot_scores( from ) )
+			SendScoreSnapshot( from );
+	}
 
 	GameStatus[StatusMsg->WhoIAm] = StatusMsg->Status;
 
@@ -2323,7 +2504,9 @@ void ReceiveGameMessages( void )
 
 		if( !IsHost )
 		{
-			if( StatusMsg->IsHost )
+			// only the host's own connection speaks for the game's status
+			// (any player could set IsHost in its MSG_STATUS)
+			if( StatusMsg->IsHost && from != nullptr && from == host_network_player )
 			{
 				BYTE tempstatus;
 				Ships[StatusMsg->WhoIAm].Object.Flags |= SHIP_IsHost;
@@ -2342,6 +2525,23 @@ void ReceiveGameMessages( void )
 		// update network pointer and name
 		UpdatePlayer( from, StatusMsg->WhoIAm );
 
+	}
+}
+
+/* MSG_SCORESNAPSHOT (from the host): one piece of its score tables. The
+ * tables are replaced when the last piece of a snapshot is in, and only in
+ * play: the host sends it when this machine reports STATUS_Normal. */
+[[gnu::always_inline]] static inline void EvaluateScoreSnapshotMsg( BYTE * MsgPnt )
+{
+	static ScoreSnapshotAssembly assembly;
+	const SCORESNAPSHOTMSG * msg = (const SCORESNAPSHOTMSG *) MsgPnt;
+
+	if( MyGameStatus != STATUS_Normal )
+		return;
+	if( assembly.add( *msg ) )
+	{
+		Stats.import_scores( assembly.tables().kills, assembly.tables().bonus, assembly.tables().counter );
+		DebugPrintf( "net_msg: MSG_SCORESNAPSHOT %d applied\n", msg->Snapshot );
 	}
 }
 
@@ -2620,7 +2820,7 @@ void ReceiveGameMessages( void )
 			PlaySfx( SFX_OtherTeamGotFlag , FlagVolume );
 		return;
 	case TEXTMSGTYPE_ScoredWithFlag:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_HAVE_SCORED, TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_HAVE_SCORED, TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		if ( TeamNumber[ WhoIAm ] == TeamNumber[ TextMsg->WhoIAm ] )
 			PlaySfx( SFX_MyTeamScored, FlagVolume );
 		else
@@ -2630,16 +2830,16 @@ void ReceiveGameMessages( void )
 		return;
 	case TEXTMSGTYPE_ReturningFlag:
 		if ( TextMsg->WhoIAm != WhoIAm )
-			AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_ARE_RETURNING_THEIR_FLAG,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ]);
+			AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_ARE_RETURNING_THEIR_FLAG,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ));
 		return;
 	case TEXTMSGTYPE_ReturnedFlag:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_BEEN_RETURNED,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_BEEN_RETURNED,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_FlagDriftedIn:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_DRIFTED_INTO_THEIR_GOAL,TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_DRIFTED_INTO_THEIR_GOAL,TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_FlagEscaped:
-		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_ESCAPED_FROM_THEIR_GOAL, TeamName[ TeamNumber[ TextMsg->WhoIAm ] ] );
+		AddColourMessageToQue(MsgColours.FlagMessageColour, THE_COLOUR_TEAM_FLAG_HAS_ESCAPED_FROM_THEIR_GOAL, TeamNameOf( TeamNumber[ TextMsg->WhoIAm ] ) );
 		return;
 	case TEXTMSGTYPE_BountyMessage:
 		AddColourMessageToQue(MsgColours.FlagMessageColour, "%s %s", Names[ TextMsg->WhoIAm ] , HAS_GOT_THE_BOUNTY);
@@ -2737,7 +2937,7 @@ void ReceiveGameMessages( void )
 		MissedPickups[ NumMissedPickups ].Type		= MPU_TYPE_INIT;
 		MissedPickups[ NumMissedPickups ].Struct	= &MissedInitPickups[ NumMissedInitPickups ];
 #if DEBUG_PICKUPS
-		DebugPrintf( "Added Init '%s' to Que\n", Messages[ DropPickupMsg->PickupInfo.Type ] );
+		DebugPrintf( "Added Init '%s' to Que\n", PickupMessage( DropPickupMsg->PickupInfo.Type ) );
 #endif
 		NumMissedInitPickups++;
 		NumMissedPickups++;
@@ -2779,7 +2979,7 @@ void ReceiveGameMessages( void )
 		MissedPickups[ NumMissedPickups ].Type		= MPU_TYPE_INIT;
 		MissedPickups[ NumMissedPickups ].Struct	= &MissedInitPickups[ NumMissedInitPickups ];
 #if DEBUG_PICKUPS
-		DebugPrintf( "Added Init '%s' to Que\n", Messages[ VeryShortDropPickupMsg->PickupInfo.Type ] );
+		DebugPrintf( "Added Init '%s' to Que\n", PickupMessage( VeryShortDropPickupMsg->PickupInfo.Type ) );
 #endif
 		NumMissedInitPickups++;
 		NumMissedPickups++;
@@ -2809,7 +3009,7 @@ void ReceiveGameMessages( void )
 		MissedPickups[ NumMissedPickups ].Struct		= &MissedKillPickups[ NumMissedKillPickups ];
 #if DEBUG_PICKUPS
 		DebugPrintf( "Added Kill pickup of Owner '%s', ID %d, to que\n",
-					&Names[ KillPickupMsg->KillPickupInfo.Owner ][ 0 ],
+					KillPickupMsg->KillPickupInfo.Owner < MAX_PLAYERS ? &Names[ KillPickupMsg->KillPickupInfo.Owner ][ 0 ] : "nobody",
 					KillPickupMsg->KillPickupInfo.IDCount );
 #endif
 		NumMissedKillPickups++;
@@ -2825,7 +3025,94 @@ void ReceiveGameMessages( void )
 	return true;
 }
 
-/* MSG_SHIPHEALTH is handled before any validation: flash and store the sender's hull/shield. True: the message is done */
+/* The ship slot that sent a message. Every message carries it in byte 1
+ * except MSG_INIT, whose byte 1 is PlayerReady[0]: the host's slot is its
+ * WhoIAm field (offset 24). */
+static int msg_sender( const BYTE * MsgPnt )
+{
+	if( *MsgPnt == MSG_INIT )
+		return MsgPnt[ offsetof( INITMSG, WhoIAm ) ];
+	return MsgPnt[1];
+}
+
+/* the transport still lists this player (a slot's binding can outlive a
+ * player who dropped without our noticing yet) */
+static bool player_is_connected( const network_player_t * player )
+{
+	for( const network_player_t * p = network_players.first; p; p = p->next )
+		if( p == player )
+			return true;
+	return false;
+}
+
+/* The list messages carry a count of entries in a fixed array; a count
+ * beyond the array would make the handlers read past the message. */
+static int list_count_limit( const BYTE * MsgPnt, int * count )
+{
+	switch( *MsgPnt )
+	{
+	case MSG_SHORTPICKUP:		*count = ( (const SHORTPICKUPMSG *) MsgPnt )->HowManyPickups;		return MAXGENPICKUPCOUNT;
+	case MSG_SHORTREGENSLOT:	*count = ( (const SHORTREGENSLOTMSG *) MsgPnt )->HowManyRegenSlots;	return MAXGENREGENSLOTCOUNT;
+	case MSG_SHORTTRIGGER:		*count = ( (const SHORTTRIGGERMSG *) MsgPnt )->HowManyTriggers;		return MAXGENTRIGGERCOUNT;
+	case MSG_SHORTTRIGVAR:		*count = ( (const SHORTTRIGVARMSG *) MsgPnt )->HowManyTrigVars;		return MAXGENTRIGVARCOUNT;
+	case MSG_SHORTMINE:			*count = ( (const SHORTMINEMSG *) MsgPnt )->HowManyMines;			return MAXGENMINECOUNT;
+	}
+	*count = 0;
+	return -1;
+}
+
+/* The limits MsgCheckFields checks a message body against, from the running
+ * game. With no level loaded, or one still loading (its triggers come after
+ * the mesh), a group is only checked against the per-group tables' size
+ * (MAXGROUPS), a trigger mod or regen slot only for sign; the pickups and
+ * mines that arrive then are queued and checked against the level when the
+ * queue is replayed (RegenerateQuedPickups, RegenerateQuedMines, and
+ * PickupPool::init_one for the regen slot). */
+static MsgCheckLimits MsgCheckLimitsNow( network_player_t * from, int sender )
+{
+	MsgCheckLimits l = {};
+	bool loading = MyGameStatus >= STATUS_InitView_0 && MyGameStatus <= STATUS_InitView_9;
+	bool level = Mloadheader.state && !loading;
+	bool me = WhoIAm < MAX_PLAYERS;
+
+	l.sender = sender;
+	l.from_host = host_network_player != nullptr && host_network_player == from;
+	l.groups = level ? Mloadheader.num_groups : MAXGROUPS;
+	l.regen_points = level ? NumRegenPoints : -1;
+	l.trig_mods = level ? NumOfTrigMods : INDEX_NONE;
+	l.triggers = level ? NumOfTriggers : -1;
+	l.trig_vars = level ? NumOfTrigVars : -1;
+	l.goals = Goals.count();
+	l.pickup_sections_left = me ? Ships[WhoIAm].Pickups : 0;
+	l.regen_sections_left = me ? Ships[WhoIAm].RegenSlots : 0;
+	l.mine_sections_left = me ? Ships[WhoIAm].Mines : 0;
+	l.trigger_sections_left = me ? Ships[WhoIAm].Triggers : 0;
+	l.trigvar_sections_left = me ? Ships[WhoIAm].TrigVars : 0;
+	l.pickup_types = PICKUP_Flag4 + 1;
+	l.pickup_n64_first = PICKUP_StablizerCrystal;
+	l.pickup_n64_last = PICKUP_BlackHoleGunPart4;
+	static_assert( PICKUP_BlackHoleGunPart4 < MAXPICKUPTYPES, "pickup tables cover the N64 types" );
+	l.bgobjects = MAXBGOBJECTS;
+	l.primary_weapons = TOTALPRIMARYWEAPONS;
+	l.secondary_weapons = TOTALSECONDARYWEAPONS;
+	l.power_levels = MAXPOWERLEVELS;
+	l.enemies = MAXENEMIES;
+	l.owner_ship = OWNER_SHIP;
+	l.owner_kinds = OWNER_MINE + 1;
+	l.player_primaries = MAXPRIMARYWEAPONS;
+	l.primary_fire_alt1 = NME_LIGHTNING;
+	l.primary_fire_alt2 = NME_POWERLASER;
+	l.player_secondaries = MAXSECONDARYWEAPONS;
+	l.secondary_fire_first = ENEMYSPIRALMISSILE;
+	l.secondary_fire_last = ENEMYFIREBALL;
+	l.first_mine = PURGEMINE;
+	l.last_mine = SPIDERMINE;
+	l.pine_missile = PINEMISSILE;
+	l.titan_shrapnel = TITANSTARSHRAPNEL;
+	return l;
+}
+
+/* MSG_SHIPHEALTH: flash and store the sender's hull/shield; it runs after EvaluateMessageRejected like every other message. True: the message is done */
 [[gnu::always_inline]] static inline bool EvaluateShipHealthMsg( BYTE *& MsgPnt )
 {
 	SHIPHEALTHMSG *ShipHealthMsg;
@@ -2880,7 +3167,7 @@ void ReceiveGameMessages( void )
 	// check player id is valid
 
 	{
-		int id = *(MsgPnt+1);
+		int id = msg_sender( MsgPnt );
 
 		// make sure player id in valid range
 
@@ -2911,7 +3198,49 @@ void ReceiveGameMessages( void )
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, id );
 			return true;
 		}
+
+		// a slot speaks through one connection: the one it is bound to
+		// (a binding left by a player who is no longer connected moves on)
+
+		if( *MsgPnt != MSG_HEREIAM && Ships[id].network_player != nullptr && Ships[id].network_player != from )
+		{
+			if( player_is_connected( Ships[id].network_player ) )
+			{
+				DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) for player id %d, which belongs to another connection\n",
+					from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, id );
+				return true;
+			}
+			Ships[id].network_player = from;
+		}
 	}
+
+	// list messages: the count must fit the list
+
+	{
+		int count;
+		int limit = list_count_limit( MsgPnt, &count );
+		if( limit >= 0 && count > limit )
+		{
+			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) with %d entries, at most %d fit\n",
+				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, count, limit );
+			return true;
+		}
+	}
+
+	// every other field the handlers use as an index, count or divisor
+	{
+		const char * field = MsgCheckFields( MsgPnt, MsgCheckLimitsNow( from, msg_sender( MsgPnt ) ) );
+		if( field )
+		{
+			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d): %s out of range\n",
+				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt, field );
+			return true;
+		}
+	}
+
+	// a level name is read as a string
+	if( *MsgPnt == MSG_LONGSTATUS )
+		( (LONGSTATUSMSG *) MsgPnt )->LevelName[ sizeof( ( (LONGSTATUSMSG *) MsgPnt )->LevelName ) - 1 ] = 0;
 
 	// messages that only the host should send to you
 
@@ -2928,8 +3257,10 @@ void ReceiveGameMessages( void )
 	case MSG_SHORTTRIGGER:
 	case MSG_SHORTREGENSLOT:
 	case MSG_LONGSTATUS:
+	case MSG_SCORESNAPSHOT:
 
-		if(IsHost || (host_network_player != nullptr && host_network_player != from))
+		// (no host known yet: nobody may send them)
+		if(IsHost || host_network_player == nullptr || host_network_player != from)
 		{
 			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) because only the host ",
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt);
@@ -2937,9 +3268,13 @@ void ReceiveGameMessages( void )
 			{
 				DebugPrintf_("(ME)");
 			}
+			else if(host_network_player == nullptr)
+			{
+				DebugPrintf_("(not known yet)");
+			}
 			else
 			{
-				DebugPrintf_("%s (%s:%n)",
+				DebugPrintf_("%s (%s:%d)",
 					host_network_player->name, host_network_player->ip, host_network_player->port );
 			}
 			DebugPrintf_(" is allowed to send this.\n");
@@ -2948,6 +3283,17 @@ void ReceiveGameMessages( void )
 
 	default:
 		break;
+	}
+
+	// MSG_INIT answers this machine's MSG_HEREIAM and sets its slot (WhoIAm,
+	// any byte) and the game's settings: it is only taken while waiting for
+	// a player number, never in a game
+
+	if( *MsgPnt == MSG_INIT && MyGameStatus != STATUS_GetPlayerNum )
+	{
+		DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d): not waiting for a player number\n",
+			from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt );
+		return true;
 	}
 
 	// messages that only the host should receive
@@ -2960,6 +3306,7 @@ void ReceiveGameMessages( void )
 		{
 			DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping %s (%d) because I am not the host...\n",
 				from->name, from->ip, from->port, msg_to_str(*MsgPnt), *MsgPnt );
+			return true;
 		}
 	default:
 		break;
@@ -2969,20 +3316,32 @@ void ReceiveGameMessages( void )
 
 void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 {
-	if( EvaluateShipHealthMsg( MsgPnt ) )
+	// Work on an aligned copy, and only of what fits a message: the
+	// handlers read multi-byte fields through record pointers.
+	// every message has at least its code and its sender's slot
+	if( len < 2 || len > sizeof( EvalBuff ) )
+	{
+		DebugPrintf("EvaluateMessage: from %s (%s:%d) dropping a message of %u bytes\n",
+			from->name, from->ip, from->port, (unsigned) len );
 		return;
+	}
+	memcpy( EvalBuff, MsgPnt, len );
+	MsgPnt = EvalBuff;
 
-	// check if it's a valid packet
+	// check if it's a valid packet: type, exact size, sender, list counts
 
 	if( EvaluateMessageRejected( from, len, MsgPnt ) )
+		return;
+
+	if( EvaluateShipHealthMsg( MsgPnt ) )
 		return;
 
 	// set flag sfx volume
 	FlagVolume = FlagSfxSlider.value / ( FlagSfxSlider.max / GLOBAL_MAX_SFX );
 
-	if( *(MsgPnt+1) < MAX_PLAYERS )
+	if( msg_sender( MsgPnt ) < MAX_PLAYERS )
 	{
-		timer_run( &LastPacketTime[*(MsgPnt+1)] );
+		timer_run( &LastPacketTime[ msg_sender( MsgPnt ) ] );
 
 		if ( DebugViews.Debug )
 		{
@@ -3133,6 +3492,10 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 		EvaluateTeamGoalsMsg( MsgPnt );
 		return;
 
+	case MSG_SCORESNAPSHOT:
+		EvaluateScoreSnapshotMsg( MsgPnt );
+		return;
+
 	case MSG_SHOCKWAVE:
 		EvaluateShockwaveMsg( MsgPnt );
 		return;
@@ -3214,12 +3577,6 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 			from->name, from->ip, from->port,
 			msg_to_str(*MsgPnt), *MsgPnt);
 }
-
-enum channel_t {
-	CHANNEL_RESERVED,			// cannot use channel 0 !!!
-	CHANNEL_MAIN,				// default channel send pkts reliable or unreliabe, sequenced or unsequenced
-	CHANNEL_BIKE_POSITIONS,		// position updates are unreliable|sequenced... late pkts will get dropped...
-};
 
 /* MSG_INIT -- false: SendGameMessage returns */
 [[gnu::always_inline]] static inline bool SendInitMsg( BYTE & msg, network_player_t *& to, BYTE & ShipNum, BYTE & mask, DWORD & nBytes, int & flags, int & i )
@@ -4036,6 +4393,9 @@ void SendGameMessage( BYTE msg, network_player_t * to, BYTE ShipNum, BYTE Type, 
 	// set flag sfx volume
 	FlagVolume = FlagSfxSlider.value / ( FlagSfxSlider.max / GLOBAL_MAX_SFX );
 
+	// padding and unset fields go out as zeros
+	memset( CommBuff, 0, sizeof( CommBuff ) );
+
 	switch( msg )
 	{
 
@@ -4213,6 +4573,13 @@ void SendGameMessage( BYTE msg, network_player_t * to, BYTE ShipNum, BYTE Type, 
 		SendTextMsg( msg, Type, nBytes, flags, MessageColour );
 		break;
 
+	}
+
+	// a code no case above builds: nothing to send
+	if( nBytes == 0 )
+	{
+		DebugPrintf("SendGameMessage: no message built for code %d\n", msg);
+		return;
 	}
 
 	// only record if message is sent to whole of the group....

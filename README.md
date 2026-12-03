@@ -53,7 +53,9 @@ the game shows a reminder at start-up.
 Requirements: [devkitPro](https://devkitpro.org/wiki/Getting_Started) with
 the 3DS toolchain (`3ds-dev`), `citro3d`, `tex3ds`, `3ds-libpng`, `3ds-zlib`
 and `3ds-liblua51`; Python 3; `p7zip`, `bchunk` and `ffmpeg` for asset
-extraction.
+extraction; `git` and network access once, for the 3DS build's ENet (the
+first `make -f Makefile.3ds` fetches ENet 1.3.18 into `tools/enet-build/`
+and checks the commit; `make -f Makefile.3ds enet-fetch` does it alone).
 
 **1. Game data** (not included — use a copy you own). Either:
 
@@ -105,6 +107,8 @@ comparison.
 - **3DS port:** Colby Shores
 - **HD texture source:** the Upscaled Forsaken Textures 4K pack
 - **CIA tooling:** 3DSGuy/Project_CTR (`makerom`), carstene1ns/3ds-bannertool
+- **Networking:** [ENet](http://enet.bespin.org) by Lee Salzman (MIT license),
+  linked into both builds
 
 ## License
 

@@ -1,6 +1,6 @@
 #pragma once
 
-/* net_enet_2.h -- enet backend of net.h (PC); state shared with the tracker
+/* net_enet_2.h -- enet backend of net.h (PC and 3DS); state shared with the tracker
  *
  * net_enet_2.cpp (built with NET_ENET_2) implements net.h over one enet host
  * on UDP. A session is a full mesh: every player holds a connection to every
@@ -15,9 +15,13 @@
  * that finished it. When the host leaves, the player with the lowest id
  * becomes host.
  *
- * The globals below are what net_tracker.cpp needs, since it sends from
- * enet_host's socket. The 3DS build has no networking (net_3ds.cpp stubs
- * net.h).
+ * The same backend runs on the 3DS: Makefile.3ds builds a pinned ENet for
+ * ARM, enet_socket_3ds.cpp is its socket layer and net_3ds.cpp owns the SOC
+ * service (started in network_setup, stopped in network_cleanup). The
+ * channel-0 records are in net/p2p_wire.h.
+ *
+ * The globals below are what net_tracker.cpp (PC) needs, since it sends
+ * from enet_host's socket.
  */
 
 #include "enet/enet.h"

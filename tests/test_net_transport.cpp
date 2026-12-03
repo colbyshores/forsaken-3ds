@@ -1,0 +1,615 @@
+/* test_net_transport.cpp -- the real ENet backend (net_enet_2.cpp), several
+ * processes on loopback
+ *
+ * Links net_enet_2.cpp against the system ENet and plays the game side
+ * itself (network_event below records events instead of running the game).
+ * Every role is its own process with its own UDP port, as separate machines
+ * would be. Scenarios, each checked by the parent:
+ *
+ *   mesh      A hosts; B joins, then C joins. Every process must list the
+ *             other two exactly once and receive a reliable channel-1 packet
+ *             and a sequenced channel-2 packet from each of them. Then A
+ *             leaves gracefully: B and C must each see A leave, agree that B
+ *             (the lowest remaining id) is host -- B gets NETWORK_HOST with
+ *             itself, C with B -- and still exchange data.
+ *   bind      setup on a port another socket holds fails with
+ *             NETWORK_ERROR_BIND; cleanup can then run twice; setup on a
+ *             free port works and cleans up again.
+ *   deferred  a joiner tears the session down from inside an event (the
+ *             game does this when the host picks a level it lacks); the pump
+ *             must finish safely and leave everything released.
+ *   loss      network_session_loss: a socket that keeps failing reports
+ *             SOCKET; a joiner whose host vanishes without a word (the
+ *             process dies) reports ALL_PEERS once ENet times it out; a host
+ *             whose joiner vanishes keeps hosting and reports nothing.
+ *
+ * This is the transport smoke test; it says nothing about gameplay.
+ */
+
+#include <errno.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include "net/net.h"
+#include "net/net_enet_2.h"
+
+/* ---- glue the backend needs from the engine ---- */
+
+static bool verbose = false;
+
+void DebugPrintf( const char * format, ... )
+{
+	if( !verbose ) return;
+	va_list args;
+	va_start( args, format );
+	vfprintf( stderr, format, args );
+	va_end( args );
+}
+
+void DebugPrintf_( const char * format, ... )
+{
+	if( !verbose ) return;
+	va_list args;
+	va_start( args, format );
+	vfprintf( stderr, format, args );
+	va_end( args );
+}
+
+bool copy_string( char * dst, size_t size, const char * src )
+{
+	size_t len = strlen( src );
+	size_t n;
+	if( size == 0 )
+		return false;
+	n = ( len < size ) ? len : size - 1;
+	memcpy( dst, src, n );
+	dst[n] = 0;
+	return n == len;
+}
+
+/* ---- the game side: record what the backend reports ---- */
+
+struct Seen {
+	char name[16];
+	bool ch1;
+	bool ch2;
+	bool after;
+	int seq_count;		// "seq <name> <n>" packets received
+	bool seq_in_order;	// each one was the next number
+};
+
+static const char * role = "?";
+static Seen seen[8];
+static int nseen = 0;
+static int joins_self = 0;		// NETWORK_JOIN with NULL
+static int host_self = 0;		// NETWORK_HOST with NULL
+static char host_name[16] = "";	// NETWORK_HOST with a player
+static int lefts = 0;
+static bool cleanup_in_event = false;
+static bool cleaned_in_event = false;
+
+static Seen * find_seen( const char * name )
+{
+	for( int i = 0; i < nseen; i++ )
+		if( !strcmp( seen[i].name, name ) )
+			return &seen[i];
+	if( nseen == 8 ) return nullptr;
+	memset( &seen[nseen], 0, sizeof( Seen ) );
+	copy_string( seen[nseen].name, sizeof( seen[nseen].name ), name );
+	return &seen[nseen++];
+}
+
+void network_event( network_event_type_t type, void * data )
+{
+	network_player_t * player = (network_player_t *) data;
+	switch( type )
+	{
+	case NETWORK_JOIN:
+		if( player == nullptr )
+		{
+			joins_self++;
+			if( cleanup_in_event && !cleaned_in_event )
+			{
+				cleaned_in_event = true;
+				network_cleanup();		// the game ending the session from an event
+			}
+		}
+		break;
+	case NETWORK_LEFT:
+		lefts++;
+		break;
+	case NETWORK_HOST:
+		if( player == nullptr ) host_self++;
+		else copy_string( host_name, sizeof( host_name ), player->name );
+		break;
+	case NETWORK_NAME:
+		break;
+	case NETWORK_DATA:
+		{
+			network_packet_t * packet = (network_packet_t *) data;
+			char text[64];
+			int n = packet->size < 63 ? packet->size : 63;
+			memcpy( text, packet->data, n );
+			text[n] = 0;
+			// "<tag> <name>": tag 1 / 2 / after; "seq <name> <n>"
+			char tag[16], name[16];
+			int number = 0;
+			int fields = sscanf( text, "%15s %15s %d", tag, name, &number );
+			if( fields >= 2 )
+			{
+				Seen * s = find_seen( name );
+				if( s )
+				{
+					if( !strcmp( tag, "ch1" ) ) s->ch1 = true;
+					if( !strcmp( tag, "ch2" ) ) s->ch2 = true;
+					if( !strcmp( tag, "after" ) ) s->after = true;
+					if( !strcmp( tag, "seq" ) && fields == 3 )
+					{
+						if( s->seq_count == 0 ) s->seq_in_order = true;
+						if( number != s->seq_count + 1 ) s->seq_in_order = false;
+						s->seq_count = number;
+					}
+				}
+			}
+		}
+		break;
+	}
+}
+
+/* ---- helpers ---- */
+
+static double now_s( void )
+{
+	struct timespec ts;
+	clock_gettime( CLOCK_MONOTONIC, &ts );
+	return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static void pump_for( double seconds )
+{
+	double end = now_s() + seconds;
+	while( now_s() < end )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+}
+
+static int count_players( void )
+{
+	int n = 0;
+	for( network_player_t * p = network_players.first; p; p = p->next ) n++;
+	return n;
+}
+
+static bool listed_once( const char * name )
+{
+	int n = 0;
+	for( network_player_t * p = network_players.first; p; p = p->next )
+		if( !strcmp( p->name, name ) ) n++;
+	return n == 1;
+}
+
+static void say( const char * tag, network_flags_t flags, int channel )
+{
+	char text[32];
+	snprintf( text, sizeof( text ), "%s %s", tag, role );
+	network_broadcast( text, (int) strlen( text ), flags, channel );
+}
+
+static int fail( const char * what )
+{
+	printf( "%s: FAIL %s\n", role, what );
+	fflush( stdout );
+	return 1;
+}
+
+/* exchange ch1 (reliable) and ch2 (sequenced) packets until every other
+ * name in `others` was seen on both channels */
+static bool exchange( const char * const * others, int count, double timeout )
+{
+	double end = now_s() + timeout;
+	double next_say = 0;
+	while( now_s() < end )
+	{
+		if( now_s() >= next_say )
+		{
+			say( "ch1", NETWORK_RELIABLE, 1 );
+			say( "ch2", NETWORK_SEQUENCED, 2 );
+			next_say = now_s() + 0.1;
+		}
+		network_pump();
+		bool all = true;
+		for( int i = 0; i < count; i++ )
+		{
+			Seen * s = find_seen( others[i] );
+			if( !s || !s->ch1 || !s->ch2 ) all = false;
+		}
+		if( all ) return true;
+		usleep( 1000 );
+	}
+	return false;
+}
+
+/* ---- roles ---- */
+
+static int role_mesh( char which, int base )
+{
+	role = which == 'A' ? "A" : which == 'B' ? "B" : "C";
+	int port = base + ( which - 'A' );
+
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "setup" );
+
+	if( which == 'A' )
+		network_host();
+	else
+	{
+		if( which == 'C' )
+			usleep( 700 * 1000 );	// B is in first
+		if( network_join( (char *) "127.0.0.1", base ) != 1 )
+			return fail( "join did not start" );
+	}
+
+	// wait for the full mesh
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 2 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 2 )
+		return fail( "mesh: did not list two players" );
+	const char * others_all[3][2] = { { "B", "C" }, { "A", "C" }, { "A", "B" } };
+	const char * const * others = others_all[ which - 'A' ];
+	if( !listed_once( others[0] ) || !listed_once( others[1] ) )
+		return fail( "mesh: a player listed twice or not at all" );
+	if( which != 'A' && joins_self != 1 )
+		return fail( "mesh: NETWORK_JOIN(NULL) count" );
+	if( !exchange( others, 2, 10 ) )
+		return fail( "mesh: data from both others on channels 1 and 2" );
+	printf( "%s: mesh ok (players %s,%s; ch1+ch2 from both)\n", role, others[0], others[1] );
+	fflush( stdout );
+
+	if( which == 'A' )
+	{
+		pump_for( 1.0 );		// let the others finish their exchange
+		network_cleanup();		// the host leaves
+		network_cleanup();		// and cleanup repeats safely
+		printf( "A: left\n" );
+		return 0;
+	}
+
+	// survivors: A leaves, B (lowest id) becomes host
+	end = now_s() + 10;
+	while( now_s() < end && lefts == 0 )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	pump_for( 0.5 );
+	if( lefts != 1 )
+		return fail( "migration: A's departure" );
+	if( which == 'B' && host_self != 1 )
+		return fail( "migration: B did not become host" );
+	if( which == 'C' && strcmp( host_name, "B" ) )
+		return fail( "migration: C does not see B as host" );
+
+	// and the survivors still talk
+	const char * other = which == 'B' ? "C" : "B";
+	end = now_s() + 5;
+	double next_say = 0;
+	Seen * s = find_seen( other );
+	while( now_s() < end && !s->after )
+	{
+		if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
+		network_pump();
+		usleep( 1000 );
+	}
+	if( !s->after )
+		return fail( "migration: no data between survivors" );
+	pump_for( 0.5 );
+	printf( "%s: migration ok (host is %s; data with %s after)\n", role, which == 'B' ? "me" : host_name, other );
+	network_cleanup();
+	return 0;
+}
+
+static int role_bind( int base )
+{
+	role = "D";
+	int busy = socket( AF_INET, SOCK_DGRAM, 0 );
+	struct sockaddr_in sin;
+	memset( &sin, 0, sizeof( sin ) );
+	sin.sin_family = AF_INET;
+	sin.sin_port = htons( (uint16_t) base );
+	sin.sin_addr.s_addr = htonl( INADDR_ANY );
+	if( busy < 0 || bind( busy, (struct sockaddr *) &sin, sizeof( sin ) ) != 0 )
+		return fail( "bind: could not occupy the port" );
+
+	if( network_setup( (char *) "D", base ) != NETWORK_ERROR_BIND )
+		return fail( "bind: setup on a busy port did not report NETWORK_ERROR_BIND" );
+	char ip[32];
+	if( network_local_address( ip, sizeof( ip ), nullptr ) )
+		return fail( "bind: an address after a failed setup" );
+	network_cleanup();
+	network_cleanup();
+	if( network_setup( (char *) "D", base + 1 ) != NETWORK_OK )
+		return fail( "bind: setup on a free port after the failure" );
+	int port = 0;
+	if( !network_local_address( ip, sizeof( ip ), &port ) || port != base + 1 )
+		return fail( "bind: bound port not reported" );
+	network_cleanup();
+	if( network_local_address( ip, sizeof( ip ), &port ) )
+		return fail( "bind: an address after cleanup" );
+	close( busy );
+	printf( "D: bind ok (busy port refused, retry on %d, cleanup repeatable)\n", base + 1 );
+	return 0;
+}
+
+static int role_deferred( char which, int base )
+{
+	role = which == 'F' ? "F" : "G";
+	int port = base + ( which == 'F' ? 0 : 1 );
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "deferred: setup" );
+	if( which == 'F' )
+	{
+		network_host();
+		pump_for( 4.0 );
+		network_cleanup();
+		printf( "F: done\n" );
+		return 0;
+	}
+	usleep( 300 * 1000 );
+	cleanup_in_event = true;
+	if( network_join( (char *) "127.0.0.1", base ) != 1 )
+		return fail( "deferred: join did not start" );
+	double end = now_s() + 5;
+	while( now_s() < end && !cleaned_in_event )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( !cleaned_in_event )
+		return fail( "deferred: never joined" );
+	network_pump();		// a pump after the deferred cleanup is harmless
+	char ip[32];
+	if( network_state != NETWORK_DISCONNECTED || network_local_address( ip, sizeof( ip ), nullptr ) )
+		return fail( "deferred: session still up after cleanup from an event" );
+	printf( "G: deferred ok (cleanup from inside an event finished after the pump)\n" );
+	return 0;
+}
+
+static int role_loss( char which, int base )
+{
+	char name[2] = { which, 0 };
+	role = which == 'S' ? "S" : which == 'H' ? "H" : which == 'J' ? "J" : which == 'K' ? "K" : "L";
+	(void) name;
+
+	if( which == 'S' )
+	{
+		// the socket goes away under a live session
+		if( network_setup( (char *) "S", base ) != NETWORK_OK )
+			return fail( "loss: setup" );
+		network_host();
+		pump_for( 0.2 );
+		if( network_session_loss() != NETWORK_LOSS_NONE )
+			return fail( "loss: reported before anything failed" );
+		close( enet_host->socket );
+		pump_for( 1.0 );
+		if( network_session_loss() != NETWORK_LOSS_SOCKET )
+			return fail( "loss: failing socket not reported" );
+		network_cleanup();
+		printf( "S: loss ok (a failing socket reports NETWORK_LOSS_SOCKET)\n" );
+		return 0;
+	}
+
+	// pairs: H hosts, J joins and H dies; K hosts, L joins and L dies
+	bool hosting = which == 'H' || which == 'K';
+	int port = base + ( which == 'H' ? 1 : which == 'J' ? 2 : which == 'K' ? 3 : 4 );
+	int host_port = which == 'J' ? base + 1 : base + 3;
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "loss: setup" );
+	if( hosting )
+		network_host();
+	else
+	{
+		usleep( 300 * 1000 );
+		if( network_join( (char *) "127.0.0.1", host_port ) != 1 )
+			return fail( "loss: join did not start" );
+	}
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 1 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 1 )
+		return fail( "loss: pair did not connect" );
+	pump_for( 1.0 );
+
+	if( which == 'H' || which == 'L' )
+		_exit( 0 );		// vanish: no disconnect sent
+
+	end = now_s() + 45;
+	while( now_s() < end && lefts == 0 )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	pump_for( 0.5 );
+	if( lefts != 1 )
+		return fail( "loss: the vanished peer never timed out" );
+	if( which == 'J' && network_session_loss() != NETWORK_LOSS_ALL_PEERS )
+		return fail( "loss: a joiner left alone by a timeout did not report ALL_PEERS" );
+	if( which == 'K' && ( network_session_loss() != NETWORK_LOSS_NONE || !network_active() ) )
+		return fail( "loss: a host whose joiner timed out stopped hosting" );
+	printf( "%s: loss ok (%s)\n", role, which == 'J' ? "joiner alone after a timeout reports NETWORK_LOSS_ALL_PEERS"
+		: "host whose joiner timed out keeps hosting, no loss" );
+	network_cleanup();
+	return 0;
+}
+
+/* A joiner busy outside its main loop (a level load) for 10 s while the host
+ * keeps sending reliable data. P hosts, Q joins and goes silent: the host's
+ * ENet drops Q after about 5-7 s (what a slow 3DS level load did to a late
+ * joiner). U hosts, V joins and calls network_keepalive every 20 ms while
+ * busy: nobody is dropped, and the reliable data held meanwhile is handed
+ * over in order when V pumps again. */
+static int role_busy( char which, int base )
+{
+	role = which == 'P' ? "P" : which == 'Q' ? "Q" : which == 'U' ? "U" : "V";
+	bool hosting = which == 'P' || which == 'U';
+	bool keepalive = which == 'U' || which == 'V';
+	int host_port = keepalive ? base + 2 : base;
+	int port = hosting ? host_port : host_port + 1;
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "busy: setup" );
+	if( hosting )
+		network_host();
+	else
+	{
+		usleep( 300 * 1000 );
+		if( network_join( (char *) "127.0.0.1", host_port ) != 1 )
+			return fail( "busy: join did not start" );
+	}
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 1 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 1 )
+		return fail( "busy: pair did not connect" );
+	double connected = now_s();
+
+	if( hosting )
+	{
+		// send numbered reliable data for 15 s; note when the joiner is dropped
+		char text[32];
+		int n = 0;
+		double left_at = -1, next = 0;
+		end = connected + 15;
+		while( now_s() < end )
+		{
+			if( now_s() >= next )
+			{
+				snprintf( text, sizeof( text ), "seq %s %d", role, ++n );
+				network_broadcast( text, (int) strlen( text ), NETWORK_RELIABLE, 1 );
+				next = now_s() + 0.05;
+			}
+			network_pump();
+			if( lefts && left_at < 0 )
+				left_at = now_s() - connected;
+			usleep( 1000 );
+		}
+		network_cleanup();
+		if( which == 'P' )
+		{
+			if( left_at < 3.0 || left_at > 10.5 )
+			{
+				printf( "P: joiner dropped at %.1f s\n", left_at );
+				return fail( "busy: a silent joiner was not dropped while silent" );
+			}
+			printf( "P: busy ok (a joiner silent for 10 s was dropped after %.1f s)\n", left_at - 0.5 );
+		}
+		else
+		{
+			// (V leaves itself at about 14.5 s)
+			if( left_at >= 0 && left_at < 14.0 )
+			{
+				printf( "U: joiner dropped at %.1f s\n", left_at );
+				return fail( "busy: a joiner kept alive was dropped" );
+			}
+			printf( "U: busy ok (the joiner kept alive was never dropped)\n" );
+		}
+		return 0;
+	}
+
+	// joiner: 0.5 s of play, 10 s busy, then play again
+	pump_for( 0.5 );
+	end = now_s() + 10;
+	while( now_s() < end )
+	{
+		if( keepalive )
+			network_keepalive();
+		usleep( 20 * 1000 );
+	}
+	pump_for( 4.0 );
+	if( which == 'Q' )
+	{
+		_exit( 0 );		// what happens to it now is the host's side of the story
+	}
+	Seen * s = find_seen( "U" );
+	if( lefts != 0 || count_players() != 1 )
+		return fail( "busy: the joiner kept alive lost the host" );
+	if( !s || !s->seq_in_order || s->seq_count < 250 )
+	{
+		printf( "V: %d reliable packets, in order %d\n", s ? s->seq_count : 0, s ? (int) s->seq_in_order : 0 );
+		return fail( "busy: reliable data held during the busy time was lost or reordered" );
+	}
+	printf( "V: busy ok (%d reliable packets in order across 10 s of keepalive)\n", s->seq_count );
+	network_cleanup();
+	return 0;
+}
+
+/* ---- parent ---- */
+
+static int run( int count, const char * roles, int base, int (*fn)( char, int ) )
+{
+	pid_t pids[8];
+	for( int i = 0; i < count; i++ )
+	{
+		pids[i] = fork();
+		if( pids[i] == 0 )
+		{
+			alarm( 60 );
+			exit( fn( roles[i], base ) );
+		}
+		usleep( 200 * 1000 );
+	}
+	int failures = 0;
+	for( int i = 0; i < count; i++ )
+	{
+		int status = 0;
+		waitpid( pids[i], &status, 0 );
+		if( !WIFEXITED( status ) || WEXITSTATUS( status ) != 0 )
+		{
+			printf( "role %c: exit status %d\n", roles[i], status );
+			failures++;
+		}
+	}
+	return failures;
+}
+
+static int bind_role( char, int base ) { return role_bind( base ); }
+
+int main( int argc, char ** argv )
+{
+	verbose = argc > 1 && !strcmp( argv[1], "-v" );
+	int base = 41000 + ( getpid() % 400 ) * 20;
+	int failures = 0;
+	setvbuf( stdout, nullptr, _IOLBF, 0 );
+
+	failures += run( 3, "ABC", base, role_mesh );
+	failures += run( 1, "D", base + 4, bind_role );
+	failures += run( 2, "FG", base + 6, role_deferred );
+	failures += run( 5, "SHJKL", base + 8, role_loss );
+	failures += run( 4, "PQUV", base + 13, role_busy );
+
+	if( failures )
+	{
+		printf( "test_net_transport: %d role(s) FAILED\n", failures );
+		return 1;
+	}
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss and keepalive pass\n" );
+	return 0;
+}

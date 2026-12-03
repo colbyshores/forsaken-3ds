@@ -2323,6 +2323,9 @@ char NodeName[256];
 	{
 		if(WhoIAm >= MAX_PLAYERS)
 		{
+			// refused: leave the session (and on 3DS the socket service)
+			// before the error screen, so the next attempt starts clean
+			network_cleanup();
 			switch(WhoIAm)
 			{
 			case MAX_PLAYERS:
@@ -2330,7 +2333,7 @@ char NodeName[256];
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+1:
-				PrintErrorMessage ( "You Dont have the level they are playing", 3, nullptr, ERROR_USE_MENUFUNCS );
+				PrintErrorMessage ( "You do not have the level the host is playing", 3, nullptr, ERROR_USE_MENUFUNCS );
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+2:
@@ -2338,7 +2341,7 @@ char NodeName[256];
 				MyGameStatus = STATUS_Title;
 				break;
 			case MAX_PLAYERS+3:
-				PrintErrorMessage ( "You do have the right version", 3, nullptr, ERROR_USE_MENUFUNCS );
+				PrintErrorMessage ( "Your game version does not match the host's", 3, nullptr, ERROR_USE_MENUFUNCS );
 				MyGameStatus = STATUS_Title;
 				break;
 			default:
@@ -2358,7 +2361,8 @@ char NodeName[256];
 	if( GetPlayerNumCount2 <= 0.0F )
 	{
 		// Time is Up No Player Number was got so quit back to the title screen...
-		PrintErrorMessage ( "Couldnt Get a Player Number", 3, nullptr, ERROR_USE_MENUFUNCS );
+		network_cleanup();
+		PrintErrorMessage ( "The host did not give you a ship slot", 3, nullptr, ERROR_USE_MENUFUNCS );
 		MyGameStatus = STATUS_Title;
 		return;
 	}
@@ -2831,43 +2835,48 @@ char NodeName[256];
 	}
 
 	{
-		RENDEROBJECT ro;
-		TEXTUREGROUP ro_groups[MAX_TEXTURE_GROUPS];
-		ZERO_STACK_MEM(ro);
-		ro.textureGroups = ro_groups;
-		FSCreateDynamic2dVertexBuffer(&ro, BATCH_BUFFER_VERTS);
-		FSCreateIndexBuffer(&ro, BATCH_BUFFER_VERTS * 3);
-
-
-		CenterPrint4x5Text( "Pickups Left   " , (render_info.window_size.cy>>1)-(FontHeight<<2), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Pickups , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<2), 2 );
-
-		CenterPrint4x5Text( "RegenSlots Left" , (render_info.window_size.cy>>1)-(FontHeight<<1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].RegenSlots , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<1), 2 );
-
-		CenterPrint4x5Text( "Mines Left     " , (render_info.window_size.cy>>1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Mines , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1), 2 );
-
-		CenterPrint4x5Text( "Triggers Left  " , (render_info.window_size.cy>>1)+(FontHeight<<1), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].Triggers , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<1), 2 );
-
-		CenterPrint4x5Text( "TrigVars Left  " , (render_info.window_size.cy>>1)+(FontHeight<<2), GRAY );
-		Printu_int16_t( (u_int16_t) Ships[WhoIAm].TrigVars , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<2), 2 );
-
-
-		DisplayNonSolidScrPolys(&ro);
-		DisplaySolidScrPolys(&ro);
-		FSReleaseRenderObject(&ro);
-		// lock rendering to lower fps to stop tearing on loading screen
+		// The progress screen of a late join, drawn ten times a second in a
+		// frame of its own. It used to be drawn on every pass with no frame
+		// open, presenting only every tenth of a second: on the 3DS the
+		// draws piled into the GPU command buffer between frames until
+		// GPUCMD_AddInternal broke (svcBreak) while the host's lists came
+		// in; on the PC nothing showed.
+		constexpr auto LOADING_SCREEN_FPS = 1.0f / 10.0f;
+		static float counter = LOADING_SCREEN_FPS;
+		counter += real_framelag;
+		if(counter > LOADING_SCREEN_FPS)
 		{
-			constexpr auto LOADING_SCREEN_FPS = 1.0f / 10.0f;
-			static float counter = LOADING_SCREEN_FPS;
-			counter += real_framelag;
-			if(counter > LOADING_SCREEN_FPS)
+			counter = 0;
+			if( FSBeginScene() )
 			{
-				render_flip(&render_info);
-				counter = 0;
+				RENDEROBJECT ro;
+				TEXTUREGROUP ro_groups[MAX_TEXTURE_GROUPS];
+				ZERO_STACK_MEM(ro);
+				ro.textureGroups = ro_groups;
+				FSCreateDynamic2dVertexBuffer(&ro, BATCH_BUFFER_VERTS);
+				FSCreateIndexBuffer(&ro, BATCH_BUFFER_VERTS * 3);
+
+				CenterPrint4x5Text( "Pickups Left   " , (render_info.window_size.cy>>1)-(FontHeight<<2), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Pickups , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<2), 2 );
+
+				CenterPrint4x5Text( "RegenSlots Left" , (render_info.window_size.cy>>1)-(FontHeight<<1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].RegenSlots , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)-(FontHeight<<1), 2 );
+
+				CenterPrint4x5Text( "Mines Left     " , (render_info.window_size.cy>>1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Mines , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1), 2 );
+
+				CenterPrint4x5Text( "Triggers Left  " , (render_info.window_size.cy>>1)+(FontHeight<<1), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].Triggers , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<1), 2 );
+
+				CenterPrint4x5Text( "TrigVars Left  " , (render_info.window_size.cy>>1)+(FontHeight<<2), GRAY );
+				Printu_int16_t( (u_int16_t) Ships[WhoIAm].TrigVars , (render_info.window_size.cx>>1)+((17*FontWidth>>1)), (render_info.window_size.cy>>1)+(FontHeight<<2), 2 );
+
+				DisplayNonSolidScrPolys(&ro);
+				DisplaySolidScrPolys(&ro);
+				FSReleaseRenderObject(&ro);
+				FSEndScene();
 			}
+			render_flip(&render_info);
 		}
 		ScreenPolyProcess();
 	}
@@ -4033,7 +4042,7 @@ void DisplayNetworkInfo()
 
 		// print name
 		if( TeamGame )
-			Print4x5Text( &Names[ShipID][0], left_offset, top_offset, TeamCol[TeamNumber[ShipID]]);
+			Print4x5Text( &Names[ShipID][0], left_offset, top_offset, TeamColOf(TeamNumber[ShipID]));
 		else
 			Print4x5Text( &Names[ShipID][0], left_offset, top_offset,  WHITE );
 
@@ -4120,7 +4129,7 @@ void ShowGameStats()
 			if (!FlashName && GetPlayerByRank(i) == WhoIAm)
 				color = WHITE;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			// x axis
 			int xpos = left_offset + name_width + (i * col_width);
@@ -4152,7 +4161,7 @@ void ShowGameStats()
 			else if (player_left(GetPlayerByRank(i)))
 				color = DARKGRAY;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			// print name
 			Print4x5Text( (char*) &Names[GetPlayerByRank(i)], xpos, top_offset, color );
@@ -4239,7 +4248,7 @@ void ShowGameStats()
 			if (!FlashName && GetPlayerByRank(i) == WhoIAm)
 				color = WHITE;
 			else if (TeamGame)
-				color = TeamCol[TeamNumber[GetPlayerByRank(i)]];
+				color = TeamColOf(TeamNumber[GetPlayerByRank(i)]);
 
 			//
 			// print line
@@ -4810,6 +4819,14 @@ void RebaseFrameTimer( void )
   Input   :   nothing..
   Output    :   nothing..
 ===================================================================*/
+/* The next CalculateFramelag measures from the frame after this call, not
+ * from the last frame: after the process was stopped (HOME, sleep, a
+ * stall) the world must not jump by the time it was away. */
+void RebaseFramelag( void )
+{
+	timer_clear( &framelag_timer );
+}
+
 void CalculateFramelag( void )
 {
 

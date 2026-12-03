@@ -84,6 +84,19 @@ class GameStats {
 		memmove( KillCounter,	HostKillCounter,	sizeof(HostKillCounter));
 		memmove( BonusStats,		HostBonusStats,		sizeof(HostBonusStats));
 	}
+	// every score table, absolute (the late-join snapshot, net/score_snapshot.h)
+	void export_scores( int (&Kills)[MAX_PLAYERS+1][MAX_PLAYERS+1], int (&Bonus)[MAX_PLAYERS+1], int (&Counter)[MAX_PLAYERS+1] ) const
+	{
+		memcpy( Kills, KillStats, sizeof( Kills ) );
+		memcpy( Bonus, BonusStats, sizeof( Bonus ) );
+		memcpy( Counter, KillCounter, sizeof( Counter ) );
+	}
+	void import_scores( const int (&Kills)[MAX_PLAYERS+1][MAX_PLAYERS+1], const int (&Bonus)[MAX_PLAYERS+1], const int (&Counter)[MAX_PLAYERS+1] )
+	{
+		memcpy( KillStats, Kills, sizeof( Kills ) );
+		memcpy( BonusStats, Bonus, sizeof( Bonus ) );
+		memcpy( KillCounter, Counter, sizeof( Counter ) );
+	}
 	// this player's tables, into the INITMSG sent to a joining player
 	void pack_for_joiner( BYTE (&MsgKillStats)[MAX_PLAYERS][MAX_PLAYERS], BYTE (&MsgKillCounter)[MAX_PLAYERS], BYTE (&MsgBonusStats)[MAX_PLAYERS] )
 	{

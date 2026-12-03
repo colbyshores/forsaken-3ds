@@ -5580,6 +5580,16 @@ void SecondaryWeapons::heatseeker_target( u_int16_t ClosestShip, u_int16_t Close
 	}
 }
 
+/* A projected screen coordinate as the HUD keeps it: a ship close to the
+ * camera plane projects far off screen, past what an int16_t holds (an
+ * out-of-range float conversion); the text is off screen either way. */
+static int16_t HudScreenCoord( float coord )
+{
+	if( !( coord > -32768.0F ) ) return -32768;		// also NaN
+	if( coord > 32767.0F ) return 32767;
+	return (int16_t) coord;
+}
+
 /*===================================================================
 	Procedure	:	Pick the look-ahead and heat-seeker targets and
 				:	draw their HUD boxes
@@ -5688,10 +5698,10 @@ void SecondaryWeapons::hud_names()
 								Conv3DTo2D( &Pos2, &TextPos2, &FinalMatrix );
 
 								VisibleShipsPos[ NumVisibleShips ].Ship = Count;
-								VisibleShipsPos[ NumVisibleShips ].ScreenX = (int16_t) TextPos1.x;
-								VisibleShipsPos[ NumVisibleShips ].ScreenY = (int16_t) ( TextPos1.y - 5.0F );
-								VisibleShipsPos[ NumVisibleShips ].InfoX = (int16_t) TextPos2.x;
-								VisibleShipsPos[ NumVisibleShips ].InfoY = (int16_t) ( TextPos2.y + 3.0F );
+								VisibleShipsPos[ NumVisibleShips ].ScreenX = HudScreenCoord( TextPos1.x );
+								VisibleShipsPos[ NumVisibleShips ].ScreenY = HudScreenCoord( TextPos1.y - 5.0F );
+								VisibleShipsPos[ NumVisibleShips ].InfoX = HudScreenCoord( TextPos2.x );
+								VisibleShipsPos[ NumVisibleShips ].InfoY = HudScreenCoord( TextPos2.y + 3.0F );
 								NumVisibleShips++;
 							}
 						}
@@ -5841,16 +5851,18 @@ void SecondaryWeapons::disp_hud_names()
 		{
 			Ship = VisibleShipsPos[ Count ].Ship;
 			ShipsTeam = TeamNumber[ Ship ];
+			// a player on no team yet (255) has no team colour
+			int ShipsColour = ( ShipsTeam < MAX_TEAMS ) ? TeamColours[ ShipsTeam ] : GRAY;
 
 			if( TeamNumber[ Ship ] == MyTeam )
 			{
-				CenterPrint4x5Text2( &Names[ Ship ][ 0 ], VisibleShipsPos[ Count ].ScreenX, VisibleShipsPos[ Count ].ScreenY, TeamColours[ ShipsTeam ] );
+				CenterPrint4x5Text2( &Names[ Ship ][ 0 ], VisibleShipsPos[ Count ].ScreenX, VisibleShipsPos[ Count ].ScreenY, ShipsColour );
 			}
 
 			if( TargetComputerOn && !( Ships[ Ship ].Object.Flags & SHIP_Stealth ) )
 			{
 				snprintf( (char*)&TempString[ 0 ], sizeof( TempString ), "%2.0f %2.0f", Ships[ Ship ].Object.Shield, Ships[ Ship ].Object.Hull );
-				CenterPrint4x5Text2( (char*)&TempString[ 0 ], VisibleShipsPos[ Count ].InfoX, VisibleShipsPos[ Count ].InfoY, TeamColours[ ShipsTeam ] );
+				CenterPrint4x5Text2( (char*)&TempString[ 0 ], VisibleShipsPos[ Count ].InfoX, VisibleShipsPos[ Count ].InfoY, ShipsColour );
 			}
 		}
 	}
@@ -6897,6 +6909,14 @@ void RegenerateQuedMines( void )
 			{
 			case MM_TYPE_INIT:
 				I_Ptr = (SHORTMINE *) MissedMines[ Count ].Struct;
+
+				// queued off the network before the level was loaded: check
+				// its group against the level now
+				if( I_Ptr->Group >= Mloadheader.num_groups )
+				{
+					DebugPrintf( "queued mine dropped (group %u)\n", (unsigned) I_Ptr->Group );
+					break;
+				}
 
 				DebugPrintf( "Regenerated MissedInitMine() %d\n", Count );
 

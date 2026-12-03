@@ -127,6 +127,13 @@ class FrameState {
 	/* Frame state tracking */
 	bool inFrame = false;
 
+	/* The last clear asked for outside a frame (clear_target,
+	 * 08_viewport.inc): that GX memory fill waits in citro3d's queue
+	 * until the next frame runs it, so an identical one would only repeat
+	 * it. Forgotten when a frame opens or is presented. */
+	C3D_RenderTarget *pendingClearTarget = nullptr;
+	u32 pendingClearBits = 0;
+
 	C3D_RenderTarget *targetLeft    = nullptr;
 	C3D_RenderTarget *targetRight   = nullptr;
 	C3D_RenderTarget *targetBottom  = nullptr;  /* mono 320×240 for HUD */

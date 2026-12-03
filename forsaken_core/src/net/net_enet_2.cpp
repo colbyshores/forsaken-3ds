@@ -22,9 +22,18 @@
 #include "game/main.h"
 #include "net/net.h"
 #include "net/net_enet_2.h"
+#include "net/p2p_wire.h"
 #include "enet/enet.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef __3DS__
+#include "util/platform.h"
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#endif
 
 // debug print f
 #include "util/util.h"
@@ -41,9 +50,40 @@ constexpr int HIGHEST_ID = 255;
  *
  */
 
-// state flags
+// What the backend holds, each released on its own (enet_cleanup), so a
+// setup that failed part-way and a repeated cleanup both unwind exactly what
+// exists, in reverse order:
+//   platform_acquired  the 3DS socket service (platform_net_acquire)
+//   initialized        enet_initialize succeeded
+//   enet_host          the host, its socket and, on its peers, our peer data
+#ifdef __3DS__
+static bool platform_acquired = false;
+#endif
 static int initialized;
 ENetHost* enet_host = nullptr;
+
+// network_pump is delivering events; a network_cleanup called from one of
+// them (the game tearing the session down) is done when the pump unwinds,
+// since the pump is still inside enet_host_service on enet_host.
+static bool pumping = false;
+static bool cleanup_deferred = false;
+
+// network_keepalive: events taken off the host while the game could not
+// handle them; network_pump handles them first
+static ENetEvent * held_events = nullptr;
+static int held_count = 0;
+static int held_capacity = 0;
+static bool held_disconnect = false;		// one is held: take nothing more before it is handled
+static enet_uint32 last_keepalive = 0;
+constexpr int HELD_EVENTS_FIRST = 64;
+constexpr int HELD_EVENTS_MAX = 4096;
+constexpr enet_uint32 KEEPALIVE_INTERVAL_MS = 50;
+
+// session loss (network_session_loss): set by the pump and by
+// lost_connection, cleared by network_setup
+static network_loss_t session_loss = NETWORK_LOSS_NONE;
+static int service_failures = 0;		// consecutive pumps whose enet_host_service failed
+constexpr int SERVICE_FAILURES_LOST = 30;	// about half a second of them
 
 // the host player
 static ENetPeer* host;
@@ -100,6 +140,7 @@ struct network_peer_data_t {
 	network_peer_state_t state;
 	network_player_t * player;
 	int connect_port;
+	uint32_t capabilities; // P2P_CAP_* from its CAPABILITIES record (0: a build without one)
 	ENetPeer ** connected_peers; // used by host to keep track of connections
 };
 
@@ -125,27 +166,39 @@ static void init_connected_list( network_peer_data_t * peer_data )
 		peer_data->connected_peers[x] = nullptr;
 }
 
-static void init_peer( ENetPeer * peer )
+// false only when the first init of a peer cannot allocate its data
+static bool init_peer( ENetPeer * peer )
 {
 	network_peer_data_t * data = (network_peer_data_t*)peer->data;
 	if( data == nullptr ) // first init
 	{
-		peer->data = malloc( sizeof(network_peer_data_t) );
-		data = (network_peer_data_t*)peer->data;
+		data = (network_peer_data_t*)malloc( sizeof(network_peer_data_t) );
+		if( data == nullptr )
+			return false;
 		data->connected_peers = (ENetPeer**)malloc( sizeof(void*) * max_peers );
+		if( data->connected_peers == nullptr )
+		{
+			free( data );
+			return false;
+		}
+		peer->data = data;
 	}
 	init_connected_list( data );
 	data->state = UNUSED;
 	data->player = nullptr;
 	data->connect_port = 0;
+	data->capabilities = 0;
 	data->id = NO_ID;
+	return true;
 }
 
-static void init_peers( void )
+static bool init_peers( void )
 {
 	size_t x;
 	for( x = 0; x < enet_host->peerCount; x++ )
-		init_peer( &enet_host->peers[x] );
+		if( ! init_peer( &enet_host->peers[x] ) )
+			return false;
+	return true;
 }
 
 static void cleanup_peer( ENetPeer * peer )
@@ -206,12 +259,26 @@ static peer_id_t find_free_id( void )
  *
  */
 
+// the host (closing its socket), then ENet, then the socket service
 static void enet_cleanup( void )
 {
-	initialized = 0;
-	enet_host_destroy( enet_host );
-	enet_host = nullptr;
-	enet_deinitialize();
+	if( enet_host != nullptr )
+	{
+		enet_host_destroy( enet_host );
+		enet_host = nullptr;
+	}
+	if( initialized )
+	{
+		enet_deinitialize();
+		initialized = 0;
+	}
+#ifdef __3DS__
+	if( platform_acquired )
+	{
+		platform_net_release();
+		platform_acquired = false;
+	}
+#endif
 	DebugPrintf("network: enet cleanup finished\n");
 }
 
@@ -219,10 +286,30 @@ static network_return_t enet_setup( char* str_address, int port )
 {
 	ENetAddress address;
 
+#ifdef __3DS__
+	if( ! platform_acquired )
+	{
+		if( ! platform_net_acquire() )
+			return NETWORK_ERROR_INIT;
+		platform_acquired = true;
+	}
+	{
+		// Wi-Fi off or not connected: nothing to host or join on
+		char ip[ INET_ADDRSTRLEN ];
+		if( ! platform_net_local_ipv4( ip, sizeof( ip ) ) )
+		{
+			DebugPrintf("network: no LAN address (Wi-Fi off or not connected)\n");
+			enet_cleanup();
+			return NETWORK_ERROR_NO_NETWORK;
+		}
+	}
+#endif
+
 	if ( ! initialized )
 	{
 		if (enet_initialize() != 0)
 		{
+			enet_cleanup();
 			return NETWORK_ERROR_INIT;
 		}
 		initialized = 1;
@@ -243,12 +330,19 @@ static network_return_t enet_setup( char* str_address, int port )
 
 	if ( enet_host == nullptr )
 	{
+		enet_cleanup();
 		return NETWORK_ERROR_BIND;
 	}
 
 	DebugPrintf("network: enet setup initializing peers\n");
 
-	init_peers();
+	if( ! init_peers() )
+	{
+		DebugPrintf("network: no memory for the peer data\n");
+		cleanup_peers();
+		enet_cleanup();
+		return NETWORK_ERROR_INIT;
+	}
 
 	DebugPrintf("network: enet setup finished\n");
 
@@ -419,6 +513,9 @@ static network_player_t * create_player( ENetPeer * peer )
 	network_peer_data_t * peer_data = (network_peer_data_t*)peer->data;
 	network_player_t * player = (network_player_t*)malloc( sizeof( network_player_t ) );
 
+	if( player == nullptr )
+		return nullptr;
+
 	// name
 	set_player_name( player->name, "NULL" );
 
@@ -562,61 +659,59 @@ static int all_players_on_connected_list( ENetPeer ** connected_list, ENetPeer *
  *
  */
 
-enum p2p_event_t {
+/* The channel-0 records and their tags are in net/p2p_wire.h: fixed-width
+ * fields, so every build sends the layout the desktop always has. */
+static_assert( P2P_NAME_LENGTH == NETWORK_MAX_NAME_LENGTH, "p2p name field is a player name" );
 
-	// packet types
-	NAME,            // player tells us his name
-	CONNECT,         // host tells player to connect to another player
-	CONNECTED_TO,    // player tells the host they connected to a player
-	LOST_CONNECTION, // tell host that I lost a connection
-	DISCONNECT,      // host tells players to disconnect someone
-	NEW_PLAYER,      // host tells others that player is now synched
-	CONNECT_PORT,    // player telling host which port people should connect to
-	YOUR_ID,         // host tells you your id when you connect to them
-	MY_ID,           // player tells new player his id on connection
-	ACK_ID,          // player tells another player that he now has his id
-	ACK_MY_ID,       // player tells host that he has his id
+/* an ENetAddress as the records carry it, and back */
+static p2p_address_t wire_address( const ENetAddress * address )
+{
+	p2p_address_t wire = {};
+	wire.host = address->host;
+	wire.port = address->port;
+	return wire;
+}
 
-	// disconnect reasons
-	FAILED_SYNCH,    // host telling you that you failed to synch with someone
-	HOST_SAID_SO,    // host told me to disconnect from you
-	I_QUIT,          // I'm leaving the game
-
-	// nat punching
-	NAT_PUNCH_THROUGH_LIST, // see explanation in new_connection()
-
-};
-
-struct p2p_packet_t {
-	p2p_event_t type;
-};
-
-struct p2p_name_packet_t {
-	p2p_event_t type;
-	char name[ NETWORK_MAX_NAME_LENGTH ];
-};
-
-struct p2p_connect_packet_t {
-	p2p_event_t type;
+static ENetAddress enet_address( const p2p_address_t * wire )
+{
 	ENetAddress address;
-	peer_id_t id;
-};
+	address.host = wire->host;
+	address.port = wire->port;
+	return address;
+}
 
-struct p2p_number_packet_t {
-	p2p_event_t type;
-	int number;
-};
+/* the record each tag travels in; 0 = not a record tag */
+static size_t p2p_record_size( uint32_t type )
+{
+	switch( type )
+	{
+	case NAME:						return sizeof( p2p_name_packet_t );
+	case CONNECT:					return sizeof( p2p_connect_packet_t );
+	case CONNECT_PORT:				return sizeof( p2p_number_packet_t );
+	case NAT_PUNCH_THROUGH_LIST:	return sizeof( p2p_punch_packet_t );
+	case CAPABILITIES:				return sizeof( p2p_capabilities_packet_t );
+	case ACK_ID:
+	case ACK_MY_ID:					return sizeof( p2p_packet_t );
+	case CONNECTED_TO:
+	case LOST_CONNECTION:
+	case DISCONNECT:
+	case NEW_PLAYER:
+	case YOUR_ID:
+	case MY_ID:						return sizeof( p2p_id_packet_t );
+	}
+	return 0;
+}
 
-struct p2p_id_packet_t {
-	p2p_event_t type;
-	peer_id_t id;
+/* a received record, copied out of the packet into aligned storage */
+union p2p_record_t {
+	p2p_packet_t			bare;
+	p2p_name_packet_t		name;
+	p2p_connect_packet_t	connect;
+	p2p_number_packet_t		number;
+	p2p_id_packet_t			id;
+	p2p_punch_packet_t		punch;
+	p2p_capabilities_packet_t	capabilities;
 };
-
-struct p2p_punch_packet_t {
-	p2p_event_t type;
-	ENetAddress address; // ip and port as the host see's it
-	unsigned short int connect_port;
-}; // see explanation in new_connection()
 
 static void disconnect_all( void )
 {
@@ -643,11 +738,18 @@ static void new_connection( ENetPeer * peer )
 
 	// create the player structure
 	peer_data->player = create_player( peer );
+	if( peer_data->player == nullptr )
+	{
+		DebugPrintf("network: no memory for a new connection, dropping it\n");
+		enet_peer_disconnect_now( peer, I_QUIT );
+		init_peer( peer );
+		return;
+	}
 
 	// tell player my id
 	if( peer != host )
 	{
-		p2p_id_packet_t packet;
+		p2p_id_packet_t packet = {};
 		packet.type = MY_ID;
 		packet.id = my_id;
 		enet_send( peer, &packet, sizeof(packet),
@@ -658,7 +760,7 @@ static void new_connection( ENetPeer * peer )
 	// tell the player my external port people should connect to
 	// we need to send this to everyone in case they become host later
 	{
-		p2p_number_packet_t packet;
+		p2p_number_packet_t packet = {};
 		packet.type = CONNECT_PORT;
 		packet.number = my_local_port;
 		enet_send( peer, &packet, sizeof(packet),
@@ -669,7 +771,7 @@ static void new_connection( ENetPeer * peer )
 
 	// Send my player name to the new connection
 	{
-		p2p_name_packet_t packet;
+		p2p_name_packet_t packet = {};
 		packet.type = NAME;
 		set_player_name( packet.name, my_player_name );
 		enet_send( peer, &packet, sizeof(packet),
@@ -678,11 +780,20 @@ static void new_connection( ENetPeer * peer )
 			my_player_name);
 	}
 
+	// tell the new connection what this build can do beyond the 1998 protocol
+	{
+		p2p_capabilities_packet_t packet = {};
+		packet.type = CAPABILITIES;
+		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT;
+		enet_send( peer, &packet, sizeof(packet),
+			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
+	}
+
 	//
 	if ( i_am_host )
 	{
 		// tell the new player his id
-		p2p_id_packet_t packet;
+		p2p_id_packet_t packet = {};
 		peer_data->id = find_free_id();
 		packet.type = YOUR_ID;
 		packet.id = peer_data->id;
@@ -712,10 +823,10 @@ static void new_connection( ENetPeer * peer )
 			ENetPeer * _peer = &enet_host->peers[x];
 			if ( ! PEER_USED( _peer ) ) continue;
 			if ( peer == _peer ) continue; // the peer does not need to send packets to him self
-			p2p_punch_packet_t packet;
+			p2p_punch_packet_t packet = {};
 			packet.type         = NAT_PUNCH_THROUGH_LIST;
-			packet.address      = _peer->address; // ip and port as the host see's it
-			packet.connect_port = PEER_CONNECT_PORT( _peer );
+			packet.address      = wire_address( &_peer->address ); // ip and port as the host see's it
+			packet.connect_port = (uint16_t) PEER_CONNECT_PORT( _peer );
 			enet_send( peer, &packet, sizeof(packet),
 				convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 			DebugPrintf("network: sent new player %d the ip/port (%s) and connect_port (%hu) for peer %hhu\n",
@@ -757,8 +868,11 @@ static void new_connection( ENetPeer * peer )
 
 static void lost_connection( ENetPeer * peer, enet_uint32 data )
 {
-	char* reason = (char*)&data;
+	// the disconnect data: reason in the low byte, a player id in the next
+	unsigned char reason[2] = { (unsigned char)( data & 0xff ), (unsigned char)( ( data >> 8 ) & 0xff ) };
 	network_peer_data_t * peer_data = (network_peer_data_t*)peer->data;
+	// a joiner (not a host) losing a player who did not say why: a timeout
+	bool joiner_timeout = ! i_am_host && reason[0] == 0 && peer_data->state == PLAYING;
 
 	// print debug info
 	{
@@ -832,7 +946,7 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 			if( i_am_host )
 			{
 				// tell everyone to drop the connection
-				p2p_id_packet_t packet;
+				p2p_id_packet_t packet = {};
 				packet.type = DISCONNECT;
 				packet.id = id;
 				network_broadcast( &packet, sizeof(packet),
@@ -844,7 +958,7 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 			{
 				// tell host that we lost a connection
 				network_peer_data_t * host_data = (network_peer_data_t*)host->data;
-				p2p_id_packet_t packet;
+				p2p_id_packet_t packet = {};
 				packet.type = LOST_CONNECTION;
 				packet.id = id;
 				network_send( host_data->player, &packet, sizeof(packet),
@@ -861,6 +975,13 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 	peer_data->player = nullptr;
 
 	init_peer( peer );
+
+	// every other player timed out on a joiner: it is this machine that dropped
+	if( joiner_timeout && network_players.length == 0 && network_state == NETWORK_CONNECTED )
+	{
+		DebugPrintf("network: every other player timed out; this machine lost the session\n");
+		session_loss = NETWORK_LOSS_ALL_PEERS;
+	}
 }
 
 // other wise multiple players joining at once would block each other
@@ -875,11 +996,11 @@ static void tell_peer_to_connect_to_synchers( network_player_t * player )
 		ENetPeer * peer = &enet_host->peers[x];
 		if( PEER_STATE(peer) == SYNCHING && player_peer != peer )
 		{
-			p2p_connect_packet_t packet;
+			p2p_connect_packet_t packet = {};
 			packet.type = CONNECT;
 			packet.id = PEER_ID(peer);
-			packet.address = peer->address;
-			packet.address.port = PEER_CONNECT_PORT(peer);
+			packet.address = wire_address( &peer->address );
+			packet.address.port = (uint16_t) PEER_CONNECT_PORT(peer);
 			network_send( player, &packet, sizeof(packet),
 				NETWORK_RELIABLE, system_channel );
 			DebugPrintf("network: sending connect for syncher %d\n",
@@ -890,7 +1011,7 @@ static void tell_peer_to_connect_to_synchers( network_player_t * player )
 
 static void send_new_player_event( ENetPeer * peer )
 {
-	p2p_id_packet_t packet;
+	p2p_id_packet_t packet = {};
 	packet.type = NEW_PLAYER;
 	packet.id = PEER_ID(peer);
 	network_broadcast( &packet, sizeof(packet),
@@ -906,7 +1027,7 @@ static void send_new_player_event_for_existing_players( network_player_t * joine
 		PLAYER_ID(joiner));
 	while( player )
 	{
-		p2p_id_packet_t packet;
+		p2p_id_packet_t packet = {};
 		packet.type = NEW_PLAYER;
 		packet.id = PLAYER_ID(player);
 		network_send( joiner, &packet, sizeof(packet),
@@ -917,7 +1038,7 @@ static void send_new_player_event_for_existing_players( network_player_t * joine
 	}
 	// still need to send a new player event for me
 	{
-		p2p_id_packet_t packet;
+		p2p_id_packet_t packet = {};
 		packet.type = NEW_PLAYER;
 		packet.id = my_id;
 		network_send( joiner, &packet, sizeof(packet),
@@ -1019,17 +1140,16 @@ static void pump_synchers( void )
 }
 
 /* YOUR_ID */
-[[gnu::always_inline]] static inline void PacketYourId( ENetEvent *& event, ENetPeer *& peer )
+[[gnu::always_inline]] static inline void PacketYourId( const p2p_id_packet_t * packet, ENetPeer *& peer )
 {
 	{
 		if( peer == host )
 		{
-			p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 			my_id = packet->id;
 			DebugPrintf("network: host says my id is %d\n", my_id );
 			// ack my id
 			{
-				p2p_packet_t packet;
+				p2p_packet_t packet = {};
 				packet.type = ACK_MY_ID;
 				enet_send( peer, &packet, sizeof(packet),
 					convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
@@ -1045,10 +1165,9 @@ static void pump_synchers( void )
 }
 
 /* MY_ID */
-[[gnu::always_inline]] static inline void PacketMyId( ENetEvent *& event, ENetPeer *& peer, network_peer_data_t *& peer_data )
+[[gnu::always_inline]] static inline void PacketMyId( const p2p_id_packet_t * packet, ENetPeer *& peer, network_peer_data_t *& peer_data )
 {
 	{
-		p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 		if ( ! i_am_host )
 		{
 			peer_data->id = packet->id;
@@ -1056,7 +1175,7 @@ static void pump_synchers( void )
 				address_to_str(&peer->address), peer_data->id );
 			// ack the player id
 			{
-				p2p_packet_t packet;
+				p2p_packet_t packet = {};
 				packet.type = ACK_ID;
 				enet_send( peer, &packet, sizeof(packet),
 					convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
@@ -1085,7 +1204,7 @@ static void pump_synchers( void )
 		else // tell the host that we connected successfully
 		{
 			network_peer_data_t * host_data = (network_peer_data_t*)host->data;
-			p2p_id_packet_t packet;
+			p2p_id_packet_t packet = {};
 			packet.type = CONNECTED_TO;
 			packet.id = peer_data->id;
 			network_send( host_data->player, &packet, sizeof(packet),
@@ -1107,11 +1226,11 @@ static void pump_synchers( void )
 		if( peer_data->connect_port )
 		{
 			// tell everyone to connect to new player
-			p2p_connect_packet_t packet;
+			p2p_connect_packet_t packet = {};
 			packet.type = CONNECT;
 			packet.id = peer_data->id;
-			packet.address = peer->address;
-			packet.address.port = peer_data->connect_port;
+			packet.address = wire_address( &peer->address );
+			packet.address.port = (uint16_t) peer_data->connect_port;
 			network_broadcast( &packet, sizeof(packet),
 				NETWORK_RELIABLE, system_channel );
 			peer_data->state = SYNCHING;
@@ -1132,13 +1251,12 @@ static void pump_synchers( void )
 }
 
 /* NEW_PLAYER */
-[[gnu::always_inline]] static inline void PacketNewPlayer( ENetEvent *& event, ENetPeer *& peer )
+[[gnu::always_inline]] static inline void PacketNewPlayer( const p2p_id_packet_t * packet, ENetPeer *& peer )
 {
 	if( ! i_am_host )
 	{
 		if( peer == host )
 		{
-			p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 			ENetPeer * new_peer = find_peer_by_id( packet->id );
 			DebugPrintf("network: host sent us new player event for player %d\n",
 				packet->id);
@@ -1169,15 +1287,18 @@ static void pump_synchers( void )
 }
 
 /* NAME */
-[[gnu::always_inline]] static inline void PacketName( ENetEvent *& event, network_peer_data_t *& peer_data )
+[[gnu::always_inline]] static inline void PacketName( const p2p_name_packet_t * packet, network_peer_data_t *& peer_data )
 {
 	{
-		p2p_name_packet_t* packet = (p2p_name_packet_t*) event->packet->data;
-
 		DebugPrintf("network: player %d has updated their name from '%s'",
 			peer_data->id, peer_data->player->name );
 
-		set_player_name( peer_data->player->name, packet->name );
+		// the field holds at most 14 characters and a terminator; a sender
+		// that leaves the terminator out still cannot make us read past it
+		char name[ P2P_NAME_LENGTH + 1 ];
+		memcpy( name, packet->name, P2P_NAME_LENGTH );
+		name[ P2P_NAME_LENGTH ] = 0;
+		set_player_name( peer_data->player->name, name );
 
 		DebugPrintf_(" to '%s'\n",
 			peer_data->player->name );
@@ -1188,13 +1309,12 @@ static void pump_synchers( void )
 }
 
 /* DISCONNECT */
-[[gnu::always_inline]] static inline void PacketDisconnect( ENetEvent *& event, ENetPeer *& peer )
+[[gnu::always_inline]] static inline void PacketDisconnect( const p2p_id_packet_t * packet, ENetPeer *& peer )
 {
 	{
 		// host is telling us to disconnect from someone
 		if( peer == host )
 		{
-			p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 			ENetPeer * bad_peer = find_peer_by_id( packet->id );
 			// bank if we can't find the peer
 			if(!bad_peer)
@@ -1221,11 +1341,10 @@ static void pump_synchers( void )
 }
 
 /* LOST_CONNECTION */
-[[gnu::always_inline]] static inline void PacketLostConnection( ENetEvent *& event, network_peer_data_t *& peer_data )
+[[gnu::always_inline]] static inline void PacketLostConnection( const p2p_id_packet_t * packet, network_peer_data_t *& peer_data )
 {
 	{
 		// player is telling the host that he lost connection to someone
-		p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 		ENetPeer * bad_peer = find_peer_by_id( packet->id );
 		if(!bad_peer)
 		{
@@ -1248,11 +1367,11 @@ static void pump_synchers( void )
 			if( PEER_STATE(bad_peer) == PLAYING )
 			{
 				// tell them to reconnect cause bad_peer is valid
-				p2p_connect_packet_t packet2;
+				p2p_connect_packet_t packet2 = {};
 				packet2.type = CONNECT;
 				packet2.id = packet->id;
-				packet2.address = bad_peer->address;
-				packet2.address.port = PEER_CONNECT_PORT( bad_peer );
+				packet2.address = wire_address( &bad_peer->address );
+				packet2.address.port = (uint16_t) PEER_CONNECT_PORT( bad_peer );
 				network_send( peer_data->player, &packet2, sizeof(packet2),
 					NETWORK_RELIABLE, system_channel );
 				DebugPrintf("network: telling player %d to reconnect to valid player %d\n",
@@ -1268,10 +1387,9 @@ static void pump_synchers( void )
 }
 
 /* CONNECTED_TO */
-[[gnu::always_inline]] static inline void PacketConnectedTo( ENetEvent *& event, ENetPeer *& peer, network_peer_data_t *& peer_data )
+[[gnu::always_inline]] static inline void PacketConnectedTo( const p2p_id_packet_t * packet, ENetPeer *& peer, network_peer_data_t *& peer_data )
 {
 	{
-		p2p_id_packet_t * packet = (p2p_id_packet_t*) event->packet->data;
 		// player tells host that he successfully connected to new connection
 		if( i_am_host )
 		{
@@ -1287,7 +1405,7 @@ static void pump_synchers( void )
 			else
 			{
 				// tell the player to drop the connection
-				p2p_id_packet_t packet2;
+				p2p_id_packet_t packet2 = {};
 				packet2.type = DISCONNECT;
 				packet2.id = packet->id;
 				network_send( peer_data->player, &packet2, sizeof(packet2),
@@ -1305,11 +1423,11 @@ static void pump_synchers( void )
 }
 
 /* CONNECT */
-[[gnu::always_inline]] static inline void PacketConnect( ENetEvent *& event, ENetPeer *& peer )
+[[gnu::always_inline]] static inline void PacketConnect( const p2p_connect_packet_t * packet, ENetPeer *& peer )
 {
 	{
-		p2p_connect_packet_t * packet = (p2p_connect_packet_t*) event->packet->data;
-		ENetAddress * address = &packet->address;
+		ENetAddress connect_address = enet_address( &packet->address );
+		ENetAddress * address = &connect_address;
 		// host tells player to connect to a new connection
 		if( ! i_am_host )
 		{
@@ -1339,14 +1457,15 @@ static void pump_synchers( void )
 }
 
 /* NAT_PUNCH_THROUGH_LIST */
-[[gnu::always_inline]] static inline void PacketNatPunchThroughList( ENetEvent *& event )
+[[gnu::always_inline]] static inline void PacketNatPunchThroughList( const p2p_punch_packet_t * packet )
 {
 	{
-		p2p_punch_packet_t * packet = (p2p_punch_packet_t*) event->packet->data;
-		ENetAddress * address  = &packet->address;
-		ENetAddress address2 = packet->address;	// a copy: address keeps the port the host saw
+		ENetAddress seen_address = enet_address( &packet->address );
+		ENetAddress * address  = &seen_address;
+		ENetAddress address2 = seen_address;	// a copy: address keeps the port the host saw
 		address2.port = packet->connect_port;
 		ENetBuffer buffer;
+		buffer.data = nullptr;	// an empty datagram: nothing is read
 		buffer.dataLength = 0;
 		int i;
 		for(i=0; i<4; i++)
@@ -1365,55 +1484,78 @@ static void new_packet( ENetEvent * event )
 	network_peer_data_t * peer_data = (network_peer_data_t*) peer->data;
 	if ( event->channelID == system_channel )
 	{
-		p2p_packet_t * packet = ((p2p_packet_t *) event->packet->data);
-		switch( packet->type )
+		// Copy the record out of the packet into aligned storage, and only
+		// once its length is the one its tag travels with: the handlers
+		// read fixed-width fields and must never run past the packet.
+		p2p_record_t record;
+		uint32_t type = 0;
+		size_t length = event->packet->dataLength;
+		size_t expected = 0;
+		if( length >= sizeof( type ) )
 		{
-		case YOUR_ID:
-			PacketYourId( event, peer );
-			break;
-		case MY_ID:
-			PacketMyId( event, peer, peer_data );
-			break;
-		case ACK_ID:
-			PacketAckId( peer, peer_data );
-			break;
-		case CONNECT_PORT:
+			memcpy( &type, event->packet->data, sizeof( type ) );
+			expected = p2p_record_size( type );
+		}
+		if( length < sizeof( type ) || expected == 0 )
+		{
+			DebugPrintf("network security: received unknown packet type: %u (%u bytes)\n",
+				(unsigned) type, (unsigned) length);
+		}
+		else if( length != expected )
+		{
+			DebugPrintf("network security: dropping packet type %u of %u bytes, expected %u\n",
+				(unsigned) type, (unsigned) length, (unsigned) expected);
+		}
+		else
+		{
+			memcpy( &record, event->packet->data, length );
+			switch( type )
 			{
-				p2p_number_packet_t * packet = (p2p_number_packet_t*) event->packet->data;
-				peer_data->connect_port = packet->number;
+			case YOUR_ID:
+				PacketYourId( &record.id, peer );
+				break;
+			case MY_ID:
+				PacketMyId( &record.id, peer, peer_data );
+				break;
+			case ACK_ID:
+				PacketAckId( peer, peer_data );
+				break;
+			case CONNECT_PORT:
+				peer_data->connect_port = record.number.number;
 				DebugPrintf("network: player %d says their connect port is %d\n",
 					peer_data->id, peer_data->connect_port );
+				break;
+			case ACK_MY_ID:
+				PacketAckMyId( peer, peer_data );
+				break;
+			case NEW_PLAYER:
+				PacketNewPlayer( &record.id, peer );
+				break;
+			case NAME:
+				PacketName( &record.name, peer_data );
+				break;
+			case DISCONNECT:
+				PacketDisconnect( &record.id, peer );
+				break;
+			case LOST_CONNECTION:
+				PacketLostConnection( &record.id, peer_data );
+				break;
+			case CONNECTED_TO:
+				PacketConnectedTo( &record.id, peer, peer_data );
+				break;
+			case CONNECT:
+				PacketConnect( &record.connect, peer );
+				break;
+			case NAT_PUNCH_THROUGH_LIST: // see explanation of this in new_connection()
+				PacketNatPunchThroughList( &record.punch );
+				break;
+			case CAPABILITIES:
+				peer_data->capabilities = record.capabilities.capabilities;
+				DebugPrintf("network: player %d can do 0x%x\n",
+					peer_data->id, (unsigned) peer_data->capabilities );
+				break;
 			}
-			break;
-		case ACK_MY_ID:
-			PacketAckMyId( peer, peer_data );
-			break;
-		case NEW_PLAYER:
-			PacketNewPlayer( event, peer );
-			break;
-		case NAME:
-			PacketName( event, peer_data );
-			break;
-		case DISCONNECT:
-			PacketDisconnect( event, peer );
-			break;
-		case LOST_CONNECTION:
-			PacketLostConnection( event, peer_data );
-			break;
-		case CONNECTED_TO:
-			PacketConnectedTo( event, peer, peer_data );
-			break;
-		case CONNECT:
-			PacketConnect( event, peer );
-			break;
-		case NAT_PUNCH_THROUGH_LIST: // see explanation of this in new_connection()
-			PacketNatPunchThroughList( event );
-			break;
-		default:
-			DebugPrintf("network security: received unknown packet type: %d\n",
-				packet->type);
 		}
-
 	}
 
 	// application packet
@@ -1448,6 +1590,8 @@ static void new_packet( ENetEvent * event )
 network_return_t network_setup( char* player_name, int local_port )
 {
 	network_cleanup();
+	session_loss = NETWORK_LOSS_NONE;
+	service_failures = 0;
 	DebugPrintf("network: setup name='%s' connect_port=%d\n",
 		player_name, local_port);
 	set_player_name(my_player_name,player_name);
@@ -1482,15 +1626,56 @@ void network_host( void )
 	network_state = NETWORK_CONNECTED;
 }
 
+// destroy the packets of held events not handled yet, and the hold
+static void release_held_events( void )
+{
+	for( int i = 0; i < held_count; i++ )
+		if( held_events[i].type == ENET_EVENT_TYPE_RECEIVE )
+			enet_packet_destroy( held_events[i].packet );
+	free( held_events );
+	held_events = nullptr;
+	held_count = 0;
+	held_capacity = 0;
+	held_disconnect = false;
+}
+
+// room for one more held event (false: none can be made)
+static bool hold_room( void )
+{
+	if( held_count < held_capacity )
+		return true;
+	if( held_capacity >= HELD_EVENTS_MAX )
+		return false;
+	int capacity = held_capacity ? held_capacity * 2 : HELD_EVENTS_FIRST;
+	ENetEvent * grown = (ENetEvent *) realloc( held_events, sizeof( ENetEvent ) * capacity );
+	if( grown == nullptr )
+		return false;
+	held_events = grown;
+	held_capacity = capacity;
+	return true;
+}
+
 void network_cleanup( void )
 {
-	if( enet_host == nullptr ) return;
+	if( pumping )
+	{
+		// an event handler is ending the session: finish when the pump unwinds
+		DebugPrintf("network: cleanup requested during pump, deferred\n");
+		cleanup_deferred = true;
+		network_state = NETWORK_DISCONNECTED;
+		return;
+	}
 	DebugPrintf("network: cleanup\n");
-	enet_host_flush(enet_host); // send any pending packets
-	disconnect_all();
-	destroy_players();
-	cleanup_peers();
+	release_held_events();
+	if( enet_host != nullptr )
+	{
+		enet_host_flush(enet_host); // send any pending packets
+		disconnect_all();
+		destroy_players();
+		cleanup_peers();
+	}
 	enet_cleanup();
+	host = nullptr;
 	network_state = NETWORK_DISCONNECTED;
 	my_id = NO_ID;
 	i_am_host = 0;
@@ -1501,7 +1686,7 @@ void network_send(
 	network_flags_t flags, int channel
 	)
 {
-	if( enet_host == nullptr ) return;
+	if( enet_host == nullptr || player == nullptr || player->data == nullptr ) return;
 	enet_send( (ENetPeer*) player->data, data, size,
 		convert_flags(flags), channel, (flush_t)(flags & NETWORK_FLUSH) );
 }
@@ -1535,30 +1720,146 @@ void network_broadcast( void* data, int size, network_flags_t flags, int channel
 	enet_host_flush( enet_host );
 }
 
-void network_pump()
+static void handle_event( ENetEvent * event )
+{
+	switch (event->type)
+	{
+	case ENET_EVENT_TYPE_CONNECT:
+		new_connection( event->peer );
+		break;
+	case ENET_EVENT_TYPE_DISCONNECT:
+		lost_connection( event->peer, event->data );
+		break;
+	case ENET_EVENT_TYPE_RECEIVE:
+		new_packet( event );
+		break;
+	case ENET_EVENT_TYPE_NONE:	// enet_host_service returns > 0 only with an event
+		break;
+	}
+}
+
+void network_keepalive()
 {
 	ENetEvent event;
-	if( enet_host == nullptr ) return;
-	while( enet_host_service( enet_host, &event, 0 ) > 0 )
+	enet_uint32 now;
+	if( enet_host == nullptr || pumping || held_disconnect ) return;
+	now = enet_time_get();
+	if( last_keepalive != 0 && (enet_uint32)( now - last_keepalive ) < KEEPALIVE_INTERVAL_MS ) return;	// wraps with the 32-bit clock
+	last_keepalive = now;
+	pumping = true;		// nothing is handled here, and nothing may pump or clean up meanwhile
+	while( hold_room() && enet_host_service( enet_host, &event, 0 ) > 0 )
 	{
-		switch (event.type)
+		// unreliable data would be stale by the time the game could use it
+		if( event.type == ENET_EVENT_TYPE_RECEIVE && !( event.packet->flags & ENET_PACKET_FLAG_RELIABLE ) )
 		{
-		case ENET_EVENT_TYPE_CONNECT:
-			new_connection( event.peer );
-			break;
-		case ENET_EVENT_TYPE_DISCONNECT:
-			lost_connection( event.peer, event.data );
-			break;
-		case ENET_EVENT_TYPE_RECEIVE:
-			new_packet( &event );
-			break;
-		case ENET_EVENT_TYPE_NONE:	// enet_host_service returns > 0 only with an event
+			enet_packet_destroy( event.packet );
+			continue;
+		}
+		held_events[ held_count++ ] = event;
+		// the peer is reset now and could be reused by a new connection
+		// before this event is handled: take nothing more until then
+		if( event.type == ENET_EVENT_TYPE_DISCONNECT )
+		{
+			held_disconnect = true;
 			break;
 		}
 	}
+	// what was received is acknowledged even when nothing more can be held
+	enet_host_flush( enet_host );
+	pumping = false;
+}
+
+void network_pump()
+{
+	ENetEvent event;
+	int serviced = 0;
+	if( enet_host == nullptr || pumping ) return;
+	pumping = true;
+	// first what network_keepalive held, in the order it arrived
+	for( int i = 0; i < held_count && ! cleanup_deferred; i++ )
+	{
+		handle_event( &held_events[i] );
+		held_events[i].type = ENET_EVENT_TYPE_NONE;		// handled: its packet is gone
+	}
+	release_held_events();
+	while( ! cleanup_deferred && ( serviced = enet_host_service( enet_host, &event, 0 ) ) > 0 )
+		handle_event( &event );
+	pumping = false;
+	if( cleanup_deferred )
+	{
+		cleanup_deferred = false;
+		network_cleanup();
+		return;
+	}
+	// a socket that keeps failing (send or receive) means the network is gone
+	if( serviced < 0 )
+	{
+		if( ++service_failures == SERVICE_FAILURES_LOST )
+		{
+			DebugPrintf("network: the socket keeps failing; this machine lost the session\n");
+			session_loss = NETWORK_LOSS_SOCKET;
+		}
+	}
+	else
+		service_failures = 0;
 	update_players();
 	if( i_am_host)
 		pump_synchers();
+}
+
+bool network_player_can_snapshot_scores( network_player_t * player )
+{
+	if( player == nullptr || player->data == nullptr )
+		return false;
+	network_peer_data_t * peer_data = (network_peer_data_t *) ( (ENetPeer *) player->data )->data;
+	return peer_data != nullptr && ( peer_data->capabilities & P2P_CAP_SCORE_SNAPSHOT );
+}
+
+bool network_active( void )
+{
+	return enet_host != nullptr;
+}
+
+network_loss_t network_session_loss( void )
+{
+	return session_loss;
+}
+
+bool network_local_address( char * ip, size_t ip_size, int * port )
+{
+	if( ip_size > 0 )
+		ip[0] = 0;
+	if( enet_host == nullptr )
+		return false;
+	if( port )
+		*port = enet_host->address.port ? enet_host->address.port : my_local_port;
+	if( ip_size == 0 )
+		return true;
+#ifdef __3DS__
+	platform_net_local_ipv4( ip, ip_size );
+#else
+	{
+		// the first IPv4 address of an interface that is up and not loopback
+		struct ifaddrs * list = nullptr;
+		if( getifaddrs( &list ) == 0 )
+		{
+			for( struct ifaddrs * a = list; a != nullptr; a = a->ifa_next )
+			{
+				if( a->ifa_addr == nullptr || a->ifa_addr->sa_family != AF_INET )
+					continue;
+				if( !( a->ifa_flags & IFF_UP ) || ( a->ifa_flags & IFF_LOOPBACK ) )
+					continue;
+				struct sockaddr_in sin;
+				memcpy( &sin, a->ifa_addr, sizeof( sin ) );
+				if( inet_ntop( AF_INET, &sin.sin_addr, ip, (socklen_t) ip_size ) != nullptr )
+					break;
+				ip[0] = 0;
+			}
+			freeifaddrs( list );
+		}
+	}
+#endif
+	return true;
 }
 
 void network_set_player_name( char* name )
@@ -1566,7 +1867,7 @@ void network_set_player_name( char* name )
 	set_player_name( my_player_name, name );
 	network_player_t * player = network_players.first;
 	ENetPacket * packet;
-	p2p_name_packet_t name_packet;
+	p2p_name_packet_t name_packet = {};
 	if( enet_host == nullptr ) return;
 	DebugPrintf("network: set my player name to %s\n",name);
 	name_packet.type = NAME;

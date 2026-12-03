@@ -9,8 +9,9 @@
  * slider (main_3ds.cpp), the button-remap overlay and its Invert Look Pitch
  * choice (controls_3ds.cpp), text entry for menu text fields (keyboard_3ds.cpp:
  * the system keyboard, or the game-rendered editor of text_editor_3ds.cpp
- * during a network session) and the gameplay Chat touch target
- * (chat_button_3ds.cpp).
+ * during a network session), the gameplay Chat touch target
+ * (chat_button_3ds.cpp) and the socket service under the network backend
+ * (net_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
  */
@@ -55,6 +56,19 @@ bool platform_text_editor_bottom_wanted(void);
 
 /* The live Chat touch target on the gameplay bottom screen (chat_button_3ds.cpp). */
 void platform_chat_button_draw(void);
+
+/* Socket service for the network backend (net_3ds.cpp). acquire() starts it
+ * on first use, with its buffer; release() stops it, then frees the buffer;
+ * both are safe to repeat. local_ipv4() writes the console's LAN address
+ * (false when Wi-Fi gives none). */
+bool platform_net_acquire(void);
+void platform_net_release(void);
+bool platform_net_local_ipv4(char *out, size_t out_size);
+
+/* Wall-clock milliseconds (osGetTime), which keep counting while the
+ * application is suspended by HOME or sleep; the system tick behind
+ * platform_get_ticks is not meant for that. main_3ds.cpp. */
+u64 platform_wall_ms(void);
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)

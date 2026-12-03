@@ -592,6 +592,10 @@ int main( int argc, char* argv[] )
 	while( !QuitRequested )
 #endif
 	{
+		// a network session lost while away (HOME, sleep, Wi-Fi) ends here,
+		// between frames and outside the network pump
+		NetworkCheckSession();
+
 		// process system events
 		if(!handle_events())
 			goto FAILURE;

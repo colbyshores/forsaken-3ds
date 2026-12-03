@@ -85,6 +85,7 @@ visi	forsaken_core/src/world/visi.cpp	cpp	386542d	11b4ee0 Visibility (private pa
 music_3ds	forsaken_3ds/src/audio/music_3ds.cpp	cpp	3568753	done c58f4b1	-	P2: on-device listen pending (start, loop, level change, title)	was C (platform/backend TU) until the extern "C" removal
 sound_3ds	forsaken_3ds/src/audio/sound_3ds.cpp	cpp	3568753	3a11065 SoundSystem	-	A/B REQUIRED (C->C++ front end changes codegen)	was C (platform/backend TU) until the extern "C" removal
 net_3ds	forsaken_3ds/src/net/net_3ds.cpp	cpp	e60c503	todo	-	transitive (ramqan bench tick240 = master ref); per-module A/B pending	
+enet_socket_3ds	forsaken_3ds/src/net/enet_socket_3ds.cpp	cpp	-	todo	-	new (ENet platform layer on libctru sockets; C linkage via enet.h)	
 controls_3ds	forsaken_3ds/src/platform_3ds/controls_3ds.cpp	cpp	3568753	171043b ButtonMap+RemapMenu	-	A/B REQUIRED (C->C++ front end changes codegen)	was C (platform/backend TU) until the extern "C" removal
 input_3ds	forsaken_3ds/src/platform_3ds/input_3ds.cpp	cpp	3568753	06b8c0a HidPoller (private part)	-	A/B REQUIRED (C->C++ front end changes codegen)	was C (platform/backend TU) until the extern "C" removal
 main_3ds	forsaken_3ds/src/platform_3ds/main_3ds.cpp	cpp	3568753	todo	-	A/B REQUIRED (C->C++ front end changes codegen)	was C (platform/backend TU) until the extern "C" removal
@@ -94,6 +95,8 @@ main_sdl	forsaken_pc/src/main_sdl.cpp	cpp	3568753	todo	-	n/a (not in 3DS build)	
 music_openal	forsaken_pc/src/audio/music_openal.cpp	cpp	3568753	c9efe97 MusicPlayer	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal
 sound_openal	forsaken_pc/src/audio/sound_openal.cpp	cpp	3568753	7a3ddb2 AudioDevice	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal
 input_sdl	forsaken_pc/src/input/input_sdl.cpp	cpp	3568753	todo	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal
-net_enet_2	forsaken_pc/src/net/net_enet_2.cpp	cpp	f3dbde2	todo	-	n/a (not in 3DS build)	
+net_enet_2	forsaken_core/src/net/net_enet_2.cpp	cpp	f3dbde2	todo	tests/test_net_transport.cpp	n/a (moved to core; in the 3DS build since the ARM ENet build)	
+msg_check	forsaken_core/src/net/msg_check.cpp	cpp	new	n/a (free functions)	tests/test_net_check.cpp	n/a (new; checks received messages only)	
+score_snapshot	forsaken_core/src/net/score_snapshot.cpp	cpp	new	n/a (free functions + ScoreSnapshotAssembly)	tests/test_score_snapshot.cpp	n/a (new; multiplayer late join only)	
 net_tracker	forsaken_pc/src/net/net_tracker.cpp	cpp	961da60	todo	-	n/a (not in 3DS build)	
 render_vulkan	forsaken_pc/src/rendering/render_vulkan.cpp	cpp	3568753	todo	-	n/a (not in 3DS build)	was C (platform/backend TU) until the extern "C" removal

@@ -145,6 +145,61 @@ void copy_in_my_settings( void )
 	UseShortPackets		= MyUseShortPackets;
 }
 
+char HostAddressText[ HOST_ADDRESS_TEXT_SIZE ] = "";
+
+bool ParsePortText( const char * text, int * port )
+{
+	long value = 0;
+	int digits = 0;
+	const char * c = text;
+
+	while( *c == ' ' ) c++;
+	for( ; *c >= '0' && *c <= '9'; c++ )
+	{
+		value = value * 10 + ( *c - '0' );
+		if( value > 65535 )
+			return false;
+		digits++;
+	}
+	while( *c == ' ' ) c++;
+	if( *c != 0 )
+		return false;		// anything but digits and blanks
+	if( digits == 0 )
+	{
+		*port = NETWORK_DEFAULT_PORT;
+		return true;
+	}
+	if( value < 1 )
+		return false;
+	*port = (int) value;
+	return true;
+}
+
+const char * NetworkSetupErrorText( network_return_t rv, int local_port )
+{
+	static char text[ 200 ];
+	switch( rv )
+	{
+	case NETWORK_ERROR_BIND:
+		snprintf( text, sizeof( text ), "Local UDP port %d is in use or not allowed. Pick another local port.%s",
+			local_port, local_port < 1024 ? " Ports below 1024 are normally restricted." : "" );
+		break;
+	case NETWORK_ERROR_NO_NETWORK:
+		copy_string( text, sizeof( text ), "No network. Turn on Wi-Fi and connect." );
+		break;
+	case NETWORK_ERROR_INIT:
+#ifdef __3DS__
+		copy_string( text, sizeof( text ), "Could not start networking. Is Wi-Fi on and connected?" );
+#else
+		copy_string( text, sizeof( text ), "Could not start networking." );
+#endif
+		break;
+	default:
+		copy_string( text, sizeof( text ), "Failed to setup network!" );
+	}
+	return text;
+}
+
 void StartAHostSession ( MENUITEM * Item )
 {
 	int i;
@@ -180,38 +235,33 @@ void StartAHostSession ( MENUITEM * Item )
 
 	RandomStartPosModify = (u_int16_t) ( ms * 71.42857143 );
 
-	NetCfg.local_port = atoi(local_port_str.text);
+	if( ! ParsePortText( local_port_str.text, &NetCfg.local_port ) )
+	{
+		PrintErrorMessage( "The local port must be a number from 1 to 65535 (Network Options).", 2, &MENU_NEW_CreateGame, 0 );
+		return;
+	}
 	SetGamePrefs();
 
 	rv = network_setup( &biker_name[0], NetCfg.local_port );
 
 	if( rv != NETWORK_OK )
 	{
-		char error_str[600] = "Failed to setup network!";
-		switch( rv )
-		{
-		case NETWORK_ERROR_INIT:
-			break;
-		case NETWORK_ERROR_BIND:
-			{
-				const char * str = "";
-				if( NetCfg.local_port < 1024 )
-					str = "Ports bellow 1024 are normally restricted.";
-				snprintf(error_str, sizeof( error_str ), "%s %s %s %s",
-						"The selected port is in use or invalid.",
-						str,
-						"Disable the program using the port or",
-						"select a different local port under network options." );
-			}
-			break;
-		default:
-			break;
-		}
-		PrintErrorMessage(error_str, 2, &MENU_NEW_CreateGame, 0);
+		PrintErrorMessage( NetworkSetupErrorText( rv, NetCfg.local_port ), 2, &MENU_NEW_CreateGame, 0 );
 		return;
 	}
 
 	network_host();
+
+	// what the joiners type in: this machine's LAN address and bound port
+	{
+		char ip[ 32 ] = "";
+		int port = NetCfg.local_port;
+		network_local_address( ip, sizeof( ip ), &port );
+		if( ip[0] )
+			snprintf( HostAddressText, sizeof( HostAddressText ), "LAN %s:%d", ip, port );
+		else
+			snprintf( HostAddressText, sizeof( HostAddressText ), "no LAN address, port %d", port );
+	}
 
 	NetUpdateInterval	= 60.0F / PacketsSlider.value;
 	OldPPSValue = PacketsSlider.value;
