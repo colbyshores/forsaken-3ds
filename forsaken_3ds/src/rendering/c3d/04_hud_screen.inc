@@ -101,10 +101,17 @@ void c3d_clear_bottom_screen(void)
  * Not when the app is closing (HOME -> Close Software, power off): the
  * HOME menu holds the GPU by then, so the empty frame never completes and
  * teardown hung there with the music still playing. Nothing of ours will
- * draw again, so the buffers are freed without waiting. */
+ * draw again, so the buffers are freed without waiting.
+ *
+ * The bottom-screen map's companion (automap_3ds.cpp) is level data the GPU
+ * reads from linear memory too, so it retires here as well, after the same
+ * wait, including when it is the only thing left to free. That frame also
+ * clears the bottom screen, so the released level's map is not left on it
+ * through the loading screens. */
 void c3d_release_level_cache(void)
 {
-	if (g_persist.bytes == 0)
+	bool map = automap_holds_gpu_data();
+	if (g_persist.bytes == 0 && !map)
 		return;
 	if (!aptShouldClose())
 	{
@@ -114,9 +121,23 @@ void c3d_release_level_cache(void)
 			g_frame.inFrame = false;
 		}
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+		if (map && g_frame.targetBottom)
+		{
+			C3D_RenderTargetClear(g_frame.targetBottom, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
+			C3D_FrameDrawOn(g_frame.targetBottom);
+		}
 		C3D_FrameEnd(0);
 	}
 	g_persist.free_all();
+	if (map)
+		automap_free_gpu_data();
+}
+
+/* True once the bottom pass of this frame has begun (the second stereo eye
+ * pass must not queue bottom-screen text again). */
+bool c3d_hud_bottom_done(void)
+{
+	return g_frame.hudDrawnThisFrame;
 }
 
 void c3d_hud_end_bottom(void)

@@ -89,6 +89,9 @@
 #include "util/hunk_alloc.h"
 #include "world/visi.h"
 #include "util/file_reader.h"
+#ifdef __3DS__
+#include "util/platform.h"
+#endif
 
 static void ReadSoundInfo( MLOADHEADER *m, FileReader & in );
 
@@ -1244,6 +1247,12 @@ bool PreMload( char * Filename, MLOADHEADER * Mloadheader  )
 	}
 
 	Mloadheader->OrgAddr = Buffer;
+
+#ifdef __3DS__
+	/* The bottom-screen map's companion must have been built from these
+	 * exact bytes; hand over their identity while they are in memory. */
+	automap_level_source( Buffer, File_Size );
+#endif
 
 	FileReader in( Buffer );
 	MagicNumber = in.u32();

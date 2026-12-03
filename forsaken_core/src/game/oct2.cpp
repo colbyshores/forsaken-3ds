@@ -1042,6 +1042,34 @@ int GetCurPrimAmmo( void )
 	}
 }
 
+/* The aim reticle, an in-world overlay on the game view, which the panel
+ * adds with its HUD (on 3DS: the top screen while the HUD goes to the
+ * bottom one; the bottom-screen map adds it too). */
+[[gnu::always_inline]] static inline void AddAimReticle( u_int8_t & r, u_int8_t & g, u_int8_t & b )
+{
+	if(!CurrentMenu)
+	{
+#ifdef __3DS__
+		/* Crosshair/reticle is an in-world overlay tied to the 3D
+		   camera viewport — it belongs on the stereo top screen, not
+		   the mono bottom. Temporarily clear the bottom-HUD routing
+		   so this AddScreenPolyText creates a top-screen poly. */
+
+
+		bool _was_routing = ScrPolyGetRouteBottom();
+		ScrPolySetRouteBottom(false);
+#endif
+		AddScreenPolyText(
+			(u_int16_t) 63 ,
+			(float) (viewport.X + (viewport.Width>>1)) ,
+			(float) (viewport.Y + (viewport.Height>>1)) ,
+			r, g, b, 255 );
+#ifdef __3DS__
+		ScrPolySetRouteBottom(_was_routing);
+#endif
+	}
+}
+
 void DrawSimplePanel()
 {
 	int current = 0;
@@ -1102,27 +1130,7 @@ void DrawSimplePanel()
 			top += FontHeight;
 
 			// Add Crosshair Polygon..
-			if(!CurrentMenu)
-			{
-#ifdef __3DS__
-				/* Crosshair/reticle is an in-world overlay tied to the 3D
-				   camera viewport — it belongs on the stereo top screen, not
-				   the mono bottom. Temporarily clear the bottom-HUD routing
-				   so this AddScreenPolyText creates a top-screen poly. */
-
-
-				bool _was_routing = ScrPolyGetRouteBottom();
-				ScrPolySetRouteBottom(false);
-#endif
-				AddScreenPolyText(
-					(u_int16_t) 63 ,
-					(float) (viewport.X + (viewport.Width>>1)) ,
-					(float) (viewport.Y + (viewport.Height>>1)) ,
-					r, g, b, 255 );
-#ifdef __3DS__
-				ScrPolySetRouteBottom(_was_routing);
-#endif
-			}
+			AddAimReticle( r, g, b );
 
 			// Game Clock
 			if(HudOpts.ShowClockOnHUD)
@@ -1202,7 +1210,6 @@ void DrawSimplePanel()
 		{
 			ScoreSort();
 			PrintScoreSort();
-			CheckMetKillLimit();
 		}
 
 		// show long message history
@@ -1240,6 +1247,86 @@ void DrawSimplePanel()
 			2 );
 
 }
+
+#ifdef __3DS__
+/* The bottom-screen panel while the 3DS bottom screen shows the level map
+ * (automap_3ds.h has the layout). Like DrawSimplePanel it runs in every eye
+ * pass: the aim reticle (top screen), the hit counters and the message
+ * queues, the normal queue over the top of the map and player messages
+ * above the status line. Once per frame, in the first eye pass before the
+ * bottom pass draws, it queues the status line and the map module's title
+ * and toolbar text. The status line is one row of fixed columns (8-pixel
+ * glyphs, each field sized for its largest value): shield, hull, primary
+ * and secondary weapon with ammo, then LV and the lives left in single
+ * player, or in a network game SC and this player's score as the HUD's
+ * score list shows it (kills or points, per its option), TM and the team's
+ * score in a team game. The full score list, clock and timers are on the
+ * HUD, one tap away; statistics, death and watch mode hand the bottom
+ * screen to it (automap_panel_active). */
+static void DrawMapPanel( void )
+{
+	u_int8_t r = Colourtrans[MsgColours.HUDColour][0];
+	u_int8_t g = Colourtrans[MsgColours.HUDColour][1];
+	u_int8_t b = Colourtrans[MsgColours.HUDColour][2];
+	constexpr int STATUS_Y = 194;
+	constexpr int STATUS_TOP = 188;
+
+	if( !Panel )
+		return;
+	if( !DrawPanel )
+		AddAimReticle( r, g, b );
+	if( WatchPlayerSelect.value == WhoIAm )
+	{
+		if( ShieldHit ) ShieldHit -=1;
+		if( HullHit ) HullHit -=1;
+	}
+
+	if(HudOpts.ShowMessages)
+		MessageQuePrintAll();
+	else
+	{
+		int cy = render_info.window_size.cy;
+		MessageQuePrint();
+		render_info.window_size.cy = STATUS_TOP;
+		PlayerMessageQuePrint();
+		render_info.window_size.cy = cy;
+	}
+
+	if( !automap_panel_text_due() )
+		return;
+	/* weapon names in capitals: the font's lower-case g reads as a 6 */
+	char name[ 16 ];
+	Print4x5Text( "SH", 0, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Shield, 17, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( "HU", 46, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Hull, 63, STATUS_Y, MsgColours.HUDColour );
+	copy_string( name, sizeof( name ), PrimaryNames[Ships[WhoIAm].Primary] );
+	strtoupper( name );
+	Print4x5Text( name, 93, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurPrimAmmo(), 144, STATUS_Y, MsgColours.HUDColour );
+	copy_string( name, sizeof( name ), SecondaryNames[Ships[WhoIAm].Secondary] );
+	strtoupper( name );
+	Print4x5Text( name, 182, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurSecAmmo(), 241, STATUS_Y, MsgColours.HUDColour );
+	if( MyGameStatus == STATUS_SinglePlayer )
+	{
+		Print4x5Text( "LV", 271, STATUS_Y, GRAY );
+		Printu_int16_t( (u_int16_t) Lives, 288, STATUS_Y, MsgColours.HUDColour );
+	}
+	else if( TeamGame )
+	{
+		Print4x5Text( "TM", 271, STATUS_Y, GRAY );
+		Printint16_t( (int16_t) GetTeamScoreByTeamNumber( TeamNumber[WhoIAm] ), 288, STATUS_Y, MsgColours.HUDColour );
+	}
+	else
+	{
+		Print4x5Text( "SC", 271, STATUS_Y, GRAY );
+		Printint16_t( (int16_t) ( HudOpts.ShowPlayersOnHUDbyKills ? GetKills( WhoIAm ) : GetRealScore( WhoIAm ) ),
+			288, STATUS_Y, MsgColours.HUDColour );
+	}
+	automap_draw_panel();
+}
+#endif
 
 void ReleaseLevel(void)
 {
@@ -2498,6 +2585,12 @@ char NodeName[256];
 
 	InitVisiStats( &Mloadheader );
 
+#ifdef __3DS__
+	/* The bottom-screen map's companion for this level (a level without
+	 * one plays with the full HUD). Released with the level mesh. */
+	automap_level_loaded( LevelNum );
+#endif
+
 	if ( !Bspload( (char*) &BspNames[LevelNum][0], &Bsp_Header[ 0 ] ) )
 	{
 		SeriousError = true;
@@ -3479,11 +3572,20 @@ void DrawMainGameMenu(void)
 			controls_3ds_render_overlay();
 		} else if (platform_text_editor_is_open()) {
 			/* The text editor (chat) owns the bottom screen while it is
-			 * open; the HUD returns the frame after it closes. */
+			 * open, over the map too; the panel returns the frame after
+			 * it closes. */
 			platform_text_editor_draw();
+		} else if (automap_panel_active()) {
+			/* The bottom screen shows the level map with a compact
+			 * status line instead of the full panel; its toolbar carries
+			 * the CHAT button during a network session. */
+			DrawMapPanel();
 		} else {
 			DrawSimplePanel();
 			platform_chat_button_draw();
+			/* The tab that brings the map back (once per frame). */
+			if (automap_panel_text_due())
+				automap_draw_hud_tab();
 		}
 	}
 	ScrPolySetRouteBottom(false);
@@ -3595,8 +3697,10 @@ bool RenderCurrentCameraWithMainGameMenu(void)
 	 * placement collided with the secondary-weapon name slot which
 	 * cycles through "Quantum" / "Solaris" / etc and obscured the
 	 * counter completely. */
-	/* Not over the text editor's keys: it owns the bottom screen while open. */
-	if (!platform_text_editor_is_open())
+	/* Not over the text editor's keys (it owns the bottom screen while
+	 * open), and with the map on the bottom screen the counter sits in the
+	 * map's header instead (automap_draw_panel), clear of the status line. */
+	if (!platform_text_editor_is_open() && !automap_panel_active())
 	{
 		char fps_buf[24];
 		snprintf(fps_buf, sizeof(fps_buf), "FPS:%d", forsaken_get_fps());
@@ -3614,6 +3718,9 @@ bool RenderCurrentCameraWithMainGameMenu(void)
 	RenderMainCamera2dPolys();
 	if (c3d_hud_begin_bottom())
 	{
+		/* Once per frame (the second eye pass gets false above): the
+		 * map, or the MAP tab over the full HUD, before the 2D text. */
+		automap_draw_bottom();
 		ScrPolySetDisplayMode(2);
 		RenderMainCamera2dPolys();
 		c3d_hud_end_bottom();
@@ -3677,6 +3784,12 @@ bool MainGameRender(void)
 		MainCamera.Proj = proj;
 
 		CurrentCamera = MainCamera;
+
+#ifdef __3DS__
+		/* Bottom-screen map: follow the local bike once per frame,
+		 * after this frame's game update and before the eye passes. */
+		automap_frame_update();
+#endif
 
 		HUDNames();
 		DispHUDNames();
@@ -3896,6 +4009,17 @@ bool MainGame( void )
 
 	if( MyGameStatus == STATUS_QuitCurrentGame )
 		return true;
+
+	/* The score order and the host's kill-limit rule, once per update and
+	 * whatever the HUD shows: they ran inside DrawSimplePanel, which a
+	 * hidden panel, the 3DS controls overlay and the 3DS map panel skip,
+	 * and which stereo runs once per eye. CheckMetKillLimit reads the
+	 * players by rank. */
+	if( (NamesAreLegal != 0) || IsHost )
+	{
+		ScoreSort();
+		CheckMetKillLimit();
+	}
 
 	memset( (void*) &IsGroupVisible[0] , 0 , MAXGROUPS * sizeof(u_int16_t) );
 	cral += (framelag*2.0F);

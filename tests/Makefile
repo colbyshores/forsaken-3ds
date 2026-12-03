@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -126,8 +126,20 @@ test_score_snapshot: test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp $(CO
 	$(CXX) $(CXXFLAGS) -o $@ test_score_snapshot.cpp $(CORE)/net/score_snapshot.cpp -lm
 	./test_score_snapshot
 
+# The automap companion generator (Python, synthetic fixtures; no game data).
+test_automap_gen:
+	python3 ../tools/assets/test_automap_gen.py
+
+# The 3DS companion reader (platform-independent) against companions the
+# generator writes for its fixtures.
+PLAT3DS := ../forsaken_3ds/src
+test_amap_format: test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp ../tools/assets/automap_gen.py ../tools/assets/test_automap_gen.py
+	python3 ../tools/assets/test_automap_gen.py --write-fixtures amap_fixtures
+	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp -lm
+	./test_amap_format amap_fixtures
+
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format
 	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format

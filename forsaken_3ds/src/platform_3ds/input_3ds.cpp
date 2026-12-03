@@ -23,7 +23,8 @@
  * all input and the engine sees none; buttons still held when the editor
  * closes stay hidden from the engine until released. START+SELECT requests quit on New 3DS only (on
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
- * ReadInput, not here.
+ * ReadInput, not here. The touch screen goes to the bottom-screen map
+ * (automap_handle_touch), which takes nothing else.
  */
 
 #ifdef __3DS__
@@ -37,6 +38,7 @@
 #include "platform_3ds/controls_3ds.h"
 #include "platform_3ds/keyboard_3ds.h"
 #include "platform_3ds/chat_button_3ds.h"
+#include "automap/automap_3ds.h"
 
 /* ---- globals expected by the engine ---- */
 
@@ -213,20 +215,32 @@ bool HidPoller::poll()
 			 *   input_buffer[]: edge-triggered key events queue,
 			 *     same problem — must be drained too. */
 			suppress_all();
+			/* The overlay owns the stylus too: the map drops any touch. */
+			automap_handle_touch(kDown, kHeld, touch, true);
 			return true;
 		}
 	}
 
 	/* The game-rendered text editor (keyboard_3ds.cpp) owns all input
-	 * while it is open, and the Chat touch target (chat_button_3ds.cpp)
-	 * opens it. The game sees none of the pass that closes it, nor the
-	 * buttons still held then until they are released. */
-	if (keyboard_3ds_poll(kDown, kHeld, touch) || chat_button_poll(kDown, kHeld, touch)) {
+	 * while it is open, the stylus included (the map drops any touch). Its
+	 * gameplay entry point is the map toolbar's CHAT button while the map
+	 * panel shows (automap_3ds.cpp), else the Chat touch target on the HUD
+	 * panel (chat_button_3ds.cpp). The game sees none of the pass that
+	 * closes the editor, nor the buttons still held then until they are
+	 * released. */
+	if (keyboard_3ds_poll(kDown, kHeld, touch) ||
+		(!automap_panel_active() && chat_button_poll(kDown, kHeld, touch))) {
 		if (!platform_text_editor_is_open())
 			release_mask = kHeld;
 		suppress_all();
+		automap_handle_touch(kDown, kHeld, touch, true);
 		return true;
 	}
+
+	/* Bottom-screen map: orbit / zoom / buttons on the touch screen. It
+	 * consumes only the stylus; buttons and sticks below still fly the
+	 * bike. A game menu owns input while it is up. */
+	automap_handle_touch(kDown, kHeld, touch, _3ds_is_menu_open() != 0);
 
 	/* check for quit (Start + Select together) — N3DS only.
 		 * On OG 3DS, SELECT is the nitro button so this chord would

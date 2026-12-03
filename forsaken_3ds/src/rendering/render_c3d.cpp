@@ -31,7 +31,8 @@
  * ProcTex grain: "Wall detail"), OBJECT (models, plus fragment-light Phong
  * specular: "Object shine"). For full-screen cameras visi.cpp asks for
  * scissor mode: FSSetViewPort keeps the full viewport and scissors to the
- * group's rect, so adjacent groups share one projection.
+ * group's rect, so adjacent groups share one projection. The bottom-screen
+ * level map draws in its own pass with its own shader (14_automap.inc).
  *
  * Hard-won rules: initialise GPU state (AttrInfo, TexEnv, depth, cull,
  * uniforms) explicitly, since unset registers draw nothing without
@@ -70,6 +71,9 @@ void GetRealLightAmbientWorldSpace(VECTOR *Pos, float *R, float *G, float *B, fl
 
 /* ---- shader binary (compiled from shaders/render_c3d.v.pica) ---- */
 #include "rendering/render_c3d_shbin.h"
+/* ---- the bottom-screen map's shaders (shaders/automap.{v,g}.pica) ---- */
+#include "rendering/automap_shbin.h"
+#include "automap/automap_3ds.h"
 
 /* ============================================================================
  * The rest of this translation unit is split, by concern, into the .inc slices
@@ -94,5 +98,6 @@ void GetRealLightAmbientWorldSpace(VECTOR *Pos, float *R, float *G, float *B, fl
 #include "rendering/c3d/11_textures.inc"
 #include "rendering/c3d/12_cpu_lighting.inc"
 #include "rendering/c3d/13_draw.inc"
+#include "rendering/c3d/14_automap.inc"
 
 #endif /* __3DS__ */

@@ -10,8 +10,8 @@
  * choice (controls_3ds.cpp), text entry for menu text fields (keyboard_3ds.cpp:
  * the system keyboard, or the game-rendered editor of text_editor_3ds.cpp
  * during a network session), the gameplay Chat touch target
- * (chat_button_3ds.cpp) and the socket service under the network backend
- * (net_3ds.cpp).
+ * (chat_button_3ds.cpp), the socket service under the network backend
+ * (net_3ds.cpp) and the bottom-screen level map (automap/automap_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
  */
@@ -69,6 +69,25 @@ bool platform_net_local_ipv4(char *out, size_t out_size);
  * application is suspended by HOME or sleep; the system tick behind
  * platform_get_ticks is not meant for that. main_3ds.cpp. */
 u64 platform_wall_ms(void);
+
+/* Bottom-screen level map (automap_3ds.cpp). The level hooks run outside
+ * the frame loop: automap_level_source from PreMload with the .mxv bytes
+ * (the identity its companion must match), automap_level_loaded after Mload
+ * succeeded. Once per rendered gameplay frame, before the eye passes,
+ * automap_frame_update follows the local bike. automap_panel_active says
+ * whether the bottom screen shows the map (true) or the full HUD panel;
+ * automap_panel_text_due is true in the first eye pass of a frame only, when
+ * the bottom text must be queued; automap_draw_panel queues the map's title,
+ * toolbar labels and frame counter, automap_draw_hud_tab the MAP tab over
+ * the full HUD; automap_draw_bottom draws the map inside the bottom pass. */
+void automap_level_source( const char *buf, long size );
+void automap_level_loaded( int level );
+void automap_frame_update( void );
+bool automap_panel_active( void );
+bool automap_panel_text_due( void );
+void automap_draw_panel( void );
+void automap_draw_hud_tab( void );
+void automap_draw_bottom( void );
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)

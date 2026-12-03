@@ -285,3 +285,9 @@ R7|visi.cpp|find_visible|float division in hot loop
 R7|visi.cpp|find_visible|float division in hot loop
 R7|visi.cpp|find_visible|float division inner_loop=false
 R9|build/3ds/obj/2dpolys.o|2dpolys|live VFP s-regs N > N
+R9|build/3ds/obj/collision.o|collision|live VFP s-regs N > N
+R9|build/3ds/obj/new3d.o|new3d|live VFP s-regs N > N
+R9|build/3ds/obj/primary.o|primary|live VFP s-regs N > N
+R9|build/3ds/obj/secondary.o|secondary|live VFP s-regs N > N
+R9|build/3ds/obj/title.o|title|live VFP s-regs N > N
+R9|build/3ds/obj/visi.o|visi|live VFP s-regs N > N
