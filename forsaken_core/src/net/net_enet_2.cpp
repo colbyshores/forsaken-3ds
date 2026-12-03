@@ -1428,8 +1428,9 @@ static void pump_synchers( void )
 	{
 		ENetAddress connect_address = enet_address( &packet->address );
 		ENetAddress * address = &connect_address;
-		// host tells player to connect to a new connection
-		if( ! i_am_host )
+		// host tells player to connect to a new connection (only the host may:
+		// any other peer could make this machine connect wherever it likes)
+		if( ! i_am_host && peer == host )
 		{
 			ENetPeer* new_peer;
 			network_peer_data_t * new_peer_data;
@@ -1447,18 +1448,26 @@ static void pump_synchers( void )
 				new_peer_data->id = packet->id;
 			}
 		}
-		// I'm the host
+		// I'm the host, or the sender is not
 		else
 		{
-			DebugPrintf("network: %s just told me to connect to someone but I am the host!\n",
-				address_to_str(&peer->address));
+			DebugPrintf("network security: %s told me to connect to someone but %s\n",
+				address_to_str(&peer->address), i_am_host ? "I am the host" : "they are not the host" );
 		}
 	}
 }
 
 /* NAT_PUNCH_THROUGH_LIST */
-[[gnu::always_inline]] static inline void PacketNatPunchThroughList( const p2p_punch_packet_t * packet )
+[[gnu::always_inline]] static inline void PacketNatPunchThroughList( const p2p_punch_packet_t * packet, ENetPeer *& peer )
 {
+	// only the host sends the joiner this list; from anyone else it would make
+	// this machine send datagrams to any address it names
+	if( peer != host )
+	{
+		DebugPrintf("network security: %s sent a nat punch-through list but they are not the host\n",
+			address_to_str(&peer->address));
+		return;
+	}
 	{
 		ENetAddress seen_address = enet_address( &packet->address );
 		ENetAddress * address  = &seen_address;
@@ -1547,7 +1556,7 @@ static void new_packet( ENetEvent * event )
 				PacketConnect( &record.connect, peer );
 				break;
 			case NAT_PUNCH_THROUGH_LIST: // see explanation of this in new_connection()
-				PacketNatPunchThroughList( &record.punch );
+				PacketNatPunchThroughList( &record.punch, peer );
 				break;
 			case CAPABILITIES:
 				peer_data->capabilities = record.capabilities.capabilities;

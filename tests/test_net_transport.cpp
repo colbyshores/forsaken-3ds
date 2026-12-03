@@ -18,6 +18,10 @@
  *   deferred  a joiner tears the session down from inside an event (the
  *             game does this when the host picks a level it lacks); the pump
  *             must finish safely and leave everything released.
+ *   authority CONNECT and NAT_PUNCH_THROUGH_LIST records make this machine
+ *             contact an address they name: from a peer that is not the
+ *             host they are ignored (no datagram reaches the named port);
+ *             the same punch list from the host is still followed.
  *   loss      network_session_loss: a socket that keeps failing reports
  *             SOCKET; a joiner whose host vanishes without a word (the
  *             process dies) reports ALL_PEERS once ENet times it out; a host
@@ -40,6 +44,7 @@
 #include <arpa/inet.h>
 #include "net/net.h"
 #include "net/net_enet_2.h"
+#include "net/p2p_wire.h"
 
 /* ---- glue the backend needs from the engine ---- */
 
@@ -561,6 +566,128 @@ static int role_busy( char which, int base )
 	return 0;
 }
 
+/* ---- helpers for the authority roles ---- */
+static network_player_t * player_named( const char * name )
+{
+	for( network_player_t * p = network_players.first; p; p = p->next )
+		if( !strcmp( p->name, name ) )
+			return p;
+	return nullptr;
+}
+
+/* ---- authority: X hosts, Y and Z join; Z (not the host) tries host-only records on Y ---- */
+static int listen_udp( int port )
+{
+	int fd = socket( AF_INET, SOCK_DGRAM, 0 );
+	struct sockaddr_in sin;
+	memset( &sin, 0, sizeof( sin ) );
+	sin.sin_family = AF_INET;
+	sin.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
+	sin.sin_port = htons( (uint16_t) port );
+	if( fd < 0 || bind( fd, (struct sockaddr *) &sin, sizeof( sin ) ) != 0 )
+		return -1;
+	struct timeval tv = { 0, 1000 };
+	setsockopt( fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof( tv ) );
+	return fd;
+}
+
+static int count_datagrams( int fd, double seconds )
+{
+	int n = 0;
+	char buf[ 64 ];
+	double end = now_s() + seconds;
+	while( now_s() < end )
+	{
+		network_pump();
+		if( recv( fd, buf, sizeof( buf ), 0 ) >= 0 ) n++;
+	}
+	return n;
+}
+
+static void send_record( const char * to, const void * record, size_t size )
+{
+	network_player_t * p = player_named( to );
+	if( p && p->data )
+	{
+		ENetPacket * packet = enet_packet_create( record, size, ENET_PACKET_FLAG_RELIABLE );
+		if( enet_peer_send( (ENetPeer *) p->data, 0, packet ) != 0 )
+			enet_packet_destroy( packet );
+		enet_host_flush( enet_host );
+	}
+}
+
+static int role_authority( char which, int base )
+{
+	role = which == 'X' ? "X" : which == 'Y' ? "Y" : "Z";
+	int port = base + ( which - 'X' );
+	int target = base + 3;		// Y's listener: the address the records name
+	if( which == 'Z' )
+		usleep( 700 * 1000 );	// Y is in first
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "authority: setup" );
+	if( which == 'X' )
+		network_host();
+	else if( network_join( (char *) "127.0.0.1", base ) != 1 )
+		return fail( "authority: join did not start" );
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() == 2 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() != 2 )
+		return fail( "authority: mesh did not form" );
+	pump_for( 1.0 );
+
+	p2p_punch_packet_t punch = {};
+	punch.type = NAT_PUNCH_THROUGH_LIST;
+	punch.address.host = htonl( INADDR_LOOPBACK );
+	punch.address.port = (uint16_t) target;
+	punch.connect_port = (uint16_t) target;
+	p2p_connect_packet_t connect = {};
+	connect.type = CONNECT;
+	connect.id = 9;
+	connect.address.host = htonl( INADDR_LOOPBACK );
+	connect.address.port = (uint16_t) target;
+
+	if( which == 'Z' )
+	{
+		// not the host: tell Y to connect to, and punch at, Y's own listener
+		send_record( "Y", &connect, sizeof( connect ) );
+		send_record( "Y", &punch, sizeof( punch ) );
+		pump_for( 6.0 );
+		printf( "Z: authority ok (sent CONNECT and a punch list as a non-host)\n" );
+		_exit( 0 );
+	}
+	if( which == 'X' )
+	{
+		// the host: after Z's attempt, a real punch list to Y
+		pump_for( 3.0 );
+		send_record( "Y", &punch, sizeof( punch ) );
+		pump_for( 4.0 );
+		printf( "X: authority ok\n" );
+		_exit( 0 );
+	}
+
+	// Y: nothing reaches the listener while only Z speaks; the host's list does
+	int fd = listen_udp( target );
+	if( fd < 0 )
+		return fail( "authority: listener" );
+	int from_z = count_datagrams( fd, 2.5 );
+	int from_x = count_datagrams( fd, 3.0 );
+	close( fd );
+	if( from_z != 0 )
+	{
+		printf( "Y: %d datagrams after the non-host's records\n", from_z );
+		return fail( "authority: a non-host made this machine contact an address" );
+	}
+	if( from_x == 0 )
+		return fail( "authority: the host's punch list was not followed (control)" );
+	printf( "Y: authority ok (non-host CONNECT/punch ignored: 0 datagrams; host punch list: %d)\n", from_x );
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 static int run( int count, const char * roles, int base, int (*fn)( char, int ) )
@@ -595,7 +722,7 @@ static int bind_role( char, int base ) { return role_bind( base ); }
 int main( int argc, char ** argv )
 {
 	verbose = argc > 1 && !strcmp( argv[1], "-v" );
-	int base = 41000 + ( getpid() % 400 ) * 20;
+	int base = 41000 + ( getpid() % 300 ) * 24;
 	int failures = 0;
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 
@@ -604,12 +731,13 @@ int main( int argc, char ** argv )
 	failures += run( 2, "FG", base + 6, role_deferred );
 	failures += run( 5, "SHJKL", base + 8, role_loss );
 	failures += run( 4, "PQUV", base + 13, role_busy );
+	failures += run( 3, "XYZ", base + 19, role_authority );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss and keepalive pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive and authority pass\n" );
 	return 0;
 }
