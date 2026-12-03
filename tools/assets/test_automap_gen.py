@@ -24,6 +24,9 @@ Each fixture is a tiny .mxv built here, with a known answer:
   staging tree    stage refuses a tree without the staging marker or with
                   a symlinked data/levels and skips symlinked level dirs:
                   nothing is written through a link
+  write paths     a planted .tmp symlink is replaced, not written through;
+                  --cache / --report outside the staging tree's directory
+                  or inside the tree are refused
 plus determinism, decoded positions against the source, and size bounds.
 
 Run: python3 tools/assets/test_automap_gen.py   (also `make -C tests`)
@@ -427,6 +430,39 @@ class AutomapTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(levels, 'alpha', 'alpha.amap')))
             self.assertRegex(open(report).read(), r'bravo +SKIPPED symlinked directory')
             self.assertEqual(listing(), before)
+
+    def test_stage_never_writes_through_links_or_outside(self):
+        """A planted <name>.amap.tmp symlink is replaced, not written
+        through; --cache and --report must lie beside the staging tree."""
+        import tempfile
+        good = self.doorway_level()
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            romfs = os.path.join(tmp, 'romfs')
+            levels = os.path.join(romfs, 'data', 'levels')
+            os.makedirs(os.path.join(levels, 'alpha'))
+            open(os.path.join(romfs, A.STAGING_MARKER), 'w').close()
+            with open(os.path.join(levels, 'alpha', 'alpha.mxv'), 'wb') as f:
+                f.write(good)
+            victim = os.path.join(other, 'victim')
+            with open(victim, 'wb') as f:
+                f.write(b'keep')
+            os.symlink(victim, os.path.join(levels, 'alpha', 'alpha.amap.tmp'))
+            os.symlink(victim, os.path.join(tmp, 'report.txt.tmp'))
+            msgs = []
+            self.assertEqual(A.stage(romfs, os.path.join(tmp, 'cache'), os.path.join(tmp, 'report.txt'),
+                                     log=msgs.append), 0)
+            self.assertEqual(open(victim, 'rb').read(), b'keep')
+            self.assertFalse(os.path.lexists(os.path.join(levels, 'alpha', 'alpha.amap.tmp')))
+            with open(os.path.join(levels, 'alpha', 'alpha.amap'), 'rb') as f:
+                A.decode_amap(f.read(), good)
+            for cache, report in ((os.path.join(other, 'cache'), None),
+                                  (None, os.path.join(other, 'report.txt')),
+                                  (os.path.join(romfs, 'cache'), None),
+                                  (None, os.path.join(romfs, 'data', 'report.txt')),
+                                  (None, tmp)):
+                with self.assertRaises(SystemExit):
+                    A.stage(romfs, cache, report, log=msgs.append)
+            self.assertEqual(sorted(os.listdir(other)), ['victim'])
 
 
 def write_fixtures(out_dir):
