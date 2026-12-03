@@ -2851,8 +2851,8 @@ char NodeName[256];
 	return true;
 }
 
-/* STATUS_TitleLoadGamePostStartingSinglePlayer */
-[[gnu::always_inline]] static inline void RenderStatusTitleLoadGamePostStartingSinglePlayer(  )
+/* STATUS_TitleLoadGamePostStartingSinglePlayer -- false: RenderScene returns false */
+[[gnu::always_inline]] static inline bool RenderStatusTitleLoadGamePostStartingSinglePlayer(  )
 {
 	DebugState("STATUS_TitleLoadGamePostStartingSinglePlayer\n");
 
@@ -2861,15 +2861,37 @@ char NodeName[256];
 	{
 		/* The save is truncated or damaged, and part of it may already
 		   be applied over the level. Start its level again from the
-		   beginning instead; STATUS_PostStartingSinglePlayer says why. */
+		   beginning instead; STATUS_PostStartingSinglePlayer says why.
+		   The level is loaded, so it is released here while MyGameStatus
+		   still makes ReleaseView take its level branch, the way
+		   STATUS_InGameLoadGameStartingSinglePlayer does, and then
+		   started as STATUS_StartingSinglePlayer starts one.
+		   StartASinglePlayerGame cannot be used: its
+		   STATUS_StartingSinglePlayer expects to come from the title
+		   and would release the title's data instead, loading the level
+		   again over the one still in memory. */
 		SaveGames.note_damaged_save();
-		StartASinglePlayerGame( nullptr );
-		return;
+		MenuAbort();
+		ReleaseView();
+		MyGameStatus = STATUS_PostStartingSinglePlayer;
+		GameStatus[WhoIAm] = MyGameStatus;
+		LevelNum = -1;
+		PickupState.reset_gold_bars();
+		CrystalsFound = 0;
+		GameCompleted = GameComplete::NotComplete;
+		if( !ChangeLevel() ) return( false );
+#ifdef __3DS__
+		/* Black frame after the load, as STATUS_StartingSinglePlayer
+		 * does before STATUS_PostStartingSinglePlayer. */
+		FSClearBlack();
+#endif
+		return true;
 	}
 
 
 	MyGameStatus = STATUS_SinglePlayer;
 	GameStatus[WhoIAm] = MyGameStatus;
+	return true;
 }
 
 /* STATUS_WaitingToStartTeamGame -- false: RenderScene returns false */
@@ -3291,7 +3313,8 @@ bool RenderScene( void )
 
 
 	case  STATUS_TitleLoadGamePostStartingSinglePlayer:
-		RenderStatusTitleLoadGamePostStartingSinglePlayer(  );
+		if( !RenderStatusTitleLoadGamePostStartingSinglePlayer(  ) )
+			return false;
 		break;
 
 	default:

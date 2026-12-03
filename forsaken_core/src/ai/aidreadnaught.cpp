@@ -388,7 +388,7 @@ bool AI_DREADNAUGHT( ENEMY * Enemy )
 	Output		:	Nothing
 	Notes		:	defs/n64Enemies.txt "Enemy kEnemy_Boss_DreadNaught"; the ai.*
 					booleans map to the AI_BEHAVIOUR_* bit of the same value
-					(KEX's parser in kexForsakenGame::OnGameStart @0x5bd800).
+					(KEX's parser in kexEnemyInfoDefinition::OnGameStart @0x5bd800).
 ===================================================================*/
 void DreadNaughtInitType( ENEMY_TYPES * Type )
 {
@@ -425,7 +425,13 @@ void DreadNaughtInitType( ENEMY_TYPES * Type )
 	Type->MinRange = 256.0F;
 	Type->MaxRange = 1024.0F;
 	Type->Shield = 5000;
-	Type->MoveRestrictClearTime = 45.0F;
+	/* moveRestrictClearTime 45 is in KEX 60 Hz ticks: the def loader in
+	 * kexEnemyInfoDefinition::OnGameStart divides seven fields by 1.1833
+	 * (0x5c00d8..0x5c0167) and not this one (def+0xf8), and
+	 * kexForsakenAIBrainFly::DoMovement (0x5e6950) counts brain+0xd8 down
+	 * by 1.0 a tick and reloads it from def+0xf8, so it lasts 0.75 s. The
+	 * port counts it down in 71 Hz framelag units. */
+	Type->MoveRestrictClearTime = 45.0F * ( 71.0F / 60.0F );
 	Type->Radius = 75.0F;
 	Type->PrimaryFireRate = 180.0F;
 	Type->SecondaryFireRate = 100.0F;

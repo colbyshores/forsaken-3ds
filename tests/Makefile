@@ -18,7 +18,16 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp
+
+# test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
+# enemies.cpp + compobjects.cpp) for one or two functions that need nothing
+# else. Each function and object goes in its own section and the link drops
+# every section the test does not reach, so only what the tested functions
+# use has to resolve (and must: a missing symbol still fails the link).
+# They build with EDITION_REMASTER, where the code under test lives.
+REMASTER_CXX  := -ffunction-sections -fdata-sections
+REMASTER_LINK := -Wl,--gc-sections
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -138,8 +147,17 @@ test_amap_format: test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp ../too
 	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_amap_format.cpp $(PLAT3DS)/automap/amap_format.cpp -lm
 	./test_amap_format amap_fixtures
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format
-	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+test_nodeflags: test_nodeflags.cpp $(CORE)/world/node.cpp
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -DEDITION_REMASTER -o $@ test_nodeflags.cpp $(CORE)/world/node.cpp -lm $(REMASTER_LINK)
+	./test_nodeflags
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format
+test_nodeathclamp: test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -Wno-missing-field-initializers -DEDITION_REMASTER -o $@ test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
+	./test_nodeathclamp
+
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp
+	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
+	rm -rf amap_fixtures
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp
