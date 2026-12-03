@@ -246,11 +246,20 @@ $(BUILD)/render_c3d.o: $(SHADER_HEADER) $(AMAP_SHADER_HEADER)
 # only on the next run.) A find, not a prerequisite list, because the game
 # assets contain file names with literal spaces, which make's
 # space-separated prerequisite lists cannot express.
+# Only goals that may stage run it: not the cleaning and checking goals, not
+# release itself (its sub-makes run it), and not a dry run or a question
+# (-n, -q), which must not change state; the find costs seconds on the real
+# tree.
+ROMFS_CHECK_SKIP_GOALS := clean romfs-clean release-check release-amap-check tools-fetch release
+ifeq ($(filter $(ROMFS_CHECK_SKIP_GOALS),$(MAKECMDGOALS)),)
+ifeq ($(findstring n,$(firstword -$(MAKEFLAGS)))$(findstring q,$(firstword -$(MAKEFLAGS))),)
 ifneq ($(wildcard $(ROMFS_STAMP)),)
 ifneq ($(shell find -L $(SRCDIR)/romfs \( -type f -o -type d \) -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
 $(shell rm -f $(ROMFS_STAMP))
 else ifneq ($(shell find -L $(SRCDIR)/assets/level_orderings -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
 $(shell rm -f $(ROMFS_STAMP))
+endif
+endif
 endif
 endif
 
