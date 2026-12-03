@@ -3879,7 +3879,18 @@ bool MainGame( void )
 	if( ActiveRemoteCamera || (MissileCameraActive && VideoOpts.MissileCameraEnable) )
 		AddIndirectVisible( (u_int16_t) ( ( ActiveRemoteCamera ) ? ActiveRemoteCamera->Group : SecBulls[ CameraMissile ].GroupImIn ) );
 
-	MainRoutines();
+	/* A frame with no game time (framelag 0: a menu is open in single
+	 * player, see CalculateFramelag) runs no game step; the scene is still
+	 * drawn. Remastered does the same: kexGameInstance::Tick skips the game
+	 * state's Tick while the in-game menu has the game paused. Run with no
+	 * time, the step still did everything that is not scaled by framelag:
+	 * zone "is in" mods applied every paused frame, a dying enemy whose
+	 * collision flag was set was removed, a pickup inside the ship's radius
+	 * was collected and a one-off animation past its end finished. The
+	 * trigger mods of those last three were then dropped for good by
+	 * ApplyTriggerMod's paused-frame return, soft-locking level scripts. */
+	if( framelag != 0.0F )
+		MainRoutines();
 
 	if( MyGameStatus == STATUS_QuitCurrentGame )
 		return true;
