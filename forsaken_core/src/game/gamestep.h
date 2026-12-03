@@ -12,11 +12,17 @@
  * one-off animation past its end finished; ApplyTriggerMod's paused-frame
  * return then dropped the trigger mods of the last three for good.
  *
+ * The level countdown is the one single-player timer in the step that
+ * measures the wall time since its last call (CountdownClock::update,
+ * timer_run); it is restarted on a paused frame, so the next frame with
+ * time does not take the pause off the clock.
+ *
  * Header-only, and always inlined into MainGame, so the host tests run the
  * same code.
  */
 
 #include "game/oct2.h"
+#include "rendering/screenpolys.h"
 
 void MainRoutines( void );
 
@@ -24,4 +30,6 @@ void MainRoutines( void );
 {
 	if( framelag != 0.0F )
 		MainRoutines();
+	else
+		Countdown.restart_timer();
 }
