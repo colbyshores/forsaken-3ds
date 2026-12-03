@@ -6021,8 +6021,9 @@ void InitPilotList( void )
 		// size of the pilot name
 		j = strlen( fname ) - strlen( ".txt" );
 
-		// if pilot name size is within boundaries
-		if ( j > 0 && j < MAX_PLAYER_NAME_LENGTH )
+		// if pilot name size is within boundaries and the list has room
+		// (more pilot files than MAXLISTITEMS are left out of it)
+		if ( j > 0 && j < MAX_PLAYER_NAME_LENGTH && PilotList.items < MAXLISTITEMS )
 		{
 			// set the pilot name
 			memcpy( bname, fname, j );
