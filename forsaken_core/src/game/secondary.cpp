@@ -4933,9 +4933,9 @@ static void ScatterKexDrop( VECTOR * Dir, int16_t PickupNum, int16_t & Total )
 	pickup per 50 fuel, and all the fuel goes even past the cap); the
 	stealth mantle and pickup invulnerability (lost even past the cap);
 	orbit pulsars (only the ones thrown go). Weapons past the cap stay.
-	Afterwards that timer runs for KEX_SCATTER_TIME (KEX also blocks
-	collecting pickups while it runs, kexPuppet::CheckPickups 0x0072aca0;
-	that part is not ported).
+	Afterwards that timer runs for KEX_SCATTER_TIME; while it runs the
+	ship collects no pickups (kexPuppet::CheckPickups 0x0072aca0,
+	CheckPickup through just_scattered).
 	The multiplayer-only golden pod, bounty and flag steps are left out:
 	enemies, and so this hit, only exist in single player.
 ===================================================================*/
