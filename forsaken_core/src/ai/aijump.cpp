@@ -184,8 +184,10 @@ static bool JumpCoordValid( float x )
  * negative. An airborne hop is short of its landing, because JumpDoMovement
  * lands it on the step that reaches JUMP_DURATION_TICKS, and its arc lies
  * within level range. A grounded boss keeps the last step's JumpT, which
- * may be past 75 by up to one step (framelag is capped at 10), until its
- * next hop resets it. A corrupt value must not get through: a NaN JumpT
+ * is past 75 by up to one step, until its next hop resets it. A step has no
+ * fixed limit (the framelag clamp in MainGame exists only in DEBUG_ON
+ * builds, and the 3DS build does not define it), so grounded JumpT is not
+ * bounded above. A corrupt value must not get through: a NaN JumpT
  * never lands, and MoveGroup loops forever on a NaN position, including
  * one an overflowing arc produces. */
 bool JumpStateValid( const ENEMY * Enemy )
