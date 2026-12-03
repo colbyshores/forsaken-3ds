@@ -35,11 +35,13 @@
 /* lua_common.h -- the process-wide Lua state: startup, scripts, shutdown
  *
  * lua_init (main.cpp, at startup) creates the single state L1, opens the
- * standard libraries, registers the C functions touch_file, debug and alert,
- * runs scripts/init.lua and calls its init(debug), with debug true in DEBUG_ON
- * builds. init.lua builds the global `config` table and loads
- * configs/main.txt (configs/debug.txt with DEBUG_ON) into it; lua_config.h
- * reads and writes that table. An error from init() is also written to
+ * standard libraries, registers the C functions touch_file, debug and alert
+ * (and on the 3DS user_file_path and user_file_write, platform_lua_register
+ * in util/platform.h), runs scripts/init.lua and calls its init(debug), with
+ * debug true in DEBUG_ON builds. init.lua builds the global `config` table
+ * and loads configs/main.txt (configs/debug.txt with DEBUG_ON) into it, from
+ * the SD card on the 3DS when it has a copy (scripts/config.lua);
+ * lua_config.h reads and writes that table. An error from init() is also written to
  * Logs/lua_init_error.txt. lua_shutdown closes L1 at exit and does not reset
  * it to NULL.
  *

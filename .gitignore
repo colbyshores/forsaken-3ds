@@ -177,6 +177,7 @@ tests/*
 !tests/Makefile
 !tests/*.cpp
 !tests/*.c
+!tests/*.lua
 
 # Animated banner pipeline (banner/SPEC.md): tools and build output
 /banner/.tools/

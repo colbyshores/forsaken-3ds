@@ -10,9 +10,10 @@
  *   logs/        the debug log and lua_init_error.txt
  *   a file at the game root: player.txt, the pilot file used before the
  *                player has named a pilot (DEFAULT_CONFIG_FILE, title.cpp)
- * A copy in the romfs (configs/main.txt) is the default, read while the SD
- * card has none. userfiles_3ds.cpp applies these rules to the file layer
- * (platform_user_file_path, util/platform.h).
+ * A copy in the romfs (configs/main.txt) is the default: the file layer
+ * reads it while the SD card has none, and config.lua lays the SD card
+ * copy over it. userfiles_3ds.cpp applies these rules to the file layer
+ * (platform_user_file_path, util/platform.h) and to config.lua.
  *
  * The rules here touch no file system (the caller passes the checks and
  * the folder creation in UserFileOps), so the host tests run them:

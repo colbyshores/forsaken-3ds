@@ -10,7 +10,10 @@
  * - platform_user_file_create / _commit write one safely: to a temporary
  *   file next to it, which replaces the file only once all of it is
  *   written and flushed, so a write cut short (the console switched off, a
- *   full card) leaves the previous file. write_config uses them.
+ *   full card) leaves the previous file. write_config uses them, and so
+ *   does config.lua through user_file_write.
+ * - platform_lua_register gives config.lua user_file_path (the copy of a
+ *   player file to read) and user_file_write.
  *
  * Replacing a file: rename() on the SD card (libctru 2.7.0 archive_rename)
  * calls FSUSER_RenameFile and, when the target exists, deletes it and
@@ -29,6 +32,7 @@
 #include "util/platform.h"
 #include "util/util.h"
 #include "data/file.h"
+#include "scripting/lua_api.h"
 #include "platform_3ds/userfiles_3ds.h"
 
 namespace {
@@ -78,6 +82,35 @@ bool write_paths( const char *path, char *target, char *temp )
 		&& user_file_temp_path( temp, USER_PATH_SIZE, target );
 }
 
+/* user_file_path( path ): the copy of player file path to read, the SD
+ * card's if it has one, else path (the romfs default). */
+int lua_user_file_path( lua_State *L )
+{
+	const char *path = luaL_checkstring( L, 1 );
+	lua_pushstring( L, platform_user_file_path( convert_path( path ), false ) );
+	return 1;
+}
+
+/* user_file_write( path, text ): replace player file path on the SD card
+ * with text; true if it was written. */
+int lua_user_file_write( lua_State *L )
+{
+	const char *path = luaL_checkstring( L, 1 );
+	size_t length;
+	const char *text = luaL_checklstring( L, 2, &length );
+	FILE *fp = platform_user_file_create( path );
+	bool written = false;
+
+	if( fp )
+	{
+		/* a short write sets the stream's error flag, which commit checks */
+		fwrite( text, 1, length, fp );
+		written = platform_user_file_commit( fp, path );
+	}
+	lua_pushboolean( L, written );
+	return 1;
+}
+
 } // namespace
 
 char *platform_user_file_path( char *path, bool writing )
@@ -110,4 +143,10 @@ bool platform_user_file_commit( FILE *fp, const char *path )
 		return true;
 	remove( temp );
 	return false;
+}
+
+void platform_lua_register( struct lua_State *L )
+{
+	lua_register( L, "user_file_path", lua_user_file_path );
+	lua_register( L, "user_file_write", lua_user_file_write );
 }

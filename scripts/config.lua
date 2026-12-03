@@ -27,8 +27,23 @@
 -- IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 -- POSSIBILITY OF SUCH DAMAGE.
 
+-- On the 3DS the game folder is the read-only romfs, so the settings the
+-- player changes live on the SD card: the 3DS build registers
+-- user_file_path (the copy to read: the SD card's, else the romfs file)
+-- and user_file_write (replaces the SD card copy whole, through a
+-- temporary file). The file in configs/ is then the default the SD card
+-- copy is laid over. On PC neither exists and the file in configs/ is
+-- read and written in place.
+
 function config_path(name)
 	return "configs/"..name..".txt"
+end
+
+-- Runs the config file at path with cfg as its globals. False if it is
+-- missing or does not load and run (a damaged copy).
+local function run_config_file(path, cfg)
+	local chunk = loadfile(path)
+	return chunk ~= nil and pcall(setfenv(chunk, cfg))
 end
 
 function config_load(name)
@@ -36,21 +51,44 @@ function config_load(name)
 	local path = config_path(name)
 	touch_file(path)
 	setfenv(load_file(path), cfg)()
+	if user_file_path then
+		-- 3DS: the SD card copy over the default; a damaged one is ignored
+		local card_path = user_file_path(path)
+		local card = {}
+		if card_path ~= path and run_config_file(card_path, card) then
+			for key, value in pairs(card) do
+				cfg[key] = value
+			end
+		end
+	end
 	for key, value in pairs(cfg) do
 		config[key] = value
 	end
 end
 
-function config_save(name)
-	local f = io.open(config_path(name), 'wb')
-	if not f then return end
+-- The config table as a config file: one "key = value" line per entry,
+-- in key order.
+local function config_text()
+	local lines = {}
 	for key, value in table.pairsByKeys(config) do
 		if type(value) == "string" then
-			f:write(("%s = %q\r\n"):format(key, value))
+			lines[#lines + 1] = ("%s = %q\r\n"):format(key, value)
 		else
-			f:write(key.." = "..tostring(value).."\r\n")
+			lines[#lines + 1] = key.." = "..tostring(value).."\r\n"
 		end
 	end
+	return table.concat(lines)
+end
+
+function config_save(name)
+	local path = config_path(name)
+	if user_file_write then
+		user_file_write(path, config_text())
+		return
+	end
+	local f = io.open(path, 'wb')
+	if not f then return end
+	f:write(config_text())
 	f:close()
 end
 

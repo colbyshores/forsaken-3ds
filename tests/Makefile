@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -61,7 +61,13 @@ test_userfiles: test_userfiles.cpp ../forsaken_3ds/src/platform_3ds/userfiles_3d
 	$(CXX) $(CXXFLAGS) -I../forsaken_3ds/src -o $@ test_userfiles.cpp
 	./test_userfiles
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles
+# scripts/config.lua under the host's Lua 5.1 (the PC build's library);
+# the cases are in test_config_lua.lua.
+test_config_lua: test_config_lua.cpp test_config_lua.lua config_lua_before.lua ../scripts/config.lua ../scripts/helpers.lua ../scripts/extensions.lua
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags lua5.1) -o $@ test_config_lua.cpp $(shell pkg-config --libs lua5.1)
+	./test_config_lua
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua

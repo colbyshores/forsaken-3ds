@@ -28,6 +28,8 @@
  *   path ) closes it and, if all of it was written, replaces the file with
  *   it, so a write cut short leaves the old file. On 3DS it returns true
  *   if it did; on PC it has no value, so core code does not use it.
+ * - platform_lua_register( L ) gives config.lua user_file_path and
+ *   user_file_write (on PC there are none: config.lua uses configs/).
  */
 
 
@@ -53,9 +55,11 @@ void platform_text_input_begin(const char *initial, int max_len, bool file_name)
 bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
 
 /* The player's files on the SD card (see above; userfiles_3ds.cpp). */
+struct lua_State;
 char *platform_user_file_path( char *path, bool writing );
 FILE *platform_user_file_create( const char *path );
 bool platform_user_file_commit( FILE *fp, const char *path );
+void platform_lua_register( struct lua_State *L );
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)
@@ -68,5 +72,6 @@ bool platform_user_file_commit( FILE *fp, const char *path );
 #define platform_user_file_path( path, writing )	( path )
 #define platform_user_file_create( path )			file_open( path, "w" )
 #define platform_user_file_commit( fp, path )		( (void) fclose( fp ) )
+#define platform_lua_register( L )					( (void) 0 )
 
 #endif /* __3DS__ */
