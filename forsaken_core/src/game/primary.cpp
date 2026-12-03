@@ -2852,7 +2852,13 @@ static void ManmechLightningSpend( u_int16_t i )
 		TempVector.z = ( Int_Point.z - Ships[ HitTarget ].Object.Pos.z );
 		DistToCenter = VectorLength( &TempVector );
 
+#ifdef EDITION_REMASTER
+		/* a Manmech lightning bolt sounds when it reaches the ship, not on every frame it sits there */
+		if( ( PrimBulls[i].Weapon != NME_MANMECH_LIGHTNING ) || !( PrimBulls[i].Bounces & MANMECH_BOLT_ON_TARGET ) )
+			PlayPannedSfx( SFX_ShipHit, Ships[ HitTarget ].Object.Group , &Int_Point, 0.0F );
+#else
 		PlayPannedSfx( SFX_ShipHit, Ships[ HitTarget ].Object.Group , &Int_Point, 0.0F );
+#endif
 
 		Damage = PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ];
 
