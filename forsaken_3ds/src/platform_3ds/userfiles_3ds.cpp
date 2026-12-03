@@ -1,24 +1,40 @@
 /* userfiles_3ds.cpp -- the player's files on the SD card
  *
  * The rules (which files are the player's, where they go) are in
- * userfiles_3ds.h; this file applies them to the file layer:
- * platform_user_file_path (util/platform.h) is its hook. Every helper in
- * data/file.cpp passes its path through it, so the pilot files that
- * title.cpp and config.cpp open, list and delete by their game paths are
- * found on, and written to, the SD card.
+ * userfiles_3ds.h; this file applies them:
+ *
+ * - platform_user_file_path (util/platform.h) is the file layer's hook:
+ *   every helper in data/file.cpp passes its path through it, so the pilot
+ *   files that title.cpp and config.cpp open, list and delete by their
+ *   game paths are found on, and written to, the SD card.
+ * - platform_user_file_create / _commit write one safely: to a temporary
+ *   file next to it, which replaces the file only once all of it is
+ *   written and flushed, so a write cut short (the console switched off, a
+ *   full card) leaves the previous file. write_config uses them.
+ *
+ * Replacing a file: rename() on the SD card (libctru 2.7.0 archive_rename)
+ * calls FSUSER_RenameFile and, when the target exists, deletes it and
+ * renames again. replace_file (data/file.cpp) adds the same delete-and-
+ * retry for a library that does not. Between that delete and rename the
+ * file is missing: switched off in that moment, the next start reads the
+ * default (romfs configs/main.txt, the default pilot settings), and the new
+ * copy is left whole in NAME.tmp.
  */
 #include <3ds.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "util/platform.h"
+#include "util/util.h"
+#include "data/file.h"
 #include "platform_3ds/userfiles_3ds.h"
 
 namespace {
 
-/* Room for USER_FILE_ROOT and a converted game path (convert_path keeps up
- * to 499 characters). */
+/* Room for USER_FILE_ROOT, a converted game path (convert_path keeps up
+ * to 499 characters) and USER_FILE_TEMP_SUFFIX. */
 constexpr size_t USER_PATH_SIZE = 600;
 
 bool card_exists( const char *path )
@@ -50,9 +66,48 @@ class UserPaths {
 
 UserPaths g_user_paths;
 
+/* target = the SD card path of player file path (a game path, converted
+ * here), temp = the file a new copy is written to. False when path is not
+ * a player file or the paths do not fit. */
+bool write_paths( const char *path, char *target, char *temp )
+{
+	const char *game_path = convert_path( path );
+
+	return user_file_is_player_file( game_path )
+		&& user_file_card_path( target, USER_PATH_SIZE, game_path )
+		&& user_file_temp_path( temp, USER_PATH_SIZE, target );
+}
+
 } // namespace
 
 char *platform_user_file_path( char *path, bool writing )
 {
 	return g_user_paths.resolve( path, writing );
+}
+
+FILE *platform_user_file_create( const char *path )
+{
+	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ];
+
+	if( !write_paths( path, target, temp ) )
+		return nullptr;
+	user_file_make_folders( target, CARD_OPS );
+	return fopen( temp, "w" );
+}
+
+bool platform_user_file_commit( FILE *fp, const char *path )
+{
+	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ];
+	bool written;
+
+	/* everything on the card (fsync is FSFILE_Flush) before it replaces
+	 * the old copy */
+	written = fflush( fp ) == 0 && fsync( fileno( fp ) ) == 0 && !ferror( fp );
+	written = fclose( fp ) == 0 && written;
+	if( !write_paths( path, target, temp ) )
+		return false;
+	if( written && replace_file( temp, target ) )
+		return true;
+	remove( temp );
+	return false;
 }

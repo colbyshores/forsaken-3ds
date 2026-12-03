@@ -79,6 +79,9 @@ static void test_paths( void )
 	CHECK( user_file_card_path( buf, sizeof( buf ), "pilots/bob.txt" ), "card path fits" );
 	CHECK( !strcmp( buf, "sdmc:/3ds/forsaken/pilots/bob.txt" ), "card path: %s", buf );
 
+	CHECK( user_file_temp_path( buf, sizeof( buf ), "sdmc:/3ds/forsaken/player.txt" ), "temp path fits" );
+	CHECK( !strcmp( buf, "sdmc:/3ds/forsaken/player.txt.tmp" ), "temp path: %s", buf );
+
 	/* exactly full: 19 + 11 + NUL = 31 */
 	char small[ 31 ];
 	CHECK( user_file_card_path( small, sizeof( small ), "configs/a.b" ), "exact fit" );

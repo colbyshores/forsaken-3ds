@@ -25,6 +25,9 @@
 
 constexpr char USER_FILE_ROOT[] = "sdmc:/3ds/forsaken/";
 
+/* Appended to a player file's SD path for the copy being written. */
+constexpr char USER_FILE_TEMP_SUFFIX[] = ".tmp";
+
 /* True when path names a player file (see above). An absolute path
  * (romfs:/, sdmc:/, /...), a path with "..", a folder name on its own
  * ("pilots") and the game data are not. */
@@ -63,6 +66,13 @@ inline bool user_file_join( char *dst, size_t size, const char *prefix, const ch
 inline bool user_file_card_path( char *dst, size_t size, const char *path )
 {
 	return user_file_join( dst, size, USER_FILE_ROOT, path );
+}
+
+/* dst (size bytes) = the temporary file a new copy of card_path is
+ * written to before it replaces card_path. */
+inline bool user_file_temp_path( char *dst, size_t size, const char *card_path )
+{
+	return user_file_join( dst, size, card_path, USER_FILE_TEMP_SUFFIX );
 }
 
 /* What the rules need from the file system. */

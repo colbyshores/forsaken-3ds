@@ -23,12 +23,18 @@
  *   through it). Not a player file: path itself. Writing, deleting or
  *   listing: the SD path, its folders created. Reading: the SD copy if
  *   there is one, else path. Valid until the next call.
+ * - platform_user_file_create( path ) opens a new copy of player file path
+ *   for writing (nullptr if it cannot); platform_user_file_commit( fp,
+ *   path ) closes it and, if all of it was written, replaces the file with
+ *   it, so a write cut short leaves the old file. On 3DS it returns true
+ *   if it did; on PC it has no value, so core code does not use it.
  */
 
 
 #ifdef __3DS__
 
 #include <3ds.h>
+#include <stdio.h>
 
 extern u_int32_t platform_get_ticks(void);
 extern void platform_delay(u_int32_t ms);
@@ -48,6 +54,8 @@ bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
 
 /* The player's files on the SD card (see above; userfiles_3ds.cpp). */
 char *platform_user_file_path( char *path, bool writing );
+FILE *platform_user_file_create( const char *path );
+bool platform_user_file_commit( FILE *fp, const char *path );
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)
@@ -58,5 +66,7 @@ char *platform_user_file_path( char *path, bool writing );
 
 /* PC: the player's files are used in place (see above). */
 #define platform_user_file_path( path, writing )	( path )
+#define platform_user_file_create( path )			file_open( path, "w" )
+#define platform_user_file_commit( fp, path )		( (void) fclose( fp ) )
 
 #endif /* __3DS__ */

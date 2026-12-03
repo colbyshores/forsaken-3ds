@@ -17,6 +17,7 @@
 #include "data/config.h"
 #include "util/util.h"
 #include "ui/title.h"
+#include "util/platform.h"
 
 
 typedef int (*ReadConfig)( FILE *, USERCONFIG *, char * );
@@ -1710,7 +1711,9 @@ write_config( USERCONFIG *u, char *cfg_name )
 	char axistok[MAX_JOYSTICK_AXIS][80] = { "AXISX",  "AXISY",  "AXISZ",  "AXISRX",
 											"AXISRY", "AXISRZ", "AXISS1", "AXISS2"};
 
-	f = file_open( cfg_name, "w" );
+	// a new copy that replaces the file once it is all written (on the 3DS
+	// the pilot file is on the SD card, util/platform.h)
+	f = platform_user_file_create( cfg_name );
 	if ( !f )
 		return 0;
 
@@ -1859,7 +1862,7 @@ write_config( USERCONFIG *u, char *cfg_name )
 		}
 	}
 
-	fclose( f );
+	platform_user_file_commit( f, cfg_name );
 
 	return 1;
 }
