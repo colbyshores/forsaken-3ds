@@ -573,7 +573,29 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 		FM_NMEBULLET1,										// FmSeq — Mekton bullet sprite
 		&NMEBullet_Header									// FmFrmInfo — chunky ball
 	},
-/*============================================================		{ 0.0F, 0.0F, 0.0F },								// Light green value
+/*===================================================================
+	Weapon 18, NME Pulsar Ramqan (KEX Pulsar_Ramqan)
+	Boss_Ramqan's body gun. KEX defs/primaryWeaponInfo.txt:513-538 gives
+	it damage 5/10/15 and particles/pulsar_ramqan.particle a velocity of
+	48 (the Nme Pulsar above is KEX Pulsar_Enemy: 30/31/32, velocity 32).
+	Red light and the enemy-pulsar look otherwise, as the KEX particle
+	(red RPULSE sprite, light_color {1,0,0}).
+===================================================================*/
+	{
+		{( 192.0F * GLOBAL_SCALE ),							// Speed — KEX velocity 48
+		 ( 192.0F * GLOBAL_SCALE ),
+		 ( 192.0F * GLOBAL_SCALE ) },
+		1000.0F,											// LifeCount
+		{ 13, 16, 10 },										// FireDelay
+		{ 2.0F, 4.0F, 6.0F },								// AmmoUsage
+		{ 5.0F, 10.0F, 15.0F },								// Damage — KEX damage_level1..3
+		{ PULSAR_COLRADIUS,
+		  PULSAR_COLRADIUS,
+		  PULSAR_COLRADIUS },
+		COLTYPE_Point,
+		( 1536.0F * GLOBAL_SCALE ),							// lightsize
+		{ 108.0F, 180.0F, 255.0F },							// Light red value
+		{ 0.0F, 0.0F, 0.0F },								// Light green value
 		{ 0.0F, 0.0F, 0.0F },								// Light blue value
 		FM_PULSAR,											// FmSeq
 		&Pulsar_Header										// FmFrmInfo

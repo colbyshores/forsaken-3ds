@@ -605,7 +605,8 @@ void UpdateNearestOpenNode( OBJECT * Object )
 		}
 	}
 }
-/*============================================================	Procedure	:		Save the node flags
+/*===================================================================
+	Procedure	:		Save the node flags
 	Input		:		FILE * fp
 	Output		:		FILE * fp
 	Notes		:		Trigger events 25 / 26 clear and set the disabled bit
