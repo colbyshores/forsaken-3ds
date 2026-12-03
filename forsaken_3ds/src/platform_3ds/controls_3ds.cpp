@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "platform_3ds/controls_3ds.h"
+#include "input/input.h"
 #include "ui/title.h"
 #include "rendering/text.h"
 #include "data/config.h"
@@ -156,6 +157,9 @@ void ButtonMap::apply_defaults(bool is_n3ds)
 
 	/* Sticks are not swapped by default: C-stick moves, circle pad looks. */
 	controls.swap_sticks = 0;
+	/* Reset to Default shows Invert Look Pitch Off; init() replaces this
+	 * with Legacy until the file makes a choice. */
+	controls.invert_look_pitch = LookPitchInvert::Off;
 }
 
 void ButtonMap::parse_line(char *line)
@@ -186,6 +190,8 @@ void ButtonMap::parse_line(char *line)
 		}
 	}
 	if      (strcasecmp(key, "swap_sticks") == 0) controls.swap_sticks = atoi(val) ? 1 : 0;
+	/* A malformed value leaves the earlier choice (else Legacy) in place. */
+	else if (strcasecmp(key, "invert_look_pitch") == 0) look_pitch_parse(val, &controls.invert_look_pitch);
 }
 
 void ButtonMap::init(bool is_n3ds)
@@ -195,6 +201,9 @@ void ButtonMap::init(bool is_n3ds)
 
 	defaults_is_n3ds = is_n3ds;
 	apply_defaults(is_n3ds);
+	/* No invert_look_pitch line (a file from before the option, or no
+	 * file) keeps the pilot's own look-pitch direction. */
+	controls.invert_look_pitch = LookPitchInvert::Legacy;
 
 	f = fopen(CFG_PATH, "r");
 	if (!f) return;  /* no save → defaults persist */
@@ -217,6 +226,10 @@ void ButtonMap::save() const
 		fprintf(f, "%s=%s\n", k_action_names[i], button_name(controls.button[i]));
 	}
 	fprintf(f, "swap_sticks=%d\n", controls.swap_sticks);
+	/* Only a choice the player made: Legacy stays unwritten, so the look
+	 * pitch keeps following the pilot's flag. */
+	if (controls.invert_look_pitch != LookPitchInvert::Legacy)
+		fprintf(f, "invert_look_pitch=%d\n", (int)controls.invert_look_pitch);
 	fclose(f);
 }
 
@@ -240,13 +253,16 @@ ButtonMap g_buttons;
  *
  * ROW_AIM_ASSIST adjusts Config.aim_assist_strength (0.00..1.00, 0.05
  * steps); Save & Exit persists it via write_config. ROW_SWAP toggles Swap
- * Sticks (circle pad <-> C-stick roles). All persist to controls.cfg. */
-constexpr int ROW_AIM_ASSIST  = CTRL_NUM_ACTIONS + 0;
-constexpr int ROW_SWAP        = CTRL_NUM_ACTIONS + 1;
-constexpr int ROW_RESET       = CTRL_NUM_ACTIONS + 2;
-constexpr int ROW_SAVE        = CTRL_NUM_ACTIONS + 3;
-constexpr int ROW_CANCEL      = CTRL_NUM_ACTIONS + 4;
-constexpr int MENU_ROWS       = CTRL_NUM_ACTIONS + 5;
+ * Sticks (circle pad <-> C-stick roles). ROW_INVERT_PITCH toggles Invert
+ * Look Pitch (LEFT = Off, RIGHT = On). The stick rows persist to
+ * controls.cfg. */
+constexpr int ROW_AIM_ASSIST   = CTRL_NUM_ACTIONS + 0;
+constexpr int ROW_SWAP         = CTRL_NUM_ACTIONS + 1;
+constexpr int ROW_INVERT_PITCH = CTRL_NUM_ACTIONS + 2;
+constexpr int ROW_RESET        = CTRL_NUM_ACTIONS + 3;
+constexpr int ROW_SAVE         = CTRL_NUM_ACTIONS + 4;
+constexpr int ROW_CANCEL       = CTRL_NUM_ACTIONS + 5;
+constexpr int MENU_ROWS        = CTRL_NUM_ACTIONS + 6;
 
 /* The aim-assist row reads/writes the USERCONFIG value the engine uses at
  * runtime; write_config persists it to the main config file
@@ -269,8 +285,22 @@ void aim_assist_adjust(float delta)
 	player_config->aim_assist_strength = v;
 }
 
+/* The pilot's own inverted flag on the look pitch axis (the 3DS virtual
+ * stick's Y axis): what the look pitch follows while the choice is Legacy. */
+bool look_pitch_legacy_inverted(void)
+{
+	return JoystickInfo[0].Axis[AXIS_YAxis].inverted;
+}
+
+/* Whether the look pitch is inverted, as the Invert Look Pitch row shows it. */
+bool look_pitch_shown_inverted(const controls_3ds_t &c)
+{
+	return look_pitch_inverted(c.invert_look_pitch, look_pitch_legacy_inverted());
+}
+
 /* The rebind menu's state (one instance, g_menu). open() snapshots the
- * bindings and aim assist so Cancel / B can restore them. */
+ * bindings, the stick options and aim assist so Cancel / B can restore
+ * them. */
 class RemapMenu {
 	public:
 	void open();
@@ -294,6 +324,9 @@ class RemapMenu {
 /* Rows that fit on the 240px bottom screen below the 3-line header. */
 constexpr int MENU_VISIBLE = 20;
 
+/* Label column width: the longest label, "Invert Look Pitch". */
+constexpr int LABEL_W = 17;
+
 const char *on_off(int v) { return v ? "ON" : "OFF"; }
 
 /* Build the "label value" text for one menu row (no selection marker). */
@@ -301,15 +334,18 @@ void format_row(int row, char *buf, size_t n)
 {
 	const controls_3ds_t &c = g_buttons.get();
 	if (row < CTRL_NUM_ACTIONS) {
-		snprintf(buf, n, "%-15s %s", k_action_labels[row], button_name(g_buttons.button(row)));
+		snprintf(buf, n, "%-*s %s", LABEL_W, k_action_labels[row], button_name(g_buttons.button(row)));
 		return;
 	}
 	switch (row) {
 	case ROW_AIM_ASSIST:
-		snprintf(buf, n, "%-15s <%3d%%>", "Aim Assist", (int)(aim_assist_current() * 100.0F + 0.5F));
+		snprintf(buf, n, "%-*s <%3d%%>", LABEL_W, "Aim Assist", (int)(aim_assist_current() * 100.0F + 0.5F));
 		break;
 	case ROW_SWAP:
-		snprintf(buf, n, "%-15s %s", "Swap Sticks", on_off(c.swap_sticks));
+		snprintf(buf, n, "%-*s %s", LABEL_W, "Swap Sticks", on_off(c.swap_sticks));
+		break;
+	case ROW_INVERT_PITCH:
+		snprintf(buf, n, "%-*s %s", LABEL_W, "Invert Look Pitch", on_off(look_pitch_shown_inverted(c)));
 		break;
 	case ROW_RESET:  snprintf(buf, n, "[RESET TO DEFAULT]"); break;
 	case ROW_SAVE:   snprintf(buf, n, "[SAVE & EXIT]");       break;
@@ -325,6 +361,9 @@ void adjust_row(int row, int dir)
 	switch (row) {
 	case ROW_AIM_ASSIST:  aim_assist_adjust(dir * AIM_ASSIST_STEP); break;
 	case ROW_SWAP:        c.swap_sticks = dir > 0 ? 1 : 0; break;
+	case ROW_INVERT_PITCH:
+		c.invert_look_pitch = dir > 0 ? LookPitchInvert::On : LookPitchInvert::Off;
+		break;
 	default: break;   /* action rows and the reset/save/cancel rows */
 	}
 }
@@ -402,6 +441,11 @@ bool RemapMenu::handle_input(u32 kDown)
 			rebinding = true;
 		} else if (selected == ROW_SWAP) {
 			g_buttons.edit().swap_sticks ^= 1;
+		} else if (selected == ROW_INVERT_PITCH) {
+			/* Flip what the row shows, as an explicit choice (also
+			 * from Legacy, where it shows the pilot's own flag). */
+			controls_3ds_t &c = g_buttons.edit();
+			c.invert_look_pitch = look_pitch_toggled(c.invert_look_pitch, look_pitch_legacy_inverted());
 		} else if (selected == ROW_RESET) {
 			/* Restore platform defaults; stay in the menu so the
 			 * change is visible. Persists only on Save & Exit. */
@@ -463,6 +507,7 @@ u32 controls_3ds_button(controls_action_t action)
 }
 
 int controls_3ds_swap_sticks(void)     { return g_buttons.get().swap_sticks; }
+LookPitchInvert controls_3ds_look_pitch_invert(void) { return g_buttons.get().invert_look_pitch; }
 
 bool controls_3ds_menu_is_open(void) { return g_menu.is_open(); }
 void controls_3ds_render_overlay(void) { g_menu.render(); }

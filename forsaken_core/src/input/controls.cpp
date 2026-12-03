@@ -4,6 +4,8 @@
 #include "game/debugview.h"
 
 #include "input/input.h"
+#include "input/look_pitch.h"
+#include "util/platform.h"
 #include "game/oct2.h"
 /* Definitions for input.h externs (were tentative definitions in the header;
    illegal as C++ TUs now include input.h). controls.cpp is the owner. */
@@ -965,9 +967,17 @@ void ReadJoystickInput(SHIPCONTROL *ctrl, int joysticknum)
 {
 	int  ShipAction, axis;
 	float amount;
+	bool look_pitch_axis;
 
 	JOYSTICKAXIS *joyaxis;
 
+	/* The 3DS controls overlay's Invert Look Pitch choice (look_pitch.h).
+	 * PC has none: Legacy keeps every axis on its own inverted flag. */
+#ifdef __3DS__
+	const LookPitchInvert look_pitch = controls_3ds_look_pitch_invert();
+#else
+	constexpr LookPitchInvert look_pitch = LookPitchInvert::Legacy;
+#endif
 
 	if( joysticknum >= Num_Joysticks )
 		return;
@@ -996,8 +1006,12 @@ void ReadJoystickInput(SHIPCONTROL *ctrl, int joysticknum)
 			if ( joyaxis->fine )
 				amount *= (float) fabsf( amount );
 
-			/* if the axis is inverted */
-			if ( joyaxis->inverted )
+			/* if the axis is inverted; the 3DS look stick's pitch (the
+			 * virtual stick's Y axis, whichever physical stick feeds it)
+			 * follows the Invert Look Pitch choice instead, except in
+			 * slide mode where the axis moves the ship vertically */
+			look_pitch_axis = ( joysticknum == 0 && axis == AXIS_YAxis && ShipAction == SHIPACTION_RotateUp );
+			if ( joy_axis_negate( joyaxis->inverted, look_pitch_axis, ctrl->slide_mode, look_pitch ) )
 				amount  = -amount;
 
 			/* perform the action */
