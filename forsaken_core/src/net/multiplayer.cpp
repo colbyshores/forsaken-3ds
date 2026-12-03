@@ -185,11 +185,11 @@ const char * NetworkSetupErrorText( network_return_t rv, int local_port )
 			local_port, local_port < 1024 ? " Ports below 1024 are normally restricted." : "" );
 		break;
 	case NETWORK_ERROR_NO_NETWORK:
-		copy_string( text, sizeof( text ), "No network. Turn Wi-Fi on and connect to an access point." );
+		copy_string( text, sizeof( text ), "No network. Turn on Wi-Fi and connect." );
 		break;
 	case NETWORK_ERROR_INIT:
 #ifdef __3DS__
-		copy_string( text, sizeof( text ), "Could not start networking. Check that Wi-Fi is on and connected." );
+		copy_string( text, sizeof( text ), "Could not start networking. Is Wi-Fi on and connected?" );
 #else
 		copy_string( text, sizeof( text ), "Could not start networking." );
 #endif
