@@ -645,15 +645,16 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 	40 frames with a white light (intensity 0.5, scale 384) and a
 	lightning trail. KEX applies a per-tick speed once per 60 Hz tick
 	and the 1998 tables once per 71 Hz framelag unit, so the speed is
-	kept as written (100 world units) and the 40 ticks become
-	40 x 71/60 framelag units. The hit and damage rules are in the
+	kept as written (100 world units), and so is the life: KEX's data
+	keeps the 1998 life counts unchanged (laser and enemy lightning 12,
+	pyrolite 64, pulsar 1000). The hit and damage rules are in the
 	"Manmech lightning" section below.
 ===================================================================*/
 	{
 		{( 400.0F * GLOBAL_SCALE ),							// Speed — KEX velocity 100
 		 ( 400.0F * GLOBAL_SCALE ),
 		 ( 400.0F * GLOBAL_SCALE ) },
-		( 40.0F * 71.0F / 60.0F ),							// LifeCount — KEX frames 40
+		40.0F,												// LifeCount — KEX frames 40, as written
 		{ 26, 22, 18 },										// FireDelay — KEX fireDelay
 		{ 2.0F, 4.0F, 6.0F },								// AmmoUsage
 		{ 2.0F, 2.0F, 2.0F },								// Damage — KEX damage_level1..3
@@ -1579,16 +1580,26 @@ void PrimaryWeapons::fire()
 	  laser one, 1.25 - dist/2560/2 (0.75 from 2560 on), of the distance
 	  from the particle, now at its hit point, to the ship's centre.
 	  Enemies and missiles take it without the falloff.
-	Here the hit test runs once per frame with KEX's sphere test
-	(ManmechLightningHitShip), and one KEX tick is one framelag unit, as
-	the weapon table takes KEX's per-tick speed: a frame's hit counts the
-	frame's ticks from the one whose step reaches the hit point. Enemies
-	use the 1998 test, so a bolt stuck on an enemy may go on through it.
-	A bolt that reaches a wall stays drawn there (Bounces set, no more
-	hits) for the rest of its life, as KEX's lightning trail does.
+	- Life: kexParticle::InternalTick (0x711f40) moves the particle,
+	  then takes 1 off its life (0x71236a); CheckExpire (0x710fa0)
+	  removes it only when the life is below 0. A 40-frame bolt so makes
+	  41 moves, and on a still ship 42 - ceil(reach / 100) hits, reach
+	  being the distance it flies to the ship's surface.
+	Here one KEX tick is one framelag unit, as the weapon table takes
+	KEX's per-tick speed and life as written. The bolt lives 41 units
+	(init_one adds the 41st move to the table's 40), a frame moves it
+	and counts its hits over at most the life left (TimeCount), and the
+	frame in which it reaches a ship counts from the start of the move
+	that reached it, as KEX hits on that whole move. The hit test runs
+	once per frame with KEX's sphere test (ManmechLightningHitShip).
+	Enemies use the 1998 test, so a bolt stuck on an enemy may go on
+	through it. A bolt that reaches a wall stays drawn there, without
+	hitting, for the rest of its life, as KEX's lightning trail does.
 ===================================================================*/
 constexpr auto MANMECH_LIGHTNING_SUBDIVISION = ( 256.0F * GLOBAL_SCALE );	// bolt segment length
 constexpr auto MANMECH_LIGHTNING_HALFWIDTH = ( 48.0F * GLOBAL_SCALE );		// KEX lightning_trail: edges +-6 x scale 2
+constexpr u_int16_t MANMECH_BOLT_SPENT = 1;		// Bounces: it reached a wall, only its drawing is left
+constexpr u_int16_t MANMECH_BOLT_ON_TARGET = 2;	// Bounces: it was on a ship or an enemy last frame
 
 /* the ship this frame's step hits, KEX's way (kexSphere::Intersect without bInside): the sphere's
  * centre must be ahead of the bolt and the entry point no further than the step, which a bolt already
@@ -1642,13 +1653,16 @@ static u_int16_t ManmechLightningHitShip( u_int16_t i, VECTOR * Dir, float Lengt
 /* the damage of this frame's hit at HitPoint. FromCentre (HitPoint - the ship's centre) gives the
  * laser falloff; nullptr (an enemy, a missile) none. KEX's hit point on a ship is always the entry
  * point on its sphere (radius 75, as SHIP_RADIUS), also when the bolt starts the tick inside it, so
- * the distance is taken as at least the radius. One KEX hit per tick, one tick per framelag unit:
- * the frame counts its ticks from the one whose step reaches HitPoint. */
-static float ManmechLightningDamage( u_int16_t i, float Damage, VECTOR * HitPoint, VECTOR * FromCentre )
+ * the distance is taken as at least the radius. One KEX hit per move: a frame counts its moves
+ * (TimeCount, at most the life left); the frame that reaches a target counts from the start of the
+ * move that reached it; a missile the bolt passes through counts the frame's moves. */
+static float ManmechLightningDamage( u_int16_t i, float Damage, VECTOR * HitPoint, VECTOR * FromCentre, bool PassThrough )
 {
 	VECTOR	Ahead;
 	float	Dist;
 	float	Ticks;
+	float	Age;
+	float	MoveStart;
 
 	if( FromCentre )
 	{
@@ -1660,13 +1674,23 @@ static float ManmechLightningDamage( u_int16_t i, float Damage, VECTOR * HitPoin
 	Damage *= ( 1.0F / 3.0F );
 	Damage /= 1.1833333F;
 
-	Ahead.x = ( HitPoint->x - PrimBulls[ i ].Pos.x );
-	Ahead.y = ( HitPoint->y - PrimBulls[ i ].Pos.y );
-	Ahead.z = ( HitPoint->z - PrimBulls[ i ].Pos.z );
-	Dist = DotProduct( &Ahead, &PrimBulls[ i ].Dir );
-	Ticks = framelag;
-	if( Dist > 0.0F ) Ticks -= ( Dist / PrimBulls[ i ].Speed );
-	if( Ticks < 0.0F ) Ticks = 0.0F;
+	Ticks = PrimBulls[ i ].TimeCount;
+	if( !PassThrough && !( PrimBulls[ i ].Bounces & MANMECH_BOLT_ON_TARGET ) )
+	{
+		/* its age at the frame's start: the life it began with (the table's 40 + 1, init_one) less the
+		 * life it had then (LifeCount already lost this frame's TimeCount) */
+		Age = ( PrimaryWeaponAttribs[ NME_MANMECH_LIGHTNING ].LifeCount + 1.0F ) - ( PrimBulls[ i ].LifeCount + PrimBulls[ i ].TimeCount );
+		Ahead.x = ( HitPoint->x - PrimBulls[ i ].Pos.x );
+		Ahead.y = ( HitPoint->y - PrimBulls[ i ].Pos.y );
+		Ahead.z = ( HitPoint->z - PrimBulls[ i ].Pos.z );
+		Dist = DotProduct( &Ahead, &PrimBulls[ i ].Dir );
+		MoveStart = Age;
+		if( Dist > 0.0F ) MoveStart += ( Dist / PrimBulls[ i ].Speed );		// its age on reaching HitPoint ...
+		MoveStart = ceilf( MoveStart ) - 1.0F;								// ... and the start of that move
+		if( MoveStart < 0.0F ) MoveStart = 0.0F;
+		Ticks = ( Age + PrimBulls[ i ].TimeCount ) - MoveStart;
+		if( Ticks < 0.0F ) Ticks = 0.0F;
+	}
 	return( Damage * Ticks );
 }
 
@@ -1845,6 +1869,7 @@ static void ManmechLightningStick( u_int16_t i, VECTOR * HitPoint )
 	Move.z = ( HitPoint->z - PrimBulls[i].Pos.z );
 	PrimBulls[i].GroupImIn = MoveGroup( &Mloadheader, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &Move );
 	PrimBulls[i].Pos = *HitPoint;
+	PrimBulls[i].Bounces |= MANMECH_BOLT_ON_TARGET;
 	ManmechLightningBolt( i, true );
 }
 
@@ -1860,7 +1885,7 @@ static void ManmechLightningSpend( u_int16_t i )
 	PrimBulls[i].Pos.x = PrimBulls[i].ColPoint.x;
 	PrimBulls[i].Pos.y = PrimBulls[i].ColPoint.y;
 	PrimBulls[i].Pos.z = PrimBulls[i].ColPoint.z;
-	PrimBulls[i].Bounces = 1;
+	PrimBulls[i].Bounces = MANMECH_BOLT_SPENT;
 	CreateSparks( (VECTOR *) &PrimBulls[i].ColPoint, (VECTOR *) &PrimBulls[i].ColPointNormal, PrimBulls[i].GroupImIn );
 	ManmechLightningBolt( i, false );
 }
@@ -1925,7 +1950,7 @@ static void ManmechLightningSpend( u_int16_t i )
 
 #ifdef EDITION_REMASTER
 		case NME_MANMECH_LIGHTNING:					/* passes through a missile or mine; no falloff off a ship */
-			Damage = ManmechLightningDamage( i, Damage, &MInt_Point, nullptr );
+			Damage = ManmechLightningDamage( i, Damage, &MInt_Point, nullptr, true );
 			break;
 #endif
 		}
@@ -2318,7 +2343,7 @@ static void ManmechLightningSpend( u_int16_t i )
 
 #ifdef EDITION_REMASTER
 	case NME_MANMECH_LIGHTNING:						/* TempVector is still hit point - ship centre */
-		Damage = ManmechLightningDamage( i, Damage, &Int_Point, &TempVector );
+		Damage = ManmechLightningDamage( i, Damage, &Int_Point, &TempVector, false );
 		break;
 #endif
 	}
@@ -2783,7 +2808,7 @@ static void ManmechLightningSpend( u_int16_t i )
 		}
 
 #ifdef EDITION_REMASTER
-		if( PrimBulls[ i ].Weapon == NME_MANMECH_LIGHTNING ) Damage = ManmechLightningDamage( i, Damage, &EInt_Point, nullptr );
+		if( PrimBulls[ i ].Weapon == NME_MANMECH_LIGHTNING ) Damage = ManmechLightningDamage( i, Damage, &EInt_Point, nullptr, false );
 #endif
 		if( DistToCenter >= ( EnemyTypes[ HitEnemy->Type ].Radius + 1.0F ) ) Damage = ( Damage / 10.0F ) * framelag;
 
@@ -3280,7 +3305,11 @@ static void ManmechLightningSpend( u_int16_t i )
 		}
 	}
 #ifdef EDITION_REMASTER
-	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) ManmechLightningBolt( i, false );
+	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )
+	{
+		PrimBulls[i].Bounces &= (u_int16_t) ~MANMECH_BOLT_ON_TARGET;		/* it moved: no longer on a target */
+		ManmechLightningBolt( i, false );
+	}
 #endif
 }
 
@@ -3330,13 +3359,17 @@ void PrimaryWeapons::process()
 		if (PrimBulls[i].LifeCount > 0.0F)
 		{
 			/* @vfp-exempt R3 — protected hit set: swept-window/lethality compare; integerizing changes gameplay. measured n/a. Verified 2026-10-25. */
+#ifdef EDITION_REMASTER
+			if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )		/* this frame's moves: at most the life left */
+				PrimBulls[i].TimeCount = ( PrimBulls[i].LifeCount < NewFramelag ) ? PrimBulls[i].LifeCount : NewFramelag;
+#endif
 			PrimBulls[i].LifeCount -= NewFramelag; //framelag;
 			if( PrimBulls[i].LifeCount < 0.0F ) PrimBulls[i].LifeCount = 0.0F;
 
 			PrimBullWeaponFX( i, TempVector, NewFramelag );
 
 #ifdef EDITION_REMASTER
-			if( ( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) && PrimBulls[i].Bounces )
+			if( ( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) && ( PrimBulls[i].Bounces & MANMECH_BOLT_SPENT ) )
 			{
 				ManmechLightningBolt( i, false );		/* spent at a wall: only its bolt is left */
 				goto loop;
@@ -3365,6 +3398,9 @@ void PrimaryWeapons::process()
 			}
 
 			Speed = ( PrimBulls[ i ].Speed * NewFramelag ); //framelag );
+#ifdef EDITION_REMASTER
+			if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) Speed = ( PrimBulls[ i ].Speed * PrimBulls[ i ].TimeCount );
+#endif
 			NewPos.x = PrimBulls[ i ].Pos.x + ( PrimBulls[ i ].Dir.x * Speed );
 			NewPos.y = PrimBulls[ i ].Pos.y + ( PrimBulls[ i ].Dir.y * Speed );
 			NewPos.z = PrimBulls[ i ].Pos.z + ( PrimBulls[ i ].Dir.z * Speed );
@@ -5518,6 +5554,8 @@ u_int16_t PrimaryWeapons::init_one( u_int16_t OwnerType, u_int16_t OwnerID, u_in
 			===================================================================*/
 		case NME_MANMECH_LIGHTNING:
 			PrimBulls[i].ColStart = PrimBulls[i].Pos;	/* the bolt is drawn from here (ManmechLightningBolt) */
+			PrimBulls[i].LifeCount += 1.0F;				/* KEX's 41st move: it expires only below 0 (CheckExpire) */
+			PrimBulls[i].TimeCount = 0.0F;
 
 			PlayPannedSfx( SFX_Laser, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, 0.0F );
 
