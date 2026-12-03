@@ -2613,7 +2613,9 @@ FILE * BGObjectState::save( FILE * fp )
 	Input		:	FILE	*	File Pointer
 	Output		:	FILE	*	Updated File Pointer (nullptr, closed, when
 								the file ends early or holds a list index
-								outside BGObjects)
+								outside BGObjects, a trigger-mod index outside
+								TrigMods, an object Index other than its slot
+								or a ModelIndex outside Models)
 	Notes		:	The list heads and links are applied only after every
 					record has been read, so a refused file never leaves a
 					list pointer built from a failed read: the level's
@@ -2629,6 +2631,8 @@ FILE * BGObjectState::restore( FILE * fp )
 
 	auto index_ok = []( u_int16_t Index ) { return ( Index == INDEX_NONE ) || ( Index < MAXBGOBJECTS ); };
 	auto object_at = []( u_int16_t Index ) { return ( Index != INDEX_NONE ) ? &BGObjects[ Index ] : nullptr; };
+	auto trigmod_ok = []( int16_t Mod ) { return ( Mod == -1 ) || ( ( Mod >= 0 ) && ( Mod < NumOfTrigMods ) ); };
+	auto trigmod_at = []( int16_t Mod ) { return ( Mod != -1 ) ? &TrigMods[ Mod ] : nullptr; };
 
 	if( fp )
 	{
@@ -2701,16 +2705,6 @@ FILE * BGObjectState::restore( FILE * fp )
 			file_read( &BGObjects[ i ].ShotTrigMod, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].BumpTrigMod, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].EndTrigMod, sizeof( int16_t ), 1, fp );
-			if( BGObjects[ i ].OpenTrigMod == -1 ) BGObjects[ i ].OpenTrigModPtr = nullptr;
-			else BGObjects[ i ].OpenTrigModPtr = &TrigMods[ BGObjects[ i ].OpenTrigMod ];
-			if( BGObjects[ i ].CloseTrigMod == -1 ) BGObjects[ i ].CloseTrigModPtr = nullptr;
-			else BGObjects[ i ].CloseTrigModPtr = &TrigMods[ BGObjects[ i ].CloseTrigMod ];
-			if( BGObjects[ i ].ShotTrigMod == -1 ) BGObjects[ i ].ShotTrigModPtr = nullptr;
-			else BGObjects[ i ].ShotTrigModPtr = &TrigMods[ BGObjects[ i ].ShotTrigMod ];
-			if( BGObjects[ i ].BumpTrigMod == -1 ) BGObjects[ i ].BumpTrigModPtr = nullptr;
-			else BGObjects[ i ].BumpTrigModPtr = &TrigMods[ BGObjects[ i ].BumpTrigMod ];
-			if( BGObjects[ i ].EndTrigMod == -1 ) BGObjects[ i ].EndTrigModPtr = nullptr;
-			else BGObjects[ i ].EndTrigModPtr = &TrigMods[ BGObjects[ i ].EndTrigMod ];
 			file_read( &BGObjects[ i ].Locked, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].OpenedBy, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].DestroyAtEnd, sizeof( int16_t ), 1, fp );
@@ -2738,11 +2732,21 @@ FILE * BGObjectState::restore( FILE * fp )
 			for( l = 0; l < 4; l++ )
 				file_read( &Links[ i ][ l ], sizeof( u_int16_t ), 1, fp );
 			if( !file_read_ok( fp ) || !index_ok( Links[ i ][ 0 ] ) || !index_ok( Links[ i ][ 1 ] ) ||
-				!index_ok( Links[ i ][ 2 ] ) || !index_ok( Links[ i ][ 3 ] ) )
+				!index_ok( Links[ i ][ 2 ] ) || !index_ok( Links[ i ][ 3 ] ) ||
+				!trigmod_ok( BGObjects[ i ].OpenTrigMod ) || !trigmod_ok( BGObjects[ i ].CloseTrigMod ) ||
+				!trigmod_ok( BGObjects[ i ].ShotTrigMod ) || !trigmod_ok( BGObjects[ i ].BumpTrigMod ) ||
+				!trigmod_ok( BGObjects[ i ].EndTrigMod ) ||
+				( BGObjects[ i ].Index != i ) ||
+				( ( BGObjects[ i ].ModelIndex != INDEX_NONE ) && ( BGObjects[ i ].ModelIndex >= MAXNUMOFMODELS ) ) )
 			{
 				fclose( fp );
 				return( nullptr );
 			}
+			BGObjects[ i ].OpenTrigModPtr = trigmod_at( BGObjects[ i ].OpenTrigMod );
+			BGObjects[ i ].CloseTrigModPtr = trigmod_at( BGObjects[ i ].CloseTrigMod );
+			BGObjects[ i ].ShotTrigModPtr = trigmod_at( BGObjects[ i ].ShotTrigMod );
+			BGObjects[ i ].BumpTrigModPtr = trigmod_at( BGObjects[ i ].BumpTrigMod );
+			BGObjects[ i ].EndTrigModPtr = trigmod_at( BGObjects[ i ].EndTrigMod );
 		}
 
 		FirstBGObjectUsed = object_at( Heads[ 0 ] );
