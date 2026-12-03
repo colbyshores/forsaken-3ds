@@ -9306,7 +9306,10 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].CompCollision, sizeof( Enemies[i].CompCollision ), 1, fp );
 
 		if( !Object_Load( fp, &Enemies[i].Object ) )
+		{
+			fclose( fp );	/* InGameLoad leaves it to Enemy_Load */
 			return false;
+		}
 
 		file_read( &Enemies[i].Type, sizeof( Enemies[i].Type ), 1, fp );
 		file_read( &Enemies[i].AIMoveFlags, sizeof( Enemies[i].AIMoveFlags ), 1, fp );
