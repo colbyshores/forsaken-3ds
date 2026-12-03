@@ -73,6 +73,10 @@ void c3d_automap_draw( const AutomapFrame &frame );
  * stereo eye must not queue bottom text again). */
 bool c3d_hud_bottom_done( void );
 
+/* Renderer: linear memory for the companion, or nullptr when taking it
+ * would leave less than the renderer's linear reserve free. */
+void *c3d_automap_alloc( size_t bytes );
+
 /* Module -> renderer boundary: the map's linear data, which only
  * c3d_release_level_cache may free (after the GPU has finished with it). */
 bool automap_holds_gpu_data( void );

@@ -504,3 +504,15 @@ void c3d_automap_draw( const AutomapFrame &frame )
 	g_amapgpu.draw( frame );
 	automap_restore_state();
 }
+
+/* Linear memory for a level's map companion. The map is optional, like the
+ * wall cache (02_level_cache.inc), so it gets the same rule: refused unless
+ * PERSIST_LINEAR_RESERVE stays free afterwards, for what the level loads
+ * later (water, sound buffers) and for the wall cache itself. The caller
+ * then plays the level without a map. */
+void *c3d_automap_alloc( size_t bytes )
+{
+	if( linearSpaceFree() < bytes + PERSIST_LINEAR_RESERVE )
+		return nullptr;
+	return linearAlloc( bytes );
+}

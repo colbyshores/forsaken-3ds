@@ -7,7 +7,9 @@
  * the companion must have been built from. After Mload succeeds,
  * automap_level_loaded reads data/levels/<short>/<short>.amap once into
  * linear memory, validates all of it (amap::parse) and flushes it for the
- * GPU. Any failure -- missing file, short read, no memory, a companion of
+ * GPU. The map is optional: it takes linear memory only if the renderer's
+ * reserve (PERSIST_LINEAR_RESERVE) stays free for what the level loads
+ * later. Any failure -- missing file, short read, no room, a companion of
  * another level file -- leaves the map unavailable: the bottom screen shows
  * the original HUD with a NO MAP tab and the match goes on. The linear data
  * is freed only by c3d_release_level_cache (ReleaseMloadheader), after the
@@ -281,10 +283,11 @@ void Automap::load( int level )
 		DebugPrintf( "automap: no companion for %s\n", ShortLevelNames[ level ] );
 		return;
 	}
-	file = (unsigned char *)linearAlloc( (size_t)size );
+	/* Optional data: only if the renderer's linear reserve stays free. */
+	file = (unsigned char *)c3d_automap_alloc( (size_t)size );
 	if( !file )
 	{
-		DebugPrintf( "automap: no linear memory for %ld bytes\n", size );
+		DebugPrintf( "automap: %s: no room for %ld bytes in linear memory\n", ShortLevelNames[ level ], size );
 		return;
 	}
 	if( Read_File( path, (char *)file, size ) != size )
