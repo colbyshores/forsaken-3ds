@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua test_lua_config
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -67,7 +67,14 @@ test_config_lua: test_config_lua.cpp test_config_lua.lua config_lua_before.lua .
 	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags lua5.1) -o $@ test_config_lua.cpp $(shell pkg-config --libs lua5.1)
 	./test_config_lua
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua
+# The typed getters of the Lua config (lua_config.cpp) under the host's
+# Lua 5.1: a wrong-typed value gives the default, everything else is read
+# as before.
+test_lua_config: test_lua_config.cpp $(CORE)/scripting/lua_config.cpp
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags lua5.1) -o $@ test_lua_config.cpp $(CORE)/scripting/lua_config.cpp $(shell pkg-config --libs lua5.1)
+	./test_lua_config
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua test_lua_config
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_userfiles test_config_lua test_lua_config
