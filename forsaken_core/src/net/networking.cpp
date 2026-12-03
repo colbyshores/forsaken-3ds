@@ -235,6 +235,7 @@ static_assert( sizeof( SCORESNAPSHOTMSG ) == 8 + SCORE_SNAPSHOT_ROWS * ( MAX_PLA
 static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
 	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
 static_assert( sizeof( INITMSG ) <= MAX_BUFFER_SIZE && sizeof( TEXTMSG ) <= MAX_BUFFER_SIZE, "largest messages fit the buffers" );
+static_assert( MAX_BUFFER_SIZE <= NETWORK_MAX_PACKET && sizeof( SCORESNAPSHOTMSG ) <= NETWORK_MAX_PACKET, "the transport takes every message" );
 
 int		RealPacketSize[256];
 

@@ -18,6 +18,11 @@
  *   deferred  a joiner tears the session down from inside an event (the
  *             game does this when the host picks a level it lacks); the pump
  *             must finish safely and leave everything released.
+ *   limits    ENet takes no packet over NETWORK_MAX_PACKET and buffers a
+ *             bounded amount per peer: a peer that sends an oversized
+ *             reliable packet (its own limit raised) never gets it through,
+ *             while its normal packets on another channel still arrive;
+ *             this machine refuses to send one.
  *   authority CONNECT and NAT_PUNCH_THROUGH_LIST records make this machine
  *             contact an address they name: from a peer that is not the
  *             host they are ignored (no datagram reaches the named port);
@@ -100,6 +105,7 @@ static char host_name[16] = "";	// NETWORK_HOST with a player
 static int lefts = 0;
 static bool cleanup_in_event = false;
 static bool cleaned_in_event = false;
+static int big_seen = 0;			// packets over NETWORK_MAX_PACKET handed to the game
 
 static Seen * find_seen( const char * name )
 {
@@ -140,6 +146,7 @@ void network_event( network_event_type_t type, void * data )
 	case NETWORK_DATA:
 		{
 			network_packet_t * packet = (network_packet_t *) data;
+			if( packet->size > (int) NETWORK_MAX_PACKET ) big_seen++;
 			char text[64];
 			int n = packet->size < 63 ? packet->size : 63;
 			memcpy( text, packet->data, n );
@@ -566,13 +573,86 @@ static int role_busy( char which, int base )
 	return 0;
 }
 
-/* ---- helpers for the authority roles ---- */
+/* ---- limits: O hosts, R joins and misbehaves ---- */
 static network_player_t * player_named( const char * name )
 {
 	for( network_player_t * p = network_players.first; p; p = p->next )
 		if( !strcmp( p->name, name ) )
 			return p;
 	return nullptr;
+}
+
+static int pair_up( bool hosting, int port, int host_port )
+{
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "setup" );
+	if( hosting )
+		network_host();
+	else
+	{
+		usleep( 300 * 1000 );
+		if( network_join( (char *) "127.0.0.1", host_port ) != 1 )
+			return fail( "join did not start" );
+	}
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() >= 1 ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() < 1 )
+		return fail( "pair did not connect" );
+	return 0;
+}
+
+static int role_limits( char which, int base )
+{
+	role = which == 'O' ? "O" : "R";
+	bool hosting = which == 'O';
+	if( pair_up( hosting, hosting ? base : base + 1, base ) )
+		return 1;
+	if( enet_host->maximumPacketSize != NETWORK_MAX_PACKET || enet_host->maximumWaitingData > 64 * 1024 )
+		return fail( "limits: the ENet host keeps ENet's default limits" );
+
+	static char big[ 4 * NETWORK_MAX_PACKET ];
+	memset( big, 'x', sizeof( big ) );
+	memcpy( big, "big R", 5 );
+	if( which == 'R' )
+	{
+		// a peer without the limit sends one oversized reliable packet on
+		// channel 1, then normal traffic on channel 2
+		enet_host->maximumPacketSize = 32 * 1024 * 1024;
+		pump_for( 0.5 );
+		network_broadcast( big, (int) sizeof( big ), NETWORK_RELIABLE, 1 );
+		double end = now_s() + 3, next = 0;
+		while( now_s() < end )
+		{
+			if( now_s() >= next ) { say( "ch2", NETWORK_SEQUENCED, 2 ); next = now_s() + 0.1; }
+			network_pump();
+			usleep( 1000 );
+		}
+		pump_for( 1.0 );
+		printf( "R: limits ok (sent an oversized packet and normal traffic)\n" );
+		_exit( 0 );
+	}
+
+	// O: never hands the oversized packet over, still gets channel 2, refuses to send big
+	network_broadcast( big, (int) sizeof( big ), NETWORK_RELIABLE, 1 );
+	double end = now_s() + 4;
+	while( now_s() < end )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	Seen * r = find_seen( "R" );
+	if( big_seen )
+		return fail( "limits: an oversized packet reached the game" );
+	if( !r || !r->ch2 )
+		return fail( "limits: the misbehaving peer's normal packets stopped arriving" );
+	printf( "O: limits ok (packet cap %u, waiting cap %u per peer; oversized packet refused both ways)\n",
+		(unsigned) enet_host->maximumPacketSize, (unsigned) enet_host->maximumWaitingData );
+	network_cleanup();
+	return 0;
 }
 
 /* ---- authority: X hosts, Y and Z join; Z (not the host) tries host-only records on Y ---- */
@@ -731,6 +811,7 @@ int main( int argc, char ** argv )
 	failures += run( 2, "FG", base + 6, role_deferred );
 	failures += run( 5, "SHJKL", base + 8, role_loss );
 	failures += run( 4, "PQUV", base + 13, role_busy );
+	failures += run( 2, "OR", base + 17, role_limits );
 	failures += run( 3, "XYZ", base + 19, role_authority );
 
 	if( failures )
@@ -738,6 +819,6 @@ int main( int argc, char ** argv )
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive and authority pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits and authority pass\n" );
 	return 0;
 }

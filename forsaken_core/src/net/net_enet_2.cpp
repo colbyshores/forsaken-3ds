@@ -101,6 +101,23 @@ int my_local_port = 0;
 // settings
 static int max_peers = 40;
 static int max_channels = 50;
+
+/* What one peer may make this machine hold. ENet's defaults (32 MB for a
+ * packet, 32 MB of a peer's received data not yet handed to the game) let a
+ * joined peer claim a 32 MB packet in its first fragment or queue reliable
+ * data out of order until 32 MB are buffered - per peer, on a 3DS whose
+ * whole heap is 32 MB.
+ * - The largest message the game sends is a MSG_TEXTMSG of 515 bytes and
+ *   the receive path drops anything over MAX_BUFFER_SIZE (1024); the
+ *   transport's own records are at most 20 bytes. ENet refuses to send or
+ *   take a packet over NETWORK_MAX_PACKET (net.h), or a fragment claiming more.
+ * - Received data waits in ENet only between a datagram and the game taking
+ *   it, which network_pump (each frame) and network_keepalive (during a
+ *   load) do straight away; packets queued behind a lost reliable one wait
+ *   for its resend, a few hundred bytes a frame. Past NET_MAX_WAITING a
+ *   peer's new data is not acknowledged, so it is sent again later: back
+ *   pressure, not loss. 16 KB x max_peers (40) bounds it all at 640 KB. */
+constexpr size_t NET_MAX_WAITING = 16 * 1024;
 static int system_channel = 0;
 
 /*
@@ -333,6 +350,8 @@ static network_return_t enet_setup( char* str_address, int port )
 		enet_cleanup();
 		return NETWORK_ERROR_BIND;
 	}
+	enet_host->maximumPacketSize = NETWORK_MAX_PACKET;
+	enet_host->maximumWaitingData = NET_MAX_WAITING;
 
 	DebugPrintf("network: enet setup initializing peers\n");
 
