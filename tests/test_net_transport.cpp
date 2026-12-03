@@ -55,6 +55,12 @@
 
 static bool verbose = false;
 
+/* The roles' UDP ports: below Linux's ephemeral range (32768-60999 by
+ * default), from which the kernel hands any socket bound to port 0 a port
+ * at random, and above Mandarine's gdb stub (24689). */
+constexpr int PORTS_START = 28000;
+constexpr int PORTS_END = 32768;
+
 void DebugPrintf( const char * format, ... )
 {
 	if( !verbose ) return;
@@ -315,20 +321,28 @@ static int role_mesh( char which, int base )
 	if( which == 'C' && strcmp( host_name, "B" ) )
 		return fail( "migration: C does not see B as host" );
 
-	// and the survivors still talk
+	// and the survivors still talk. Each says "after" at once and keeps saying
+	// it until it has the other's, then for one more second: a survivor that
+	// already had the other's before its first pass, or stopped saying as soon
+	// as it had it, could leave without its own ever having been sent, and the
+	// other would wait for it in vain.
 	const char * other = which == 'B' ? "C" : "B";
 	end = now_s() + 5;
 	double next_say = 0;
+	double linger_end = -1;
 	Seen * s = find_seen( other );
-	while( now_s() < end && !s->after )
+	while( now_s() < end )
 	{
 		if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
+		if( s->after && linger_end < 0 )
+			linger_end = now_s() + 1.0;
+		if( linger_end >= 0 && now_s() >= linger_end )
+			break;
 		network_pump();
 		usleep( 1000 );
 	}
 	if( !s->after )
 		return fail( "migration: no data between survivors" );
-	pump_for( 0.5 );
 	printf( "%s: migration ok (host is %s; data with %s after)\n", role, which == 'B' ? "me" : host_name, other );
 	network_cleanup();
 	return 0;
@@ -770,6 +784,40 @@ static int role_authority( char which, int base )
 
 /* ---- parent ---- */
 
+/* Whether nothing on the machine holds any of the `span` UDP ports from
+ * `base` on (another run of this test, a service): such a port would fail
+ * a role's setup. */
+static bool ports_free( int base, int span )
+{
+	bool ok = true;
+	for( int k = 0; k < span && ok; k++ )
+	{
+		struct sockaddr_in sin;
+		memset( &sin, 0, sizeof( sin ) );
+		sin.sin_family = AF_INET;
+		sin.sin_addr.s_addr = htonl( INADDR_ANY );
+		sin.sin_port = htons( (uint16_t)( base + k ) );
+		int fd = socket( AF_INET, SOCK_DGRAM, 0 );
+		ok = fd >= 0 && bind( fd, (struct sockaddr *) &sin, sizeof( sin ) ) == 0;
+		if( fd >= 0 )
+			close( fd );
+	}
+	return ok;
+}
+
+/* The first free run of `span` ports from `from` on, wrapping round
+ * PORTS_START..PORTS_END. */
+static int free_ports( int from, int span )
+{
+	for( int base = from; base + span <= PORTS_END; base += span )
+		if( ports_free( base, span ) )
+			return base;
+	for( int base = PORTS_START; base < from; base += span )
+		if( ports_free( base, span ) )
+			return base;
+	return from;
+}
+
 static int run( int count, const char * roles, int base, int (*fn)( char, int ) )
 {
 	pid_t pids[8];
@@ -802,17 +850,20 @@ static int bind_role( char, int base ) { return role_bind( base ); }
 int main( int argc, char ** argv )
 {
 	verbose = argc > 1 && !strcmp( argv[1], "-v" );
-	int base = 41000 + ( getpid() % 300 ) * 24;
+	// Each scenario's ports are checked free just before its roles start,
+	// from a pid-derived start (so that runs side by side rarely probe the
+	// same ones) in PORTS_START..PORTS_END
+	int from = PORTS_START + ( getpid() % 190 ) * 24;
 	int failures = 0;
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 
-	failures += run( 3, "ABC", base, role_mesh );
-	failures += run( 1, "D", base + 4, bind_role );
-	failures += run( 2, "FG", base + 6, role_deferred );
-	failures += run( 5, "SHJKL", base + 8, role_loss );
-	failures += run( 4, "PQUV", base + 13, role_busy );
-	failures += run( 2, "OR", base + 17, role_limits );
-	failures += run( 3, "XYZ", base + 19, role_authority );
+	failures += run( 3, "ABC", free_ports( from, 3 ), role_mesh );
+	failures += run( 1, "D", free_ports( from, 2 ), bind_role );
+	failures += run( 2, "FG", free_ports( from, 2 ), role_deferred );
+	failures += run( 5, "SHJKL", free_ports( from, 5 ), role_loss );
+	failures += run( 4, "PQUV", free_ports( from, 4 ), role_busy );
+	failures += run( 2, "OR", free_ports( from, 2 ), role_limits );
+	failures += run( 3, "XYZ", free_ports( from, 4 ), role_authority );
 
 	if( failures )
 	{
