@@ -6,6 +6,8 @@
  * the largest value the game sends and for its sentinels, the field's name
  * (rejected) for the first value past them. The limits are a loaded level's,
  * built from the engine constants the game passes (MsgCheckLimitsNow).
+ * Then MsgClearForeignHostClaim: a ship update's host claim is kept only
+ * from the host's connection.
  */
 
 #include "net/msg_check.h"
@@ -552,6 +554,75 @@ int run_no_level( int & n )
 
 } // namespace
 
+u_int32_t & ship_flags( BYTE type )
+{
+	switch( type )
+	{
+	case MSG_UPDATE: return as< UPDATEMSG >()->ShortGlobalShip.Flags;
+	case MSG_FUPDATE: return as< FUPDATEMSG >()->ShortGlobalShip.Flags;
+	case MSG_VERYSHORTUPDATE: return as< VERYSHORTUPDATEMSG >()->ShortGlobalShip.Flags;
+	case MSG_VERYSHORTFUPDATE: return as< VERYSHORTFUPDATEMSG >()->ShortGlobalShip.Flags;
+	default: return as< GROUPONLY_VERYSHORTFUPDATEMSG >()->ShortGlobalShip.Flags;
+	}
+}
+
+/* MsgClearForeignHostClaim: in the five ship updates SHIP_IsHost stays only
+ * when the message came from the host's connection; no other bit or byte
+ * changes, and no other message is touched. */
+int run_host_claims( int & n )
+{
+	const BYTE updates[] = { MSG_UPDATE, MSG_FUPDATE, MSG_VERYSHORTUPDATE, MSG_VERYSHORTFUPDATE,
+		MSG_GROUPONLY_VERYSHORTFUPDATE };
+	constexpr u_int32_t OTHER = 0x0000F00Fu;		// bits around SHIP_IsHost (bit 11)
+	static_assert( ( OTHER & SHIP_IsHost ) == 0, "OTHER leaves the host bit out" );
+	static BYTE expected[ sizeof( msg ) ];
+	int fails = 0;
+	for( BYTE type : updates )
+	{
+		for( int c = 0; c < 3; c++ )
+		{
+			bool claim = c != 2, from_host = c == 0;
+			base( type );
+			memset( msg + 2, 0xA5, 64 );
+			ship_flags( type ) = OTHER | ( claim ? (u_int32_t) SHIP_IsHost : 0u );
+			memcpy( expected, msg, sizeof( msg ) );
+			bool cleared = claim && !from_host;
+			if( cleared )
+			{
+				u_int32_t * f = (u_int32_t *)( expected + ( (BYTE *) &ship_flags( type ) - msg ) );
+				*f &= ~(u_int32_t) SHIP_IsHost;
+			}
+			bool got = MsgClearForeignHostClaim( msg, from_host );
+			if( got != cleared || memcmp( msg, expected, sizeof( msg ) ) )
+			{
+				printf( "FAIL host claim in type 0x%02x (%s, %s): %s\n", type, claim ? "claimed" : "not claimed",
+					from_host ? "from the host" : "from a peer", got != cleared ? "wrong result" : "wrong bytes" );
+				fails++;
+			}
+			n++;
+		}
+	}
+	// every other type, all bits set, from a peer: untouched
+	for( int type = 0; type < 256; type++ )
+	{
+		bool update = false;
+		for( BYTE u : updates )
+			update = update || u == type;
+		if( update )
+			continue;
+		memset( msg, 0xFF, sizeof( msg ) );
+		msg[0] = (BYTE) type;
+		memcpy( expected, msg, sizeof( msg ) );
+		if( MsgClearForeignHostClaim( msg, false ) || memcmp( msg, expected, sizeof( msg ) ) )
+		{
+			printf( "FAIL host claim: type 0x%02x changed\n", type );
+			fails++;
+		}
+	}
+	n++;
+	return fails;
+}
+
 int main()
 {
 	int fails = 0;
@@ -559,6 +630,7 @@ int main()
 	for( int i = 0; i < n; i++ )
 		fails += run_case( cases[i] );
 	fails += run_no_level( n );
+	fails += run_host_claims( n );
 
 	// the 30 named STATUS_* values of main.h and InitView_0..9, nothing else
 	int statuses = 0;

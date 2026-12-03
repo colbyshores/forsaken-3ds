@@ -475,6 +475,24 @@ bool MsgCheckStatus( int status )
 	return status >= STATUS_InitView_0 && status <= STATUS_InitView_9;
 }
 
+bool MsgClearForeignHostClaim( BYTE * msg, bool from_host )
+{
+	u_int32_t * flags = nullptr;
+	switch( msg[0] )
+	{
+	case MSG_UPDATE:						flags = &( (UPDATEMSG *) msg )->ShortGlobalShip.Flags; break;
+	case MSG_FUPDATE:						flags = &( (FUPDATEMSG *) msg )->ShortGlobalShip.Flags; break;
+	case MSG_VERYSHORTUPDATE:				flags = &( (VERYSHORTUPDATEMSG *) msg )->ShortGlobalShip.Flags; break;
+	case MSG_VERYSHORTFUPDATE:				flags = &( (VERYSHORTFUPDATEMSG *) msg )->ShortGlobalShip.Flags; break;
+	case MSG_GROUPONLY_VERYSHORTFUPDATE:	flags = &( (GROUPONLY_VERYSHORTFUPDATEMSG *) msg )->ShortGlobalShip.Flags; break;
+	default: return false;
+	}
+	if( from_host || !( *flags & SHIP_IsHost ) )
+		return false;
+	*flags &= ~(u_int32_t) SHIP_IsHost;
+	return true;
+}
+
 const char * MsgCheckFields( const BYTE * msg, const MsgCheckLimits & l )
 {
 	switch( msg[0] )

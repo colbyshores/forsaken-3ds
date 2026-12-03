@@ -3035,22 +3035,10 @@ static void SendScoreSnapshot( network_player_t * to )
  * updates come from its connection, so they keep the bit. */
 static void ClearForeignHostClaim( const network_player_t * from, BYTE * MsgPnt )
 {
-	u_int32_t * flags = nullptr;
-	switch( *MsgPnt )
-	{
-	case MSG_UPDATE:						flags = &( (UPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
-	case MSG_FUPDATE:						flags = &( (FUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
-	case MSG_VERYSHORTUPDATE:				flags = &( (VERYSHORTUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
-	case MSG_VERYSHORTFUPDATE:				flags = &( (VERYSHORTFUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
-	case MSG_GROUPONLY_VERYSHORTFUPDATE:	flags = &( (GROUPONLY_VERYSHORTFUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
-	default: return;
-	}
-	if( ( *flags & SHIP_IsHost ) && ( IsHost || from == nullptr || from != host_network_player ) )
-	{
+	bool from_host = !IsHost && from != nullptr && from == host_network_player;
+	if( MsgClearForeignHostClaim( MsgPnt, from_host ) )
 		DebugPrintf( "EvaluateMessage: from %s (%s:%d) %s claims to be the host; claim ignored\n",
 			from ? from->name : "?", from ? from->ip : "?", from ? from->port : 0, msg_to_str( *MsgPnt ) );
-		*flags &= ~(u_int32_t) SHIP_IsHost;
-	}
 }
 
 /* The ship slot that sent a message. Every message carries it in byte 1
