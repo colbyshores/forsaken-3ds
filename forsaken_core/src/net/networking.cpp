@@ -1573,8 +1573,8 @@ void ReceiveGameMessages( void )
 
 	if (MyGameStatus == STATUS_StartingMultiplayer)
 	{
-		//  need to get host game status...
-		if( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+		//  need to get host game status... (from the host's connection only)
+		if( ( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 			OverallGameStatus = VeryShortUpdateMsg->ShortGlobalShip.Status;
 		// and fill out GameStatus
 		GameStatus[VeryShortUpdateMsg->WhoIAm] = VeryShortUpdateMsg->ShortGlobalShip.Status;
@@ -1623,7 +1623,7 @@ void ReceiveGameMessages( void )
 			Ships[VeryShortUpdateMsg->WhoIAm].JustRecievedPacket = true;
 			GameStatus[VeryShortUpdateMsg->WhoIAm]				= VeryShortUpdateMsg->ShortGlobalShip.Status;
 
-			if( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+			if( ( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 				OverallGameStatus = VeryShortUpdateMsg->ShortGlobalShip.Status;
 
 
@@ -1665,8 +1665,8 @@ void ReceiveGameMessages( void )
 
 	if (MyGameStatus == STATUS_StartingMultiplayer)
 	{
-		// ...and need to get host game status...
-		if( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+		// ...and need to get host game status... (from the host's connection only)
+		if( ( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 			OverallGameStatus = UpdateMsg->ShortGlobalShip.Status;
 		return;
 	}
@@ -1705,7 +1705,7 @@ void ReceiveGameMessages( void )
 			Ships[UpdateMsg->WhoIAm].JustRecievedPacket = true;
 			GameStatus[UpdateMsg->WhoIAm] = UpdateMsg->ShortGlobalShip.Status;
 
-			if( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+			if( ( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 				OverallGameStatus = UpdateMsg->ShortGlobalShip.Status;
 
 
@@ -3025,6 +3025,33 @@ static void SendScoreSnapshot( network_player_t * to )
 	return true;
 }
 
+/* A ship update's SHIP_IsHost is the sender's own claim. Anywhere but from
+ * the host's connection (the transport's host, host_network_player; on the
+ * host itself nobody else) it is cleared before any handler reads it: the
+ * update handlers take the game's overall status from it, and every update
+ * stores the flags in Ships[sender].Object.Flags, where host migration
+ * (network_event_new_host) looks for the old host's ship. A real host's
+ * updates come from its connection, so they keep the bit. */
+static void ClearForeignHostClaim( const network_player_t * from, BYTE * MsgPnt )
+{
+	u_int32_t * flags = nullptr;
+	switch( *MsgPnt )
+	{
+	case MSG_UPDATE:						flags = &( (UPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
+	case MSG_FUPDATE:						flags = &( (FUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
+	case MSG_VERYSHORTUPDATE:				flags = &( (VERYSHORTUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
+	case MSG_VERYSHORTFUPDATE:				flags = &( (VERYSHORTFUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
+	case MSG_GROUPONLY_VERYSHORTFUPDATE:	flags = &( (GROUPONLY_VERYSHORTFUPDATEMSG *) MsgPnt )->ShortGlobalShip.Flags; break;
+	default: return;
+	}
+	if( ( *flags & SHIP_IsHost ) && ( IsHost || from == nullptr || from != host_network_player ) )
+	{
+		DebugPrintf( "EvaluateMessage: from %s (%s:%d) %s claims to be the host; claim ignored\n",
+			from ? from->name : "?", from ? from->ip : "?", from ? from->port : 0, msg_to_str( *MsgPnt ) );
+		*flags &= ~(u_int32_t) SHIP_IsHost;
+	}
+}
+
 /* The ship slot that sent a message. Every message carries it in byte 1
  * except MSG_INIT, whose byte 1 is PlayerReady[0]: the host's slot is its
  * WhoIAm field (offset 24). */
@@ -3332,6 +3359,8 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 
 	if( EvaluateMessageRejected( from, len, MsgPnt ) )
 		return;
+
+	ClearForeignHostClaim( from, MsgPnt );
 
 	if( EvaluateShipHealthMsg( MsgPnt ) )
 		return;
