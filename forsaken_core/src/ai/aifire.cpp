@@ -149,7 +149,10 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 							  &Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 							  &TempOffset, GunTypes[GObject->Type].WeaponType, false );
 	if( ( Missile != INDEX_NONE ) && GunTypes[GObject->Type].HomeOnTarget && ( SecBulls[ Missile ].MoveType == MISMOVE_HOMING ) )
+	{
 		SecBulls[ Missile ].ViewCone = -1.0F;
+		SecBulls[ Missile ].Flags |= SECFLAGS_OwnerTargetOnly;	/* the open cone is for ships: no mine or missile search */
+	}
 }
 #endif
 
