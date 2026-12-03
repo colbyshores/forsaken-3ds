@@ -1362,8 +1362,11 @@ BASELINE_HEADER = """\
 #
 # One finding key per line:  <rule>|<file>|<symbol>|<normalized-detail>
 # normalized-detail is whitespace-collapsed and digit runs replaced with N, so a
-# key survives line shifts. Findings whose key is here are SUPPRESSED but counted
-# ("baselined: N"); any finding NOT here (and not exempted) is NEW and FAILS.
+# key survives line shifts -- except R9, whose detail keeps its register count:
+# an R9 finding is baselined only by an entry for the same object at that count
+# or higher, so a baselined object cannot grow unseen. Findings whose key is
+# here are SUPPRESSED but counted ("baselined: N"); any finding NOT here (and
+# not exempted) is NEW and FAILS.
 # This is tracked debt with a ratchet: it may only SHRINK. Regenerate with:
 #     python3 tools/perf/gates_vfp.py --bless
 # (audit_arm11_math.py --bless writes the TRIG / R4-D lines and preserves these.)
@@ -1376,7 +1379,29 @@ def normalize_detail(detail: str) -> str:
 
 
 def finding_key(f: Finding) -> str:
-    return f"{f.rule}|{f.file}|{f.symbol}|{normalize_detail(f.detail)}"
+    # R9's detail is its measurement (live VFP s-regs <count> > 24): keep the
+    # count, or one baseline entry would match the object at any count.
+    detail = " ".join(f.detail.split()) if f.rule == "R9" else normalize_detail(f.detail)
+    return f"{f.rule}|{f.file}|{f.symbol}|{detail}"
+
+
+R9_COUNT_RE = re.compile(r"live VFP s-regs (\d+) > \d+$")
+
+
+def _r9_baseline_key(allowed: Counter, f: Finding) -> str | None:
+    """The baseline entry that covers R9 finding f: the same object at the same
+    register count or higher (a lower count is progress, not a new finding)."""
+    m = R9_COUNT_RE.search(f.detail)
+    if not m:
+        return None
+    count = int(m.group(1))
+    prefix = f"R9|{f.file}|{f.symbol}|"
+    for k, n in allowed.items():
+        if n > 0 and k.startswith(prefix):
+            km = R9_COUNT_RE.search(k)
+            if km and int(km.group(1)) >= count:
+                return k
+    return None
 
 
 def _rule_of_key(key: str) -> str:
@@ -1431,6 +1456,8 @@ def filter_baseline(findings: Sequence[Finding], baseline_path: Path) -> tuple[l
     baselined: list[Finding] = []
     for f in findings:
         k = finding_key(f)
+        if allowed.get(k, 0) <= 0 and f.rule == "R9":
+            k = _r9_baseline_key(allowed, f) or k
         if allowed.get(k, 0) > 0:
             allowed[k] -= 1
             baselined.append(f)
@@ -1470,10 +1497,14 @@ def gate_r9(build_dir: Path) -> tuple[list[Finding], str | None]:
     """R9 -- VFP register pressure, from a disassembly. OPTIONAL, SHOULD only.
 
     Pointed at build/3ds/obj/*.o, every object (it once sampled the first 20 by
-    name, which hid every object after them). Skips with a note when there are no
-    objects or no arm-none-eabi-objdump (the host objdump cannot read ARM
-    objects). The scan itself never fails; its findings go through the baseline
-    like every other rule's.
+    name, which hid every object after them) that belongs to a source of the 3DS
+    build: an object whose basename has no .cpp under forsaken_core/src or
+    forsaken_3ds/src (a test overlay's, a deleted file's) is stale and skipped,
+    and listed in the note. An object objdump cannot read in time is not
+    measured and is listed in the note too, never skipped in silence. Skips with
+    a note when there are no objects or no arm-none-eabi-objdump (the host
+    objdump cannot read ARM objects). The scan itself never fails; its findings
+    go through the baseline like every other rule's.
     """
     if not build_dir.exists():
         return [], "R9 omitted (no build/3ds/obj/*.o)"
@@ -1490,15 +1521,29 @@ def gate_r9(build_dir: Path) -> tuple[list[Finding], str | None]:
             objdump = str(candidate)
     if not objdump:
         return [], "R9 omitted (no arm-none-eabi-objdump)"
+    notes: list[str] = []
+    root = build_dir.resolve().parents[2] if len(build_dir.resolve().parents) > 2 else None
+    source_dirs = [root / "forsaken_core" / "src", root / "forsaken_3ds" / "src"] if root else []
+    if source_dirs and all(d.is_dir() for d in source_dirs):
+        stems = {src.stem for d in source_dirs for src in d.rglob("*.cpp")}
+        stale = [obj.name for obj in objects if obj.stem not in stems]
+        if stale:
+            notes.append("R9 skipped stale objects (no source in the 3DS build): " + " ".join(stale))
+        objects = [obj for obj in objects if obj.stem in stems]
     findings: list[Finding] = []
+    unread: list[str] = []
     s_reg = re.compile(r"\bs([0-9]|[12][0-9]|3[01])\b")
     for obj in objects:
         try:
             proc = subprocess.run(
                 [objdump, "-d", str(obj)],
-                check=False, capture_output=True, text=True, timeout=20,
+                check=False, capture_output=True, text=True, timeout=60,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as e:
+            unread.append(f"{obj.name} ({type(e).__name__})")
+            continue
+        if proc.returncode != 0:
+            unread.append(f"{obj.name} (objdump exit {proc.returncode})")
             continue
         live = {m.group(0) for m in s_reg.finditer(proc.stdout)}
         if len(live) > 24:
@@ -1506,7 +1551,9 @@ def gate_r9(build_dir: Path) -> tuple[list[Finding], str | None]:
                 Finding("R9", "SHOULD", repo_rel(obj), 0, obj.stem, True, "seed", None,
                         f"live VFP s-regs {len(live)} > 24")
             )
-    return findings, None
+    if unread:
+        notes.append("R9 could not measure (not checked): " + " ".join(unread))
+    return findings, ("; ".join(notes) if notes else None)
 
 
 def gate_corpus_freshness(corpus: Mapping[str, object], docs_dir: Path) -> list[Finding]:
