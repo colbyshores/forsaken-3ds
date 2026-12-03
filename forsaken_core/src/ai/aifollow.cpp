@@ -241,15 +241,6 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 			Enemy->AIMoveFlags |= AI_CONTROL_FORWARD;
 		}
 
-#ifdef EDITION_REMASTER
-		/* CargoDrone: a disabled target node counts as reached at once,
-		 * unless the drone holds there (Remastered's MODE_FollowPath,
-		 * ForsakenEx 0x5dba10). */
-		if( Enemy->Type == ENEMY_CargoDrone && ( TNode->Flags & 0x20 ) &&
-			!CargoDroneHoldsAt( TNode, Enemy->Object.NodeNetwork ) )
-			Enemy->PickNewNodeNow = true;
-#endif
-
 		if(Enemy->PickNewNodeNow)
 		{
 			Enemy->PickNewNodeNow = false;
