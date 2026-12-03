@@ -9221,6 +9221,31 @@ bool EnemyPool::save( FILE * fp )
 		fwrite( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		fwrite( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		fwrite( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+
+		/* The hop in progress (aijump.cpp), saved as KEX saves it
+		 * (kexForsakenAIBrainJump::Serialize, 0x005e8b90), so a boss saved
+		 * in mid-hop carries on along the same arc. The 1998 edition has no
+		 * jump state and writes zeros of the same sizes, so a save version
+		 * has one layout in both editions. */
+#ifdef EDITION_REMASTER
+		fwrite( &Enemies[i].JumpT, sizeof( Enemies[i].JumpT ), 1, fp );
+		fwrite( &Enemies[i].JumpInAir, sizeof( Enemies[i].JumpInAir ), 1, fp );
+		fwrite( &Enemies[i].JumpStart, sizeof( Enemies[i].JumpStart ), 1, fp );
+		fwrite( &Enemies[i].JumpTarget, sizeof( Enemies[i].JumpTarget ), 1, fp );
+		fwrite( &Enemies[i].JumpApexY, sizeof( Enemies[i].JumpApexY ), 1, fp );
+#else
+		{
+			const float		NoFloat = 0.0F;
+			const bool		NoBool = false;
+			const VECTOR	NoVector = { 0.0F, 0.0F, 0.0F };
+
+			fwrite( &NoFloat, sizeof( NoFloat ), 1, fp );
+			fwrite( &NoBool, sizeof( NoBool ), 1, fp );
+			fwrite( &NoVector, sizeof( NoVector ), 1, fp );
+			fwrite( &NoVector, sizeof( NoVector ), 1, fp );
+			fwrite( &NoFloat, sizeof( NoFloat ), 1, fp );
+		}
+#endif
 	}
 
 
@@ -9479,6 +9504,27 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].MasterGenerationDelay, sizeof( Enemies[i].MasterGenerationDelay ), 1, fp );
 		file_read( &Enemies[i].SmokeTime, sizeof( Enemies[i].SmokeTime ), 1, fp );
 		file_read( &Enemies[i].FirePosCount, sizeof( Enemies[i].FirePosCount ), 1, fp );
+
+		/* the hop in progress (EnemyPool::save) */
+#ifdef EDITION_REMASTER
+		file_read( &Enemies[i].JumpT, sizeof( Enemies[i].JumpT ), 1, fp );
+		file_read( &Enemies[i].JumpInAir, sizeof( Enemies[i].JumpInAir ), 1, fp );
+		file_read( &Enemies[i].JumpStart, sizeof( Enemies[i].JumpStart ), 1, fp );
+		file_read( &Enemies[i].JumpTarget, sizeof( Enemies[i].JumpTarget ), 1, fp );
+		file_read( &Enemies[i].JumpApexY, sizeof( Enemies[i].JumpApexY ), 1, fp );
+#else
+		{
+			float	NoFloat;
+			bool	NoBool;
+			VECTOR	NoVector;
+
+			file_read( &NoFloat, sizeof( NoFloat ), 1, fp );
+			file_read( &NoBool, sizeof( NoBool ), 1, fp );
+			file_read( &NoVector, sizeof( NoVector ), 1, fp );
+			file_read( &NoVector, sizeof( NoVector ), 1, fp );
+			file_read( &NoFloat, sizeof( NoFloat ), 1, fp );
+		}
+#endif
 
 		if( Enemies[i].Alive || (Enemies[i].Status & ENEMY_STATUS_Enable) )
 		{
