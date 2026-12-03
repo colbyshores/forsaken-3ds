@@ -3009,7 +3009,7 @@ static void SendScoreSnapshot( network_player_t * to )
 		MissedPickups[ NumMissedPickups ].Struct		= &MissedKillPickups[ NumMissedKillPickups ];
 #if DEBUG_PICKUPS
 		DebugPrintf( "Added Kill pickup of Owner '%s', ID %d, to que\n",
-					&Names[ KillPickupMsg->KillPickupInfo.Owner ][ 0 ],
+					KillPickupMsg->KillPickupInfo.Owner < MAX_PLAYERS ? &Names[ KillPickupMsg->KillPickupInfo.Owner ][ 0 ] : "nobody",
 					KillPickupMsg->KillPickupInfo.IDCount );
 #endif
 		NumMissedKillPickups++;
