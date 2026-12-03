@@ -6,16 +6,18 @@
  * (automap_level_source): their length and FNV-1a digest are the identity
  * the companion must have been built from. After Mload succeeds,
  * automap_level_loaded reads data/levels/<short>/<short>.amap once into
- * linear memory, validates all of it (amap::parse) and flushes it for the
- * GPU. The map is optional: it takes linear memory only if the renderer's
- * reserve (PERSIST_LINEAR_RESERVE) stays free for what the level loads
- * later. Any failure -- missing file, short read, no room, a companion of
- * another level file -- leaves the map unavailable: the bottom screen shows
- * the original HUD with a NO MAP tab and the match goes on. The linear data
- * is freed only by c3d_release_level_cache (ReleaseMloadheader), after the
- * GPU has finished every queued draw, and at most once
- * (automap_free_gpu_data clears the pointer); loading a new level releases
- * a map still held first.
+ * linear memory and validates all of it (amap::parse); the map is optional,
+ * so that read happens only if the renderer's reserve
+ * (PERSIST_LINEAR_RESERVE) stays free. The checked bytes then move to VRAM
+ * (c3d_automap_to_vram), so the level's retained wall buffers keep all the
+ * linear memory they had without a map; with no room in VRAM the map draws
+ * from the linear copy. Any failure -- missing file, short read, no room, a
+ * companion of another level file -- leaves the map unavailable: the
+ * bottom screen shows the original HUD with a NO MAP tab and the match goes
+ * on. The GPU data is freed only by c3d_release_level_cache
+ * (ReleaseMloadheader), after the GPU has finished every queued draw, and
+ * at most once (automap_free_gpu_data clears the pointer); loading a new
+ * level releases a map still held first.
  *
  * View. Everything here is local to the console: orbit yaw / pitch, zoom
  * (world units per logical pixel), the touch owner, and whether the bottom
@@ -223,7 +225,7 @@ void Automap::free_gpu()
 	if( !file )
 		return;
 	amap::release( map );
-	linearFree( file );
+	c3d_automap_free( file );
 	file = nullptr;
 	available = false;
 }
@@ -283,13 +285,16 @@ void Automap::load( int level )
 		DebugPrintf( "automap: no companion for %s\n", ShortLevelNames[ level ] );
 		return;
 	}
-	/* Optional data: only if the renderer's linear reserve stays free. */
-	file = (unsigned char *)c3d_automap_alloc( (size_t)size );
+	/* Optional data: only if the renderer's linear reserve stays free.
+	 * Padded to 16 bytes for the transfer to VRAM. */
+	size_t padded = ( (size_t)size + 15 ) & ~(size_t)15;
+	file = (unsigned char *)c3d_automap_alloc( padded );
 	if( !file )
 	{
 		DebugPrintf( "automap: %s: no room for %ld bytes in linear memory\n", ShortLevelNames[ level ], size );
 		return;
 	}
+	memset( file + size, 0, padded - (size_t)size );
 	if( Read_File( path, (char *)file, size ) != size )
 	{
 		DebugPrintf( "automap: short read of %s\n", path );
@@ -305,8 +310,17 @@ void Automap::load( int level )
 		file = nullptr;
 		return;
 	}
-	/* The GPU reads the vertex and index data straight from this buffer. */
-	GSPGPU_FlushDataCache( file, (u32)size );
+	/* The GPU reads the vertex and index data straight from the companion:
+	 * from VRAM when there is room there, else from this linear copy. */
+	unsigned char *vram = (unsigned char *)c3d_automap_to_vram( file, padded );
+	if( vram )
+	{
+		linearFree( file );
+		file = vram;
+		map.data = vram;
+	}
+	else
+		GSPGPU_FlushDataCache( file, (u32)size );
 	available = true;
 
 	/* Group bounds in world units, once, for the per-frame culling and

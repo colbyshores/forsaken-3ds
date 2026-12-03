@@ -12,9 +12,9 @@
  * can wrap), every batch's index ranges and every vertex index, and the
  * group / part / link cross-references. Only then does it copy the small
  * tables (groups, parts, links, batches) into one malloc'd block; the
- * vertex and index data stay in the caller's buffer, which on the 3DS is
- * the linear memory the GPU draws from. Fields are read through
- * FileReader, never by casting the buffer.
+ * vertex and index data stay in the caller's buffer, which the 3DS then
+ * copies to the memory the GPU draws from (Map::data follows it). Fields
+ * are read through FileReader, never by casting the buffer.
  *
  * Nothing here depends on the platform: the host test (tests/
  * test_amap_format.cpp) runs the same code against companions the

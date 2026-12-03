@@ -507,14 +507,49 @@ void c3d_automap_draw( const AutomapFrame &frame )
 	automap_restore_state();
 }
 
-/* Linear memory for a level's map companion. The map is optional, like the
- * wall cache (02_level_cache.inc), so it gets the same rule: refused unless
- * PERSIST_LINEAR_RESERVE stays free afterwards, for what the level loads
- * later (water, sound buffers) and for the wall cache itself. The caller
- * then plays the level without a map. */
+/* Linear memory to read and check a level's map companion in. The map is
+ * optional, like the wall cache (02_level_cache.inc), so it gets the same
+ * rule: refused unless PERSIST_LINEAR_RESERVE stays free afterwards, for
+ * what the level loads later (water, sound buffers) and for the wall cache
+ * itself. The caller then plays the level without a map. */
 void *c3d_automap_alloc( size_t bytes )
 {
 	if( linearSpaceFree() < bytes + PERSIST_LINEAR_RESERVE )
 		return nullptr;
 	return linearAlloc( bytes );
+}
+
+/* Move the checked companion (bytes, a multiple of 16) to VRAM, where the
+ * map then draws from. Besides the render targets and framebuffers nothing
+ * uses VRAM, while linear memory is what the retained level-wall buffers
+ * grow into until PERSIST_LINEAR_RESERVE is reached: a companion kept in
+ * linear memory left them that much less room for the whole level, map
+ * shown or not, and more walls were converted again every frame. The CPU
+ * must not write VRAM, so the copy is a GPU transfer, made outside any
+ * frame and waited for (C3D_SyncTextureCopy), so the caller can free the
+ * linear copy at once. Returns the VRAM copy, or nullptr (no room, or
+ * called inside a frame) to keep drawing from the linear one. */
+void *c3d_automap_to_vram( const void *src, size_t bytes )
+{
+	if( g_frame.inFrame || ( bytes & 15 ) != 0 || bytes == 0 )
+		return nullptr;
+	void *dst = vramAlloc( bytes );
+	if( !dst )
+		return nullptr;
+	GSPGPU_FlushDataCache( src, (u32)bytes );
+	/* one contiguous run: gap 0, any non-zero line width (in 16 bytes) */
+	u32 line = ( bytes >> 4 ) > 0xFFFFu ? 0xFFFFu : (u32)( bytes >> 4 );
+	C3D_SyncTextureCopy( (u32 *)src, GX_BUFFER_DIM( line, 0 ), (u32 *)dst, GX_BUFFER_DIM( line, 0 ),
+		(u32)bytes, GX_TRANSFER_RAW_COPY( 1 ) );
+	return dst;
+}
+
+/* Free the companion from whichever memory holds it. */
+void c3d_automap_free( void *mem )
+{
+	uintptr_t a = (uintptr_t)mem;
+	if( a >= OS_VRAM_VADDR && a < OS_VRAM_VADDR + OS_VRAM_SIZE )
+		vramFree( mem );
+	else if( mem )
+		linearFree( mem );
 }

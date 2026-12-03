@@ -4,16 +4,16 @@
  *
  * automap_3ds.cpp owns the map of the level being played and everything
  * local about it: the companion (.amap, amap_format.h) loaded at level load
- * into linear memory, the orbit camera (yaw, pitch, zoom) pivoting on the
- * local bike, the touch controls and the compact status / title text. It
- * hands the renderer one AutomapFrame per frame; the GPU pass is
- * c3d_automap_draw (rendering/c3d/14_automap.inc), which draws, then
- * restores every piece of GPU state it touched before the bottom screen's
- * 2D text draws.
+ * (checked in linear memory, drawn from VRAM), the orbit camera (yaw,
+ * pitch, zoom) pivoting on the local bike, the touch controls and the
+ * compact status / title text. It hands the renderer one AutomapFrame per
+ * frame; the GPU pass is c3d_automap_draw (rendering/c3d/14_automap.inc),
+ * which draws, then restores every piece of GPU state it touched before
+ * the bottom screen's 2D text draws.
  *
  * Core calls the module through the util/platform.h __3DS__ section (level
  * load / release hooks, the per-frame update, the bottom-panel choice);
- * input_3ds.cpp feeds it the touch screen; render_c3d.cpp frees its linear
+ * input_3ds.cpp feeds it the touch screen; render_c3d.cpp frees its GPU
  * data at the level-cache completion boundary (c3d_release_level_cache).
  *
  * Bottom screen layout, logical 320 x 240 (y down), map mode:
@@ -75,11 +75,15 @@ void c3d_automap_draw( const AutomapFrame &frame );
  * stereo eye must not queue bottom text again). */
 bool c3d_hud_bottom_done( void );
 
-/* Renderer: linear memory for the companion, or nullptr when taking it
- * would leave less than the renderer's linear reserve free. */
+/* Renderer: linear memory to read the companion into, or nullptr when
+ * taking it would leave less than the renderer's linear reserve free;
+ * the checked companion's VRAM copy (or nullptr: keep the linear one);
+ * and freeing either. */
 void *c3d_automap_alloc( size_t bytes );
+void *c3d_automap_to_vram( const void *src, size_t bytes );
+void c3d_automap_free( void *mem );
 
-/* Module -> renderer boundary: the map's linear data, which only
+/* Module -> renderer boundary: the map's GPU data, which only
  * c3d_release_level_cache may free (after the GPU has finished with it). */
 bool automap_holds_gpu_data( void );
 void automap_free_gpu_data( void );
