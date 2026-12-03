@@ -66,14 +66,21 @@ function config_load(name)
 	end
 end
 
+-- True for a number with no Lua literal: NaN or an infinity (tostring
+-- gives nan, -nan, inf or -inf, which do not load back).
+local function not_finite(value)
+	return type(value) == "number" and (value ~= value or value == math.huge or value == -math.huge)
+end
+
 -- The config table as a config file: one "key = value" line per entry,
--- in key order.
+-- in key order. A number that is not finite is left out, so the next load
+-- takes its default instead of failing.
 local function config_text()
 	local lines = {}
 	for key, value in table.pairsByKeys(config) do
 		if type(value) == "string" then
 			lines[#lines + 1] = ("%s = %q\r\n"):format(key, value)
-		else
+		elseif not not_finite(value) then
 			lines[#lines + 1] = key.." = "..tostring(value).."\r\n"
 		end
 	end

@@ -68,6 +68,21 @@ local old_bytes = read("configs/main.txt")
 check(new_bytes == old_bytes, "PC save: same bytes as before")
 check(not exists("card/configs/main.txt"), "PC save: nothing on the card")
 
+-- numbers with no Lua literal (NaN, infinities) are left out of the file,
+-- which then loads back; the old save wrote them and its file did not load
+config = { Gamma = 70, StereoEyeSep = 0/0, StereoFocalDist = 1/0, MaxMessageTime = -1/0,
+	StereoMode = -(0/0), PlayerName = "x" }
+config_save("main")
+local text = read("configs/main.txt")
+check(text == 'Gamma = 70\r\nPlayerName = "x"\r\n', "PC save: non-finite numbers left out: "..text:gsub("\r\n", "|"))
+config = {}
+check(pcall(config_load, "main") and config.Gamma == 70 and config.StereoEyeSep == nil,
+	"PC load: the file without them loads")
+config = { Gamma = 70, MaxMessageTime = -1/0 }
+old_config_save("main")
+config = {}
+check(not pcall(old_config_load, "main"), "the old save of -inf gave a file that does not load")
+
 -- a missing file is created empty, as before
 os.remove("configs/main.txt")
 config = {}
