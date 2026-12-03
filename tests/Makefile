@@ -14,10 +14,11 @@
 CC      := gcc
 CXX     := g++
 CORE    := ../forsaken_core/src
+PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -59,7 +60,13 @@ test_look_pitch: test_look_pitch.cpp $(CORE)/input/look_pitch.h
 	$(CXX) $(CXXFLAGS) -o $@ test_look_pitch.cpp
 	./test_look_pitch
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch
+# The 3DS text editor's draft and key layout (pure code, no libctru) and the
+# core's text-entry session predicate.
+test_text_entry: test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.cpp $(PLAT3DS)/platform_3ds/text_editor_model.h $(CORE)/ui/text_entry.h
+	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_text_entry.cpp $(PLAT3DS)/platform_3ds/text_editor_model.cpp
+	./test_text_entry
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry

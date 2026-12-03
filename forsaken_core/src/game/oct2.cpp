@@ -3468,8 +3468,13 @@ void DrawMainGameMenu(void)
 			/* Menu open: skip HUD, draw menu text only. The next
 			 * frame after menu closes restores HUD automatically. */
 			controls_3ds_render_overlay();
+		} else if (platform_text_editor_is_open()) {
+			/* The text editor (chat) owns the bottom screen while it is
+			 * open; the HUD returns the frame after it closes. */
+			platform_text_editor_draw();
 		} else {
 			DrawSimplePanel();
+			platform_chat_button_draw();
 		}
 	}
 	ScrPolySetRouteBottom(false);
@@ -3581,10 +3586,9 @@ bool RenderCurrentCameraWithMainGameMenu(void)
 	 * placement collided with the secondary-weapon name slot which
 	 * cycles through "Quantum" / "Solaris" / etc and obscured the
 	 * counter completely. */
+	/* Not over the text editor's keys: it owns the bottom screen while open. */
+	if (!platform_text_editor_is_open())
 	{
-
-
-
 		char fps_buf[24];
 		snprintf(fps_buf, sizeof(fps_buf), "FPS:%d", forsaken_get_fps());
 		ScrPolySetRouteBottom(true);
@@ -4790,6 +4794,17 @@ void SpecialDestroyGame( void )
 
 	network_cleanup();
 }
+#ifdef __3DS__
+/* Start the next frame's interval now. The 3DS system keyboard blocks the
+ * main loop for as long as the player types; without this the frame after
+ * it would step the game by the whole visit. Called between frames
+ * (keyboard_3ds.cpp, before anything is drawn). */
+void RebaseFrameTimer( void )
+{
+	timer_run( &framelag_timer );
+}
+#endif
+
 /*===================================================================
   Procedure :   Calculate the framelag..
   Input   :   nothing..

@@ -7,8 +7,10 @@
  * (main_3ds.cpp: milliseconds from the ARM11 system tick, svcSleepThread),
  * and declares the 3DS services that core code calls directly: the 3D
  * slider (main_3ds.cpp), the button-remap overlay and its Invert Look Pitch
- * choice (controls_3ds.cpp) and the system keyboard for menu text fields
- * (keyboard_3ds.cpp).
+ * choice (controls_3ds.cpp), text entry for menu text fields (keyboard_3ds.cpp:
+ * the system keyboard, or the game-rendered editor of text_editor_3ds.cpp
+ * during a network session) and the gameplay Chat touch target
+ * (chat_button_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
  */
@@ -29,12 +31,30 @@ bool controls_3ds_menu_is_open(void);
 void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen) */
 LookPitchInvert controls_3ds_look_pitch_invert(void);	/* the overlay's Invert Look Pitch choice */
 
-/* System keyboard for a menu text field. begin() asks for it with the
- * field's text, length limit and whether it becomes a file name; it opens at
- * the start of the next main-loop pass, outside any frame. result() is true
- * once, after it closes: the typed text, accepted = false if cancelled. */
-void platform_text_input_begin(const char *initial, int max_len, bool file_name);
-bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
+/* Text entry for a menu text field (keyboard_3ds.cpp). begin() asks for it
+ * with the field's label, text, length limit and whether it becomes a file
+ * name, and returns the request's ticket (never 0; a new begin replaces the last
+ * request). Outside a network session the system keyboard opens at the start
+ * of the next main-loop pass, outside any frame; in one (ui/text_entry.h) the
+ * game-rendered editor opens instead and the game keeps running. result() is
+ * true once for that ticket, after the player sends or cancels: the typed
+ * text, accepted = false if cancelled. Each main-loop pass the request is
+ * dropped without a result once MenuTextInputWanted (ui/title.h) says its
+ * field has gone. */
+u_int32_t platform_text_input_begin(const char *label, const char *initial, int max_len, bool file_name);
+bool platform_text_input_result(u_int32_t ticket, char *out, size_t out_size, bool *accepted);
+
+/* The game-rendered text editor on the bottom screen (keyboard_3ds.cpp,
+ * drawn by text_editor_3ds.cpp). draw() queues its screen polys; call it with bottom-screen routing on
+ * (ScrPolySetRouteBottom). bottom_wanted() is true while the editor is open
+ * and for the frames after it closes that a screen nothing else draws on
+ * (the title / lobby) needs to clear it. */
+bool platform_text_editor_is_open(void);
+void platform_text_editor_draw(void);
+bool platform_text_editor_bottom_wanted(void);
+
+/* The live Chat touch target on the gameplay bottom screen (chat_button_3ds.cpp). */
+void platform_chat_button_draw(void);
 
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)

@@ -9,15 +9,19 @@
  * button slots 0-15 from the user-rebindable
  * bindings in controls_3ds.cpp (slot = controls_action_t); reports the D-pad
  * as POV hat 0; and fakes SDL key codes (RETURN, ESCAPE, arrows) for the
- * menus in input_buffer and _3ds_key_state. config.cpp maps those slots and
+ * menus in input_buffer and _3ds_key_state (A is RETURN and B is ESCAPE only
+ * while a menu is up; no button is RETURN in flight, where RETURN would open
+ * the chat menu). config.cpp maps those slots and
  * the hat to ship actions. The default bindings are A/B fire, X/Y thrust,
  * L/R strafe, and on New 3DS SELECT rear view, ZL nitro, ZR drop mine. The
  * Old 3DS has no ZL/ZR, so there SELECT is nitro (needed to finish SP level
  * 3) and rear view and drop mine start unbound.
  *
  * The first poll checks APT_CheckNew3DS once and loads the bindings
- * (controls_3ds_init). While the remap overlay is open it takes all input
- * and the engine sees none. START+SELECT requests quit on New 3DS only (on
+ * (controls_3ds_init). While the remap overlay or the game-rendered text
+ * editor (keyboard_3ds.cpp; the Chat touch target opens it) is open it takes
+ * all input and the engine sees none; buttons still held when the editor
+ * closes stay hidden from the engine until released. START+SELECT requests quit on New 3DS only (on
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
  * ReadInput, not here.
  */
@@ -32,6 +36,7 @@
 #include "util/util.h"
 #include "platform_3ds/controls_3ds.h"
 #include "platform_3ds/keyboard_3ds.h"
+#include "platform_3ds/chat_button_3ds.h"
 
 /* ---- globals expected by the engine ---- */
 
@@ -49,8 +54,15 @@ class HidPoller {
 	bool poll();
 
 	private:
+	void suppress_all();
+
 	bool s_is_n3ds = false;
 	bool s_n3ds_checked = false;
+	/* Buttons (and the touch) held when the text editor closed: the game
+	 * does not see them until they are released, so the press that sent or
+	 * cancelled, or a fire button held while typing, does not act on the
+	 * match. */
+	u32 release_mask = 0;
 };
 
 } // namespace
@@ -167,6 +179,12 @@ bool HidPoller::poll()
 
 	kDown = hidKeysDown();
 	kHeld = hidKeysHeld();
+	touchPosition touch;
+	hidTouchRead(&touch);
+
+	release_mask &= kHeld;
+	kDown &= ~release_mask;
+	kHeld &= ~release_mask;
 
 	if (!s_n3ds_checked)
 	{
@@ -194,13 +212,20 @@ bool HidPoller::poll()
 			 *     and selection resets every frame).
 			 *   input_buffer[]: edge-triggered key events queue,
 			 *     same problem — must be drained too. */
-			memset(joy_button_state[0], 0, sizeof(joy_button_state[0]));
-			memset(joy_axis_state[0],   0, sizeof(joy_axis_state[0]));
-			memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
-			memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
-			input_buffer_reset();
+			suppress_all();
 			return true;
 		}
+	}
+
+	/* The game-rendered text editor (keyboard_3ds.cpp) owns all input
+	 * while it is open, and the Chat touch target (chat_button_3ds.cpp)
+	 * opens it. The game sees none of the pass that closes it, nor the
+	 * buttons still held then until they are released. */
+	if (keyboard_3ds_poll(kDown, kHeld, touch) || chat_button_poll(kDown, kHeld, touch)) {
+		if (!platform_text_editor_is_open())
+			release_mask = kHeld;
+		suppress_all();
+		return true;
 	}
 
 	/* check for quit (Start + Select together) — N3DS only.
@@ -314,14 +339,12 @@ bool HidPoller::poll()
 		 * to camera movement, which would override the D-pad POV hat weapon
 		 * selection.  D-pad menu navigation uses input_buffer (kDown events above). */
 		memset(_3ds_key_state, 0, sizeof(_3ds_key_state));
+		/* Only A drives RETURN, and only while a menu is up. send_msg is
+		 * bound to RETURN, so any button driving it in flight opens the chat
+		 * menu: SELECT once did, which broke holding SELECT for nitro (Old
+		 * 3DS) or its assigned action (New 3DS). SELECT now does only the
+		 * action bound to it; chat opens from its touch target. */
 		if ((kHeld & KEY_A) && menu_open)
-			_3ds_key_state[SDLK_RETURN] = 1;
-		/* SELECT drives the chat keyboard in gameplay: send_msg is bound to
-		 * RETURN, so holding SELECT (no menu up) raises the send_msg edge and
-		 * opens the quick-text menu — the keyboard now lives on SELECT, not A.
-		 * On New 3DS SELECT is also rear-view by default; rebind rear-view off
-		 * SELECT in the controls menu if you want chat without the overlap. */
-		if ((kHeld & KEY_SELECT) && !menu_open)
 			_3ds_key_state[SDLK_RETURN] = 1;
 		if ((kHeld & KEY_B) && menu_open)
 			_3ds_key_state[SDLK_ESCAPE] = 1;
@@ -331,6 +354,18 @@ bool HidPoller::poll()
 	if (kHeld & KEY_X)      _3ds_key_state[SDLK_SPACE]  = 1;
 
 	return true;
+}
+
+/* No input reaches the game this pass: clear the gameplay axes, buttons and
+ * hat, the SDL-shaped key state the menus read (stale RETURN/ESCAPE would
+ * re-fire a menu item every frame) and the edge-triggered key queue. */
+void HidPoller::suppress_all()
+{
+	memset(joy_button_state[0], 0, sizeof(joy_button_state[0]));
+	memset(joy_axis_state[0],   0, sizeof(joy_axis_state[0]));
+	memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
+	memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
+	input_buffer_reset();
 }
 
 namespace { HidPoller g_hid; }

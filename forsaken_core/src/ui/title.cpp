@@ -24,6 +24,7 @@
 #include "input/controls.h"
 #include "data/config.h"
 #include "ui/title.h"
+#include "ui/text_entry.h"
 #include "net/multiplayer.h"
 #include "rendering/2dtextures.h"
 #include "data/mload.h"
@@ -3958,6 +3959,30 @@ bool RenderCurrentMenu(void) // this renders broken main menu
 	return true;
 }
 
+#ifdef __3DS__
+/* The title never draws on the bottom screen except here: the text editor
+ * typing a lobby or team-screen message, and the frames after it closes,
+ * which clear its last image. Its polys are queued after both eyes' top
+ * passes, so only this bottom pass draws them; c3d_hud_begin_bottom draws
+ * the bottom screen at most once a frame. */
+static void DrawTitleTextEditor( void )
+{
+	ScrPolySetRouteBottom( true );
+	platform_text_editor_draw();
+	ScrPolySetRouteBottom( false );
+	if ( c3d_hud_begin_bottom() )
+	{
+		ScrPolySetDisplayMode( 2 );
+		set_alpha_states();
+		DisplayNonSolidScrPolys( &RenderBufs[ 3 ] );
+		set_normal_states();
+		DisplaySolidScrPolys( &RenderBufs[ 3 ] );
+		ScrPolySetDisplayMode( 0 );
+		c3d_hud_end_bottom();
+	}
+}
+#endif
+
 /*===================================================================
 	Procedure	:		Title Display...
 
@@ -4125,6 +4150,11 @@ bool DisplayTitle(void)
 		if(!RenderCurrentMenu())
 			return false;
 	}
+
+#ifdef __3DS__
+	if ( platform_text_editor_bottom_wanted() )
+		DrawTitleTextEditor();
+#endif
 
 	if (!FSEndScene())
 	{
@@ -6603,6 +6633,60 @@ void MenuEnterTextInputState(int state)
 #endif
 }
 
+#ifdef __3DS__
+namespace {
+
+/* The text-entry request SelectText made (one instance, g_text_request): its
+ * ticket (0 = none), the field it types into and the menu it was made from.
+ * MenuProcess takes the result for that ticket only, and MenuTextInputWanted
+ * tells keyboard_3ds.cpp to drop the request once the field is no longer
+ * being edited, so a late result can never type into another field or into
+ * a menu that has gone (a host leaving, a level starting). */
+class MenuTextRequest {
+	public:
+	void begin( MENUITEM *item, MENU *menu, u_int32_t t ) { ticket_id = t; field = item; origin = menu; }
+	void clear() { ticket_id = 0; field = nullptr; origin = nullptr; }
+	u_int32_t ticket() const { return ticket_id; }
+	bool wanted( u_int32_t t ) const
+	{
+		return t && t == ticket_id && field && TextItem == field && CurrentMenu == origin
+			&& ( MenuState == MENUSTATE_Text || MenuState == MENUSTATE_Text2 );
+	}
+
+	private:
+	u_int32_t ticket_id = 0;
+	MENUITEM *field = nullptr;
+	MENU *origin = nullptr;
+};
+
+MenuTextRequest g_text_request;
+
+}
+
+bool MenuTextInputWanted( u_int32_t ticket ) { return g_text_request.wanted( ticket ); }
+
+bool TextEntrySessionLiveNow( void )
+{
+	return TextEntrySessionLive( MyGameStatus, network_state, network_players.length );
+}
+
+/* Chat is for a network match in play: a session is live (the single-player
+ * game uses STATUS_SinglePlayer, never STATUS_Normal) and no menu is up. */
+bool ChatEntryAvailable( void )
+{
+	return MyGameStatus == STATUS_Normal && !CurrentMenu && TextEntrySessionLiveNow();
+}
+
+/* What the send-message key does on PC (control_ship): the quick-text menu,
+ * whose auto-selected field asks for text entry and whose SendQuickText
+ * sends it and closes the menu. */
+void OpenChatEntry( void )
+{
+	if ( ChatEntryAvailable() )
+		MenuRestart( &MENU_QuickTextSend );
+}
+#endif
+
 void SelectText( MENUITEM *Item )
 {
 	TEXT *t;
@@ -6612,9 +6696,17 @@ void SelectText( MENUITEM *Item )
 	OriginalText = *t;
 	t->insert_pos = strlen( t->text );
 #ifdef __3DS__
-	/* No keyboard: ask for the system one. MenuProcess finishes the field
-	 * with its result. */
-	platform_text_input_begin( t->text, t->limit_length, t->FuncType == TypeFileName );
+	/* No keyboard: ask for text entry (the system keyboard, or in a network
+	 * session the game-rendered editor). MenuProcess finishes the field with
+	 * its result. The limit is what TextType will keep: limit_length, and
+	 * never more than the buffer less TextType's two spare bytes. */
+	{
+		int max_len = (int)sizeof( t->text ) - 2;
+		if ( t->limit_length > 0 && t->limit_length < max_len )
+			max_len = t->limit_length;
+		g_text_request.begin( Item, CurrentMenu,
+			platform_text_input_begin( (const char *)Item->StrPnt, t->text, max_len, t->FuncType == TypeFileName ) );
+	}
 #endif
 }
 
@@ -14655,15 +14747,17 @@ void MenuProcess()
 	// TODO - need to handle MENU_NEW_Error
 
 #ifdef __3DS__
-	/* The system keyboard SelectText asked for has closed: type its text into
-	 * the field (through TextType, so the field's filter and length limit
-	 * apply) and finish the field as a keyboard's RETURN or ESCAPE would. */
-	if ( ( MenuState == MENUSTATE_Text || MenuState == MENUSTATE_Text2 ) && TextItem )
+	/* The text entry SelectText asked for has closed: type its text into the
+	 * field (through TextType, so the field's filter and length limit apply)
+	 * and finish the field as a keyboard's RETURN or ESCAPE would. Only the
+	 * result for this field's own request is taken. */
+	if ( g_text_request.wanted( g_text_request.ticket() ) )
 	{
 		char typed[ MAXTEXTMSG ];
 		bool accepted;
-		if ( platform_text_input_result( typed, sizeof( typed ), &accepted ) )
+		if ( platform_text_input_result( g_text_request.ticket(), typed, sizeof( typed ), &accepted ) )
 		{
+			g_text_request.clear();
 			TEXT *t = (TEXT *)TextItem->Variable;
 			if ( accepted )
 			{

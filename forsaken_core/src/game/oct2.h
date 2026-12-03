@@ -30,6 +30,9 @@ extern int16_t NewLevelNum;
 void PrintInitViewStatus( BYTE Status );
 bool Our_CalculateFrameRate(void);
 extern float framelag;
+#ifdef __3DS__
+void RebaseFrameTimer( void );	/* restart the frame interval (after a blocking applet) */
+#endif
 extern VECTOR Forward;
 extern VECTOR SlideUp;
 extern MLOADHEADER Mloadheader;
