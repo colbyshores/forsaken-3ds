@@ -14,10 +14,11 @@
 CC      := gcc
 CXX     := g++
 CORE    := ../forsaken_core/src
+PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_sound_cache
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -55,7 +56,11 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 	$(CXX) $(CXXFLAGS) -o $@ test_clipmath.cpp -lm
 	./test_clipmath
 
-clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+test_sound_cache: test_sound_cache.cpp $(PLAT3DS)/audio/sound_cache.h
+	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_sound_cache.cpp
+	./test_sound_cache
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath
+clean:
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_sound_cache
+
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_sound_cache
