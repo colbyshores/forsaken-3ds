@@ -88,6 +88,11 @@ void network_cleanup();	// stop and cleanup networking (safe to repeat; deferred
 // A session exists: network_setup has succeeded and nothing has cleaned it up.
 bool network_active( void );
 
+// The player's build takes the late-join score snapshot (MSG_SCORESNAPSHOT):
+// it said so in its CAPABILITIES record. False for a build without one.
+struct network_player_t;
+bool network_player_can_snapshot_scores( network_player_t * player );
+
 // Why the transport believes this machine has lost its session, as opposed
 // to other players leaving it. NETWORK_LOSS_NONE while it has not; the
 // value stays until the next network_setup.

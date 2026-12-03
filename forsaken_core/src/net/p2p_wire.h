@@ -54,6 +54,11 @@ enum p2p_event_t : uint32_t {
 	// nat punching
 	NAT_PUNCH_THROUGH_LIST, // see explanation in new_connection()
 
+	// what a build understands beyond the 1998 protocol (sent to every peer on
+	// connection; a build without it logs an unknown record and goes on, and
+	// is then simply never sent what it would not understand)
+	CAPABILITIES,
+
 };
 
 constexpr int P2P_NAME_LENGTH = 15;	// NETWORK_MAX_NAME_LENGTH (net.h), asserted in net_enet_2.cpp
@@ -100,6 +105,14 @@ struct p2p_punch_packet_t {
 	uint16_t		pad;
 }; // see explanation in new_connection()
 
+struct p2p_capabilities_packet_t {
+	p2p_event_t	type;
+	uint32_t	capabilities;	// P2P_CAP_* bits
+};
+
+// the CAPABILITIES bits
+constexpr uint32_t P2P_CAP_SCORE_SNAPSHOT = 1u << 0;	// takes MSG_SCORESNAPSHOT (networking.h)
+
 /* The desktop layout (x86-64, GCC, plain enum tag), byte for byte. */
 static_assert( sizeof( p2p_event_t ) == 4, "tag is 32-bit" );
 static_assert( sizeof( p2p_address_t ) == 8 && offsetof( p2p_address_t, host ) == 0 && offsetof( p2p_address_t, port ) == 4, "address layout" );
@@ -109,3 +122,5 @@ static_assert( sizeof( p2p_connect_packet_t ) == 16 && offsetof( p2p_connect_pac
 static_assert( sizeof( p2p_number_packet_t ) == 8 && offsetof( p2p_number_packet_t, number ) == 4, "number record" );
 static_assert( sizeof( p2p_id_packet_t ) == 8 && offsetof( p2p_id_packet_t, id ) == 4, "id record" );
 static_assert( sizeof( p2p_punch_packet_t ) == 16 && offsetof( p2p_punch_packet_t, address ) == 4 && offsetof( p2p_punch_packet_t, connect_port ) == 12, "punch record" );
+static_assert( CAPABILITIES == 15, "a new tag goes after the 1998 ones" );
+static_assert( sizeof( p2p_capabilities_packet_t ) == 8 && offsetof( p2p_capabilities_packet_t, capabilities ) == 4, "capabilities record" );

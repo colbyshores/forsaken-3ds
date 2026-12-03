@@ -140,6 +140,7 @@ struct network_peer_data_t {
 	network_peer_state_t state;
 	network_player_t * player;
 	int connect_port;
+	uint32_t capabilities; // P2P_CAP_* from its CAPABILITIES record (0: a build without one)
 	ENetPeer ** connected_peers; // used by host to keep track of connections
 };
 
@@ -186,6 +187,7 @@ static bool init_peer( ENetPeer * peer )
 	data->state = UNUSED;
 	data->player = nullptr;
 	data->connect_port = 0;
+	data->capabilities = 0;
 	data->id = NO_ID;
 	return true;
 }
@@ -687,6 +689,7 @@ static size_t p2p_record_size( uint32_t type )
 	case CONNECT:					return sizeof( p2p_connect_packet_t );
 	case CONNECT_PORT:				return sizeof( p2p_number_packet_t );
 	case NAT_PUNCH_THROUGH_LIST:	return sizeof( p2p_punch_packet_t );
+	case CAPABILITIES:				return sizeof( p2p_capabilities_packet_t );
 	case ACK_ID:
 	case ACK_MY_ID:					return sizeof( p2p_packet_t );
 	case CONNECTED_TO:
@@ -707,6 +710,7 @@ union p2p_record_t {
 	p2p_number_packet_t		number;
 	p2p_id_packet_t			id;
 	p2p_punch_packet_t		punch;
+	p2p_capabilities_packet_t	capabilities;
 };
 
 static void disconnect_all( void )
@@ -774,6 +778,15 @@ static void new_connection( ENetPeer * peer )
 			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 		DebugPrintf("network: sent my name (%s) to new connection\n",
 			my_player_name);
+	}
+
+	// tell the new connection what this build can do beyond the 1998 protocol
+	{
+		p2p_capabilities_packet_t packet = {};
+		packet.type = CAPABILITIES;
+		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT;
+		enet_send( peer, &packet, sizeof(packet),
+			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 	}
 
 	//
@@ -1536,6 +1549,11 @@ static void new_packet( ENetEvent * event )
 			case NAT_PUNCH_THROUGH_LIST: // see explanation of this in new_connection()
 				PacketNatPunchThroughList( &record.punch );
 				break;
+			case CAPABILITIES:
+				peer_data->capabilities = record.capabilities.capabilities;
+				DebugPrintf("network: player %d can do 0x%x\n",
+					peer_data->id, (unsigned) peer_data->capabilities );
+				break;
 			}
 		}
 	}
@@ -1787,6 +1805,14 @@ void network_pump()
 	update_players();
 	if( i_am_host)
 		pump_synchers();
+}
+
+bool network_player_can_snapshot_scores( network_player_t * player )
+{
+	if( player == nullptr || player->data == nullptr )
+		return false;
+	network_peer_data_t * peer_data = (network_peer_data_t *) ( (ENetPeer *) player->data )->data;
+	return peer_data != nullptr && ( peer_data->capabilities & P2P_CAP_SCORE_SNAPSHOT );
 }
 
 bool network_active( void )
