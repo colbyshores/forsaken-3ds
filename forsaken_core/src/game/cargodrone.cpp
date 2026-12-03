@@ -72,7 +72,11 @@ void CargoDronePreLoadType( void )
 	Type.Behave.Avoid_Mines = 0.0F;
 	Type.Behave.IdleTime = 5.0F;
 	Type.Behave.ScanTime = 0.0F;
-	Type.Behave.ThinkTime = 0.0F;
+	/* Remastered's ai.thinkTime is 0 (think every tick). Kept at the
+	 * Mekton's 10: the drone has no guns and follows no target, so a think
+	 * only matters for AI_ANYPLAYERINRANGE, which the range below sets on
+	 * every think anyway, while each think can cast a line-of-sight ray. */
+	Type.Behave.ThinkTime = 10.0F;
 	Type.Behave.ThinkRange = 262144.0F;	/* it drives its track wherever the player is */
 	Type.Behave.HearRange = 4096.0F;
 	Type.Behave.BlindSearchTime = 600.0F;
