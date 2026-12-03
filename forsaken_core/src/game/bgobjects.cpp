@@ -2611,22 +2611,34 @@ FILE * BGObjectState::save( FILE * fp )
 /*===================================================================
 	Procedure	:	Load BGObjects Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
-	Output		:	FILE	*	Updated File Pointer
+	Output		:	FILE	*	Updated File Pointer (nullptr, closed, when
+								the file ends early or holds a list index
+								outside BGObjects)
+	Notes		:	The list heads and links are applied only after every
+					record has been read, so a refused file never leaves a
+					list pointer built from a failed read: the level's
+					teardown walks these lists.
 ===================================================================*/
 FILE * BGObjectState::restore( FILE * fp )
 {
 	int		i;
-	u_int16_t	TempIndex;
-	int16_t	NumChildren;
+	int		l;
+	u_int16_t	Heads[ 2 ];
+	static u_int16_t	Links[ MAXBGOBJECTS ][ 4 ];	// PrevUsed, NextUsed, PrevFree, NextFree
+	int16_t	NumChildren = 0;
+
+	auto index_ok = []( u_int16_t Index ) { return ( Index == INDEX_NONE ) || ( Index < MAXBGOBJECTS ); };
+	auto object_at = []( u_int16_t Index ) { return ( Index != INDEX_NONE ) ? &BGObjects[ Index ] : nullptr; };
 
 	if( fp )
 	{
-		file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-		if( TempIndex != INDEX_NONE ) FirstBGObjectUsed = &BGObjects[ TempIndex ];
-		else FirstBGObjectUsed = nullptr;
-		file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-		if( TempIndex != INDEX_NONE ) FirstBGObjectFree = &BGObjects[ TempIndex ];
-		else FirstBGObjectFree = nullptr;
+		file_read( &Heads[ 0 ], sizeof( u_int16_t ), 1, fp );
+		file_read( &Heads[ 1 ], sizeof( u_int16_t ), 1, fp );
+		if( !file_read_ok( fp ) || !index_ok( Heads[ 0 ] ) || !index_ok( Heads[ 1 ] ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		for( i = 0; i < MAXBGOBJECTS; i++ )
 		{
@@ -2656,6 +2668,11 @@ FILE * BGObjectState::restore( FILE * fp )
 			file_read( &BGObjects[ i ].Height, sizeof( float ), 1, fp );
 			file_read( &BGObjects[ i ].Shield, sizeof( float ), 1, fp );
 			file_read( &NumChildren, sizeof( int16_t ), 1, fp );
+			if( !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 
 			if( NumChildren )
 			{
@@ -2718,18 +2735,24 @@ FILE * BGObjectState::restore( FILE * fp )
 			file_read( &BGObjects[ i ].DoorSfxType, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].SoundFX_ID, sizeof( u_int32_t ), 1, fp );
 
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) BGObjects[ i ].PrevUsed = &BGObjects[ TempIndex ];
-			else  BGObjects[ i ].PrevUsed = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) BGObjects[ i ].NextUsed = &BGObjects[ TempIndex ];
-			else  BGObjects[ i ].NextUsed = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) BGObjects[ i ].PrevFree = &BGObjects[ TempIndex ];
-			else  BGObjects[ i ].PrevFree = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) BGObjects[ i ].NextFree = &BGObjects[ TempIndex ];
-			else  BGObjects[ i ].NextFree = nullptr;
+			for( l = 0; l < 4; l++ )
+				file_read( &Links[ i ][ l ], sizeof( u_int16_t ), 1, fp );
+			if( !file_read_ok( fp ) || !index_ok( Links[ i ][ 0 ] ) || !index_ok( Links[ i ][ 1 ] ) ||
+				!index_ok( Links[ i ][ 2 ] ) || !index_ok( Links[ i ][ 3 ] ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+		}
+
+		FirstBGObjectUsed = object_at( Heads[ 0 ] );
+		FirstBGObjectFree = object_at( Heads[ 1 ] );
+		for( i = 0; i < MAXBGOBJECTS; i++ )
+		{
+			BGObjects[ i ].PrevUsed = object_at( Links[ i ][ 0 ] );
+			BGObjects[ i ].NextUsed = object_at( Links[ i ][ 1 ] );
+			BGObjects[ i ].PrevFree = object_at( Links[ i ][ 2 ] );
+			BGObjects[ i ].NextFree = object_at( Links[ i ][ 3 ] );
 		}
 	}
 
