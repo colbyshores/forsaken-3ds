@@ -1650,6 +1650,102 @@ static u_int16_t ManmechLightningHitShip( u_int16_t i, VECTOR * Dir, float Lengt
 	return( Closest );
 }
 
+/* PrimBullFindHits for the Manmech lightning. KEX's trace returns only the nearest hit, so the ship
+ * test comes first and the wall and background-object tests stop at the ship: a bolt sitting on the
+ * ship does not reach a door or switch behind it. Water is still tested over the whole step, as
+ * KEX's CollideWater runs before the trace (DoCollision 0x70a3b0-0x70a410). Missiles, mines and
+ * enemies are tested as 1998 does, nearer than the ship or wall. */
+static void ManmechLightningFindHits( u_int16_t i, VECTOR & TempVector, float & Damage, VECTOR & DirVector, VECTOR & Int_Point, u_int16_t & HitTarget, u_int16_t & HitWall, float & Length, u_int16_t & HitSecondary, VECTOR & MInt_Point, float & DistToInt, VECTOR & MoveOffsetVector, ENEMY *& HitEnemy, VECTOR & EInt_Point )
+{
+	VECTOR			MInt_Point2;
+	VECTOR			EInt_Point2;
+	VECTOR			Water_Point;
+	VECTOR			Reach;
+	VECTOR			ReachEnd;
+	BGOBJECT	*	BGObject;
+	VERT			BGPoint;
+	NORMAL			BGNormal;
+	NORMAL			ENormal;
+	u_int16_t		TempEnemyIndex;
+	float			ShipDist = 100000.0F;
+	float			ReachLength = Length;
+
+	HitWall = INDEX_NONE;
+	DistToInt = 100000.0F;
+
+	HitTarget = ManmechLightningHitShip( i, &DirVector, Length, &Int_Point, &ShipDist );
+	if( HitTarget != INDEX_NONE ) ReachLength = ShipDist;
+
+	Reach.x = ( DirVector.x * ReachLength );
+	Reach.y = ( DirVector.y * ReachLength );
+	Reach.z = ( DirVector.z * ReachLength );
+	ReachEnd.x = ( PrimBulls[i].Pos.x + Reach.x );
+	ReachEnd.y = ( PrimBulls[i].Pos.y + Reach.y );
+	ReachEnd.z = ( PrimBulls[i].Pos.z + Reach.z );
+
+	if( ReachLength <= 0.0F )
+	{
+		/* on the ship's surface: nothing is nearer */
+	}
+	else if( PrimBulls[i].ColDist < (float) fabsf( DistanceVert2Vector( (VERT*) &ReachEnd, &PrimBulls[i].ColStart ) ) )
+	{
+		HitWall = 0;
+		DistToInt = (float) fabsf( DistanceVert2Vector( (VERT*) &PrimBulls[i].ColPoint, &PrimBulls[i].Pos ) );
+		if( OneGroupBGObjectCol( DistToInt, 1, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &Reach,
+								 (VECTOR *) &BGPoint, &BGNormal, &TempVector, &BGObject, 0.0F ) )
+		{
+			DistToInt = (float) fabsf( DistanceVert2Vector( &BGPoint, &PrimBulls[i].Pos ) );
+			PrimBulls[i].ColPoint = BGPoint;
+			PrimBulls[i].ColPointNormal = BGNormal;
+			if( BGObject ) PrimBulls[i].ColGroup = BGObject->Group;
+			if( BGObject ) ChangeBGState( BGObject, PrimBulls[i].OwnerType, PrimBulls[i].Owner, SHOT, PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ] );
+		}
+	}
+	else if( OneGroupBGObjectCol( 0.0F, 0, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &Reach,
+								  (VECTOR *) &BGPoint, &BGNormal, &TempVector, &BGObject, 0.0F ) )
+	{
+		DistToInt = (float) fabsf( DistanceVert2Vector( &BGPoint, &PrimBulls[i].Pos ) );
+		PrimBulls[i].ColPoint = BGPoint;
+		PrimBulls[i].ColPointNormal = BGNormal;
+		if( BGObject ) PrimBulls[i].ColGroup = BGObject->Group;
+		HitWall = 0;
+		if( BGObject ) ChangeBGState( BGObject, PrimBulls[i].OwnerType, PrimBulls[i].Owner, SHOT, PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ] );
+	}
+
+	Damage = (int16_t) PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ];
+	if( WaterObjectCollide( PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &MoveOffsetVector, &Water_Point, Damage ) )
+		CreateSplash( &Water_Point, &PrimBulls[i].Dir, PrimBulls[i].GroupImIn );
+
+	if( HitWall != INDEX_NONE ) HitTarget = INDEX_NONE;		/* the wall or background object is nearer */
+	else if( HitTarget != INDEX_NONE ) DistToInt = ShipDist;
+
+	HitSecondary = CheckHitSecondary( &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &MInt_Point, &MInt_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
+	if( HitSecondary != INDEX_NONE )
+	{
+		HitWall = INDEX_NONE;
+		HitTarget = INDEX_NONE;
+	}
+
+	HitEnemy = CheckHitEnemy( PrimBulls[i].OwnerType, PrimBulls[i].Owner, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &EInt_Point, &EInt_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
+	if( HitEnemy != nullptr )
+	{
+		HitWall = INDEX_NONE;
+		HitTarget = INDEX_NONE;
+		HitSecondary = INDEX_NONE;
+	}
+	else
+	{
+		TempEnemyIndex = GetComEnemyHitInfo( &EInt_Point, &ENormal, &DistToInt );
+		if( TempEnemyIndex != INDEX_NONE )
+		{
+			HitEnemy = &Enemies[ TempEnemyIndex ];
+			HitWall = INDEX_NONE;
+			HitTarget = INDEX_NONE;
+			HitSecondary = INDEX_NONE;
+		}
+	}
+}
+
 /* the damage of this frame's hit at HitPoint. FromCentre (HitPoint - the ship's centre) gives the
  * laser falloff; nullptr (an enemy, a missile) none. KEX's hit point on a ship is always the entry
  * point on its sphere (radius 75, as SHIP_RADIUS), also when the bolt starts the tick inside it, so
@@ -3134,6 +3230,13 @@ static void ManmechLightningSpend( u_int16_t i )
 	NORMAL			ENormal;
 	u_int16_t			TempEnemyIndex;
 
+#ifdef EDITION_REMASTER
+	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )
+	{
+		ManmechLightningFindHits( i, TempVector, Damage, DirVector, Int_Point, HitTarget, HitWall, Length, HitSecondary, MInt_Point, DistToInt, MoveOffsetVector, HitEnemy, EInt_Point );
+		return;
+	}
+#endif
 	HitWall = INDEX_NONE;
 	DistToInt = 100000.0F;									/* Distance to Intersection */
 
@@ -3188,14 +3291,7 @@ static void ManmechLightningSpend( u_int16_t i )
 		CreateSplash( (VECTOR *) &Int_Point, &PrimBulls[i].Dir, PrimBulls[i].GroupImIn );
 	}
 
-#ifdef EDITION_REMASTER
-	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )
-		HitTarget = ManmechLightningHitShip( i, &DirVector, Length, &Int_Point, &DistToInt );
-	else
-		HitTarget = CheckHitShip( PrimBulls[i].OwnerType, PrimBulls[i].Owner, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &Int_Point, &Int_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
-#else
 	HitTarget = CheckHitShip( PrimBulls[i].OwnerType, PrimBulls[i].Owner, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &Int_Point, &Int_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
-#endif
 	if( HitTarget != INDEX_NONE ) HitWall = INDEX_NONE;
 
 	HitSecondary = CheckHitSecondary( &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &MInt_Point, &MInt_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
