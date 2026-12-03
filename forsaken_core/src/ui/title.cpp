@@ -5885,6 +5885,12 @@ void MoveConfigFile( MENU * /*Menu*/ )
 		// name not changed
 		return;
 	}
+	if ( !File_Exists( biker_config ) )
+	{
+		// the renamed pilot's file was not written: keep the old one
+		PlaySfx( SFX_Error, 1.0F );
+		return;
+	}
 	if ( !delete_file( old_config ) )
 	{
 		// error deleting old config

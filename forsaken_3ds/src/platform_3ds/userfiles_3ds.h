@@ -29,14 +29,25 @@ constexpr char USER_FILE_ROOT[] = "sdmc:/3ds/forsaken/";
 /* Appended to a player file's SD path for the copy being written. */
 constexpr char USER_FILE_TEMP_SUFFIX[] = ".tmp";
 
+/* True when path has a ".." folder (a ".." between slashes or at either
+ * end), which would climb out of its folder. Dots inside a name do not
+ * count: the pilot "Dr." is the file pilots/dr..txt. */
+inline bool user_file_climbs( const char *path )
+{
+	for( const char *p = path; ( p = strstr( p, ".." ) ) != nullptr; p++ )
+		if( ( p == path || p[ -1 ] == '/' ) && ( p[ 2 ] == '/' || p[ 2 ] == 0 ) )
+			return true;
+	return false;
+}
+
 /* True when path names a player file (see above). An absolute path
- * (romfs:/, sdmc:/, /...), a path with "..", a folder name on its own
- * ("pilots") and the game data are not. */
+ * (romfs:/, sdmc:/, /...), a path that climbs out with a ".." folder, a
+ * folder name on its own ("pilots") and the game data are not. */
 inline bool user_file_is_player_file( const char *path )
 {
 	static const char *const folders[] = { "configs/", "pilots/", "logs/" };
 
-	if( path[ 0 ] == 0 || path[ 0 ] == '/' || strchr( path, ':' ) || strstr( path, ".." ) )
+	if( path[ 0 ] == 0 || path[ 0 ] == '/' || strchr( path, ':' ) || user_file_climbs( path ) )
 		return false;
 	for( const char *folder : folders )
 		if( !strncmp( path, folder, strlen( folder ) ) )

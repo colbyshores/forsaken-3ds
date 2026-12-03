@@ -55,6 +55,13 @@ static void test_classify( void )
 	CHECK( user_file_is_player_file( "pilots/bob.txt.tmp" ), "temporary copy" );
 	CHECK( user_file_is_player_file( "logs/lua_init_error.txt" ), "logs/" );
 	CHECK( user_file_is_player_file( "player.txt" ), "default pilot at the game root" );
+	/* dots inside a pilot name ("J.R.", "bob.", "a..b") are not a ".." folder */
+	CHECK( user_file_is_player_file( "pilots/j.r..txt" ), "pilot J.R." );
+	CHECK( user_file_is_player_file( "pilots/bob..txt" ), "pilot bob." );
+	CHECK( user_file_is_player_file( "pilots/a..b.txt" ), "pilot a..b" );
+	CHECK( user_file_is_player_file( "pilots/dr..txt.tmp" ), "temporary copy of pilot Dr." );
+	CHECK( user_file_is_player_file( "pilots/....txt" ), "pilot ..." );
+	CHECK( user_file_is_player_file( "dr..txt" ), "a root file whose name ends in a dot" );
 
 	/* the game data and everything else */
 	CHECK( !user_file_is_player_file( "data/levels/vol2/vol2.mxv" ), "level data" );
@@ -68,8 +75,28 @@ static void test_classify( void )
 	CHECK( !user_file_is_player_file( "sdmc:/3ds/forsaken/savegame/save01.sav" ), "save games" );
 	CHECK( !user_file_is_player_file( "/configs/main.txt" ), "rooted path" );
 	CHECK( !user_file_is_player_file( "pilots/../../x.txt" ), "climbs out with .." );
+	CHECK( !user_file_is_player_file( "pilots/../x.txt" ), "climbs out of pilots/" );
+	CHECK( !user_file_is_player_file( "configs/sub/../../x.txt" ), "climbs out from a subfolder" );
+	CHECK( !user_file_is_player_file( "pilots/.." ), "ends in a .. folder" );
+	CHECK( !user_file_is_player_file( "../x.txt" ), "starts with a .. folder" );
+	CHECK( !user_file_is_player_file( ".." ), ".. on its own" );
 	CHECK( !user_file_is_player_file( "configsx/main.txt" ), "folder name must match whole" );
 	CHECK( !user_file_is_player_file( "pilotsx.txt/a" ), "not under a player folder" );
+}
+
+static void test_climbs( void )
+{
+	CHECK( user_file_climbs( ".." ), ".." );
+	CHECK( user_file_climbs( "../a" ), "../a" );
+	CHECK( user_file_climbs( "a/.." ), "a/.." );
+	CHECK( user_file_climbs( "a/../b" ), "a/../b" );
+	CHECK( user_file_climbs( "a/b.../../c" ), "a .. folder after a name with dots" );
+	CHECK( !user_file_climbs( "a..b" ), "a..b" );
+	CHECK( !user_file_climbs( "a/b..txt" ), "b..txt" );
+	CHECK( !user_file_climbs( "a/..b" ), "..b" );
+	CHECK( !user_file_climbs( "a/b../c" ), "b.. folder" );
+	CHECK( !user_file_climbs( "a/.../c" ), "... folder" );
+	CHECK( !user_file_climbs( "" ), "empty" );
 }
 
 static void test_paths( void )
@@ -156,6 +183,7 @@ static void test_resolve( void )
 
 int main( void )
 {
+	test_climbs();
 	test_classify();
 	test_paths();
 	test_folders();
