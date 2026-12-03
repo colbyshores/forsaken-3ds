@@ -40,10 +40,12 @@
 	register file, so nothing of the game's uniform state changes. What
 	does change -- program, attribute layout and buffers, depth test and
 	write mask, culling, blending, alpha test, TexEnv (and the renderer's
-	TexEnv cache), the fragment-light binding, scissor -- is put back by
-	automap_restore_state before the bottom 2D pass, to exactly what
-	c3d_hud_begin_bottom left (the TexEnv cache is reset, so the next
-	textured draw rebinds and reconfigures).
+	TexEnv cache), scissor -- is put back by automap_restore_state before
+	the bottom 2D pass, to exactly what c3d_hud_begin_bottom left. The one
+	exception is the fragment-light binding: the map unbinds it and it
+	stays unbound, which nothing untextured reads; the TexEnv cache is
+	reset, so the next object draw (TexEnvState::configure_object) binds
+	it again and the next textured draw reconfigures.
 ===================================================================*/
 
 namespace {
