@@ -295,6 +295,19 @@ const char * check_init( const BYTE * msg, const MsgCheckLimits & )
 	if( !finite( m->NetUpdateInterval ) || m->NetUpdateInterval < UPDATE_INTERVAL_MIN || m->NetUpdateInterval > UPDATE_INTERVAL_MAX )
 		return "INIT.NetUpdateInterval";									// (int)( 60 / interval )
 	if( m->CTF_Type > MAX_CTF_TYPE ) return "INIT.CTF_Type";
+	// the score tables travel as the raw bytes of the host's int tables
+	// (GameStats::pack_for_joiner) and are copied back as ints; as ints they
+	// are kill counts and bonus points, and sums of them must not overflow
+	{
+		static_assert( sizeof( int ) == 4 && sizeof( m->KillStats ) % 4 == 0, "the tables are whole ints" );
+		int kills[ sizeof( m->KillStats ) / 4 ], counter[ sizeof( m->KillCounter ) / 4 ], bonus[ sizeof( m->BonusStats ) / 4 ];
+		memcpy( kills, m->KillStats, sizeof( kills ) );
+		memcpy( counter, m->KillCounter, sizeof( counter ) );
+		memcpy( bonus, m->BonusStats, sizeof( bonus ) );
+		for( int k : kills ) if( k < 0 || k > SCORE_MAX ) return "INIT.KillStats";
+		for( int c : counter ) if( c < 0 || c > SCORE_MAX ) return "INIT.KillCounter";
+		for( int b : bonus ) if( b < -SCORE_MAX || b > SCORE_MAX ) return "INIT.BonusStats";
+	}
 	return nullptr;
 }
 
