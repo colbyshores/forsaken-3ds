@@ -42,6 +42,7 @@
 #include "world/visi.h"
 #include "world/collision.h"
 #include "game/boss_ramqan.h"
+#include "game/boss_manmech.h"
 
 bool FindPointAboveGround( VECTOR * Pos , u_int16_t Group , VECTOR * NewPos , u_int16_t * NewGroup );
 void AutoMovementExogenon( OBJECT * Object , ENEMY * Enemy );
@@ -553,6 +554,52 @@ GUNTYPE	GunTypes[] = {
 		false,	// Primary
 		NME_BULLET1,	//WeaponType — KEX EnemyBullet1
 		false,	//PreciseRotation
+	},
+	/* Boss_Manmech guns, KEX defs/enemyGuns.txt Gun_Manmech and
+	 * Gun_ManmechCannon. KEX gun xRot limits the yaw (base) angle and yRot
+	 * the pitch (gun) angle, so KEX yRot is XRot here and xRot is YRot
+	 * (KEX Gun_Mekton yRot -90..0 is GUN_Mekton XRot -90..0). */
+	{//	GUN_Manmech — arm: pitches from 90 degrees up to 50 down
+		4.0F,	//MaxTurnSpeed
+		0.074F,	//TurnAccell
+		0.07F,	//TurnDecell
+		32.0F,	//ReloadTime
+		32.0F,	//BurstMasterTime
+		1,		//BurstMasterCount
+		45.0F,	//BurstAngle
+		-90.0F,	//XRotMin
+		50.0F,	//XRotMax
+		0.0F,	//YRotMin — no yaw component
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		2,		//PowerLevel
+		false,	// Primary
+		NME_MANMECH_LIGHTNING,	//WeaponType — KEX EnemyLightningManmek (primary.cpp weapon 21)
+		false,	//PreciseRotation
+		true,	//AutoAim — KEX bAutoAim
+		false,	//FireAlongFirePosDir
+		false,	//HomeOnTarget
+	},
+	{//	GUN_ManmechCannon — top cannon: pitches up to 120 degrees past its rest pose
+		4.0F,	//MaxTurnSpeed
+		0.076F,	//TurnAccell
+		0.072F,	//TurnDecell
+		40.0F,	//ReloadTime
+		360.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		180.0F,	//BurstAngle
+		-120.0F,	//XRotMin
+		1.0F,	//XRotMax
+		-180.0F,	//YRotMin
+		180.0F,	//YRotMax
+		0.0F,	//Range
+		1,		//PowerLevel
+		true,	// Secondary
+		SOLARISMISSILE,	//WeaponType — KEX EnemySolaris is weaponID 1
+		false,	//PreciseRotation
+		false,	//AutoAim
+		true,	//FireAlongFirePosDir
+		true,	//HomeOnTarget — KEX kexParticle::AimAtTarget
 	},
 #endif
 
@@ -4353,11 +4400,9 @@ void EnemyPool::release_all()
 	 * back to the wrong shape. The 1998 template provides AI
 	 * brain + behaviour; ModelFilename overrides the visual. */
 
-	/* Boss_Manmech (100): walking boss, 4-part .cob (body +
-	 * cannon + 2 arms). Mekton template = CRAWL_AI. */
-	EnemyTypes[ ENEMY_Boss_Manmech ] = EnemyTypes[ ENEMY_Mekton ];
-	EnemyTypes[ ENEMY_Boss_Manmech ].ModelFilename = "n64\\manmech.cob";
-	EnemyTypes[ ENEMY_Boss_Manmech ].Shield = 6500;
+	/* Boss_Manmech (100): Mekton's CRAWL_AI brain with the Remaster
+	 * definition, guns and aim (boss_manmech.cpp). */
+	ManmechPreLoadType();
 
 	/* CargoDrone (101): non-combat floor-patrol drone.  KEX
 	 * defs/n64Enemies.txt:
@@ -4644,6 +4689,11 @@ bool EnemyPool::preload()
 	Difficulty = DifficlutyTab[DifficultyLevel];
 	NmeDamageModifier = NmeDamageModifierTab[DifficultyLevel];
 
+#ifdef EDITION_REMASTER
+	u_int32_t	DroneNetworks = 0;
+	NodeSetAuthoredHeightNetworks( 0 );
+#endif
+
 	if( ( ChangeLevel_MyGameStatus != STATUS_PostStartingSinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_SinglePlayer ) &&
 		( ChangeLevel_MyGameStatus != STATUS_TitleLoadGamePostStartingSinglePlayer ) )
@@ -4692,6 +4742,12 @@ bool EnemyPool::preload()
 			file_read( &Formationlink, sizeof( int16_t ), 1, fp );
 			file_read( &GenerationDelay, sizeof( float ), 1, fp );
 
+#ifdef EDITION_REMASTER
+			/* the networks Nodeload keeps at their authored height (node.cpp) */
+			if( ModelNum == ENEMY_CargoDrone )
+				DroneNetworks |= Network;
+#endif
+
 
 			/* Forsaken Remastered's .nme files reference enemy IDs from
 			 * the Remaster's expanded roster (n64Enemies, etc.) that go
@@ -4728,6 +4784,9 @@ bool EnemyPool::preload()
 
 		}
 
+#ifdef EDITION_REMASTER
+		NodeSetAuthoredHeightNetworks( DroneNetworks );
+#endif
 		NextNewModel = NextEnemyModel;
 
 		if( !file_read_ok( fp ) )
@@ -5353,6 +5412,10 @@ bool EnemyPool::preload()
 	case ENEMY_Boss_DreadNaught2:
 	case ENEMY_Boss_DreadNaught:
 		DreadNaughtSetupComps( Enemy, Comp );
+		break;
+
+	case ENEMY_Boss_Manmech:
+		ManmechSetupComps( Enemy, Comp );
 		break;
 
 	case ENEMY_Boss_Ramqan:
@@ -9004,6 +9067,7 @@ bool DamageEnemy( ENEMY * Enemy , float Damage , VECTOR * ImpactPoint , VECTOR *
 			 * (kexForsakenEnemy::OnDamage 0x005ec150, Kill 0x005ed560). */
 			Enemy->Type == 	ENEMY_Boss_Maldroid ||
 			Enemy->Type == 	ENEMY_Boss_Ramqan ||
+			Enemy->Type == 	ENEMY_Boss_Manmech ||
 #endif
 			Enemy->Type == 	ENEMY_Boss_LittleGeek )
 		{

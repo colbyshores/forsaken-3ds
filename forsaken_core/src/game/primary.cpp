@@ -101,6 +101,11 @@ int8_t	*	PrimaryWeapons::DebugPrimStrings[] = {
 			(int8_t*)"Nme PowerLaser",
 			(int8_t*)"Nme Pulsar Blue",
 			(int8_t*)"Nme Pulsar Ramqan",
+#ifdef EDITION_REMASTER
+			(int8_t*)"Unused 19",
+			(int8_t*)"Unused 20",
+			(int8_t*)"Nme Manmech Lightning",
+#endif
 
 };
 static_assert( sizeof( PrimaryWeapons::DebugPrimStrings ) / sizeof( PrimaryWeapons::DebugPrimStrings[ 0 ] ) == TOTALPRIMARYWEAPONS,
@@ -568,33 +573,85 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 		FM_NMEBULLET1,										// FmSeq — Mekton bullet sprite
 		&NMEBullet_Header									// FmFrmInfo — chunky ball
 	},
+/*============================================================		{ 0.0F, 0.0F, 0.0F },								// Light green value
+		{ 0.0F, 0.0F, 0.0F },								// Light blue value
+		FM_PULSAR,											// FmSeq
+		&Pulsar_Header										// FmFrmInfo
+	},
+#ifdef EDITION_REMASTER
 /*===================================================================
-	Weapon 18, NME Pulsar Ramqan (KEX Pulsar_Ramqan)
-	Boss_Ramqan's body gun. KEX defs/primaryWeaponInfo.txt:513-538 gives
-	it damage 5/10/15 and particles/pulsar_ramqan.particle a velocity of
-	48 (the Nme Pulsar above is KEX Pulsar_Enemy: 30/31/32, velocity 32).
-	Red light and the enemy-pulsar look otherwise, as the KEX particle
-	(red RPULSE sprite, light_color {1,0,0}).
+	Weapon 19, unused (Remaster edition)
+	No other Remaster boss needed a weapon of its own. Nothing fires it: a bullet of this type has
+	no life and is removed on its first update.
 ===================================================================*/
 	{
-		{( 192.0F * GLOBAL_SCALE ),							// Speed — KEX velocity 48
-		 ( 192.0F * GLOBAL_SCALE ),
-		 ( 192.0F * GLOBAL_SCALE ) },
-		1000.0F,											// LifeCount
-		{ 13, 16, 10 },										// FireDelay
-		{ 2.0F, 4.0F, 6.0F },								// AmmoUsage
-		{ 5.0F, 10.0F, 15.0F },								// Damage — KEX damage_level1..3
-		{ PULSAR_COLRADIUS,
-		  PULSAR_COLRADIUS,
-		  PULSAR_COLRADIUS },
+		{ 0.0F, 0.0F, 0.0F },								// Speed
+		0.0F,												// LifeCount
+		{ 0, 0, 0 },										// FireDelay
+		{ 0.0F, 0.0F, 0.0F },								// AmmoUsage
+		{ 0.0F, 0.0F, 0.0F },								// Damage
+		{ 0.0F, 0.0F, 0.0F },								// Collision Radius
 		COLTYPE_Point,
-		( 1536.0F * GLOBAL_SCALE ),							// lightsize
-		{ 108.0F, 180.0F, 255.0F },							// Light red value
+		0.0F,												// lightsize
+		{ 0.0F, 0.0F, 0.0F },								// Light red value
 		{ 0.0F, 0.0F, 0.0F },								// Light green value
 		{ 0.0F, 0.0F, 0.0F },								// Light blue value
 		FM_PULSAR,											// FmSeq
 		&Pulsar_Header										// FmFrmInfo
 	},
+/*===================================================================
+	Weapon 20, unused (Remaster edition)
+	No other Remaster boss needed a weapon of its own. Nothing fires it: a bullet of this type has
+	no life and is removed on its first update.
+===================================================================*/
+	{
+		{ 0.0F, 0.0F, 0.0F },								// Speed
+		0.0F,												// LifeCount
+		{ 0, 0, 0 },										// FireDelay
+		{ 0.0F, 0.0F, 0.0F },								// AmmoUsage
+		{ 0.0F, 0.0F, 0.0F },								// Damage
+		{ 0.0F, 0.0F, 0.0F },								// Collision Radius
+		COLTYPE_Point,
+		0.0F,												// lightsize
+		{ 0.0F, 0.0F, 0.0F },								// Light red value
+		{ 0.0F, 0.0F, 0.0F },								// Light green value
+		{ 0.0F, 0.0F, 0.0F },								// Light blue value
+		FM_PULSAR,											// FmSeq
+		&Pulsar_Header										// FmFrmInfo
+	},
+/*===================================================================
+	Weapon 21, NME Manmech Lightning (KEX EnemyLightningManmek)
+	Boss_Manmech's arm guns. KEX defs/primaryWeaponInfo.txt:598-624:
+	damage 2.0 at every level, bLaserBehavior; its particle
+	particles/manmek_lightning_beam.particle moves at velocity 100 for
+	40 frames with a white light (intensity 0.5, scale 384) and a
+	lightning trail. KEX applies a per-tick speed once per 60 Hz tick
+	and the 1998 tables once per 71 Hz framelag unit, so the speed is
+	kept as written (100 world units), and so is the life: KEX's data
+	keeps the 1998 life counts unchanged (laser and enemy lightning 12,
+	pyrolite 64, pulsar 1000). The hit and damage rules are in the
+	"Manmech lightning" section below.
+===================================================================*/
+	{
+		{( 400.0F * GLOBAL_SCALE ),							// Speed — KEX velocity 100
+		 ( 400.0F * GLOBAL_SCALE ),
+		 ( 400.0F * GLOBAL_SCALE ) },
+		40.0F,												// LifeCount — KEX frames 40, as written
+		{ 26, 22, 18 },										// FireDelay — KEX fireDelay
+		{ 2.0F, 4.0F, 6.0F },								// AmmoUsage
+		{ 2.0F, 2.0F, 2.0F },								// Damage — KEX damage_level1..3
+		{ LASER_COLRADIUS,
+		  LASER_COLRADIUS,
+		  LASER_COLRADIUS },
+		COLTYPE_Point,										// KEX collisionType kColType_Point
+		( 1536.0F * GLOBAL_SCALE ),							// lightsize — KEX light_scale 384
+		{ 128.0F, 128.0F, 128.0F },							// Light red value — white at intensity 0.5
+		{ 128.0F, 128.0F, 128.0F },							// Light green value
+		{ 128.0F, 128.0F, 128.0F },							// Light blue value
+		FM_ARC2,											// FmSeq
+		&Laser_Header										// FmFrmInfo
+	},
+#endif
 };
 
 /*===================================================================
@@ -1482,6 +1539,436 @@ void PrimaryWeapons::fire()
 	}
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Manmech lightning (NME_MANMECH_LIGHTNING), Forsaken Remastered's
+	EnemyLightningManmek, as ForsakenEx runs it:
+	- The bolt is one particle that moves its velocity each tick and
+	  traces that step (kexParticle::UpdateMovement / DoCollision,
+	  0x70bcb0 / 0x70a110).
+	- When the step meets a ship or an enemy the particle moves to the
+	  hit point, fires the WeaponDamage event and keeps its velocity
+	  (onCollideActor 7: CollideVelocity case 7 changes nothing). Its
+	  next step starts on the ship's surface heading in, and
+	  kexSphere::Intersect (0x774550) has no "t >= 0" test, only "the
+	  centre is ahead", so it hits again at once: the bolt stays on the
+	  ship and hits it every tick until its 40 frames are up, unless the
+	  ship moves out of its line.
+	- Walls and background objects end it (onCollideWall 1); missiles
+	  and mines are passed through (DoCollision moves a particle past a
+	  particle object).
+	- One hit (EVENT_WeaponDamage 0x6fa6b0, bLaserBehavior) on a ship
+	  does Damage x falloff x (1/3) / 1.1833, the falloff being the 1998
+	  laser one, 1.25 - dist/2560/2 (0.75 from 2560 on), of the distance
+	  from the particle, now at its hit point, to the ship's centre.
+	  Enemies and missiles take it without the falloff.
+	- Life: kexParticle::InternalTick (0x711f40) moves the particle,
+	  then takes 1 off its life (0x71236a); CheckExpire (0x710fa0)
+	  removes it only when the life is below 0. A 40-frame bolt so makes
+	  41 moves, and on a still ship 42 - ceil(reach / 100) hits, reach
+	  being the distance it flies to the ship's surface.
+	Here one KEX tick is one framelag unit, as the weapon table takes
+	KEX's per-tick speed and life as written. The bolt lives 41 units
+	(init_one adds the 41st move to the table's 40), a frame moves it
+	and counts its hits over at most the life left (TimeCount), and the
+	frame in which it reaches a ship counts from the start of the move
+	that reached it, as KEX hits on that whole move. The hit test runs
+	once per frame with KEX's sphere test (ManmechLightningHitShip).
+	Enemies use the 1998 test, so a bolt stuck on an enemy may go on
+	through it. A bolt that reaches a wall stays drawn there, without
+	hitting, for the rest of its life, as KEX's lightning trail does.
+===================================================================*/
+constexpr auto MANMECH_LIGHTNING_SUBDIVISION = ( 256.0F * GLOBAL_SCALE );	// bolt segment length
+constexpr auto MANMECH_LIGHTNING_HALFWIDTH = ( 48.0F * GLOBAL_SCALE );		// KEX lightning_trail: edges +-6 x scale 2
+constexpr u_int16_t MANMECH_BOLT_SPENT = 1;		// Bounces: it reached a wall, only its drawing is left
+constexpr u_int16_t MANMECH_BOLT_ON_TARGET = 2;	// Bounces: it was on a ship or an enemy last frame
+
+/* the ship this frame's step hits, KEX's way (kexSphere::Intersect without bInside): the sphere's
+ * centre must be ahead of the bolt and the entry point no further than the step, which a bolt already
+ * on or in the sphere always meets (its entry point is then on the surface behind it). Ships are
+ * picked as CheckHitShip picks them, but an invulnerable one is hit too: KEX's trace ignores that and
+ * HitMe gives it no damage. Int_Point is the entry point, *Dist (in: the nearest hit so far) its
+ * distance, at least 0. */
+static u_int16_t ManmechLightningHitShip( u_int16_t i, VECTOR * Dir, float Length, VECTOR * Int_Point, float * Dist )
+{
+	u_int16_t	Count;
+	u_int16_t	Closest = INDEX_NONE;
+	float		ClosestEntry = *Dist;
+	VECTOR		ToCentre;
+	VECTOR		Entry;
+	float		Along;
+	float		Perp2;
+	float		EntryDist;
+
+	for( Count = 0; Count < MAX_PLAYERS; Count++ )
+	{
+		if( !Ships[ Count ].enable || ( Ships[ Count ].Object.Mode == LIMBO_MODE ) ) continue;
+		if( ( PrimBulls[ i ].OwnerType == OWNER_SHIP ) && ( Count == PrimBulls[ i ].Owner ) ) continue;
+		if( ( GameStatus[ Count ] != STATUS_Normal ) && ( GameStatus[ Count ] != STATUS_SinglePlayer ) ) continue;
+		if( ( Ships[ Count ].Object.Mode != NORMAL_MODE ) && ( Ships[ Count ].Object.Mode != DEATH_MODE ) ) continue;
+		if( SoundInfo[ Ships[ Count ].Object.Group ][ PrimBulls[ i ].GroupImIn ] ) continue;
+
+		ToCentre.x = ( Ships[ Count ].Object.Pos.x - PrimBulls[ i ].Pos.x );
+		ToCentre.y = ( Ships[ Count ].Object.Pos.y - PrimBulls[ i ].Pos.y );
+		ToCentre.z = ( Ships[ Count ].Object.Pos.z - PrimBulls[ i ].Pos.z );
+		Along = DotProduct( &ToCentre, Dir );
+		if( Along < 0.0F ) continue;										// centre behind
+		Perp2 = DotProduct( &ToCentre, &ToCentre ) - ( Along * Along );
+		if( Perp2 > ( SHIP_RADIUS * SHIP_RADIUS ) ) continue;				// line misses the sphere
+		EntryDist = Along - sqrtf( ( SHIP_RADIUS * SHIP_RADIUS ) - Perp2 );
+		if( ( EntryDist > Length ) || ( EntryDist >= ClosestEntry ) ) continue;
+
+		Entry.x = ( PrimBulls[ i ].Pos.x + ( Dir->x * EntryDist ) );
+		Entry.y = ( PrimBulls[ i ].Pos.y + ( Dir->y * EntryDist ) );
+		Entry.z = ( PrimBulls[ i ].Pos.z + ( Dir->z * EntryDist ) );
+		if( !ValidGroupCollision( &PrimBulls[ i ].Pos, PrimBulls[ i ].GroupImIn, &Entry, &Ships[ Count ].Object.Pos, Ships[ Count ].Object.Group ) ) continue;
+
+		Closest = Count;
+		ClosestEntry = EntryDist;
+		*Int_Point = Entry;
+	}
+
+	if( Closest != INDEX_NONE ) *Dist = ( ClosestEntry > 0.0F ) ? ClosestEntry : 0.0F;
+	return( Closest );
+}
+
+/* PrimBullFindHits for the Manmech lightning. KEX's trace returns only the nearest hit, so the ship
+ * test comes first and the wall and background-object tests stop at the ship: a bolt sitting on the
+ * ship does not reach a door or switch behind it. Water is still tested over the whole step, as
+ * KEX's CollideWater runs before the trace (DoCollision 0x70a3b0-0x70a410). Missiles, mines and
+ * enemies are tested as 1998 does, nearer than the ship or wall. */
+static void ManmechLightningFindHits( u_int16_t i, VECTOR & TempVector, float & Damage, VECTOR & DirVector, VECTOR & Int_Point, u_int16_t & HitTarget, u_int16_t & HitWall, float & Length, u_int16_t & HitSecondary, VECTOR & MInt_Point, float & DistToInt, VECTOR & MoveOffsetVector, ENEMY *& HitEnemy, VECTOR & EInt_Point )
+{
+	VECTOR			MInt_Point2;
+	VECTOR			EInt_Point2;
+	VECTOR			Water_Point;
+	VECTOR			Reach;
+	VECTOR			ReachEnd;
+	BGOBJECT	*	BGObject;
+	VERT			BGPoint;
+	NORMAL			BGNormal;
+	NORMAL			ENormal;
+	u_int16_t		TempEnemyIndex;
+	float			ShipDist = 100000.0F;
+	float			ReachLength = Length;
+
+	HitWall = INDEX_NONE;
+	DistToInt = 100000.0F;
+
+	HitTarget = ManmechLightningHitShip( i, &DirVector, Length, &Int_Point, &ShipDist );
+	if( HitTarget != INDEX_NONE ) ReachLength = ShipDist;
+
+	Reach.x = ( DirVector.x * ReachLength );
+	Reach.y = ( DirVector.y * ReachLength );
+	Reach.z = ( DirVector.z * ReachLength );
+	ReachEnd.x = ( PrimBulls[i].Pos.x + Reach.x );
+	ReachEnd.y = ( PrimBulls[i].Pos.y + Reach.y );
+	ReachEnd.z = ( PrimBulls[i].Pos.z + Reach.z );
+
+	if( ReachLength <= 0.0F )
+	{
+		/* on the ship's surface: nothing is nearer */
+	}
+	else if( PrimBulls[i].ColDist < (float) fabsf( DistanceVert2Vector( (VERT*) &ReachEnd, &PrimBulls[i].ColStart ) ) )
+	{
+		HitWall = 0;
+		DistToInt = (float) fabsf( DistanceVert2Vector( (VERT*) &PrimBulls[i].ColPoint, &PrimBulls[i].Pos ) );
+		if( OneGroupBGObjectCol( DistToInt, 1, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &Reach,
+								 (VECTOR *) &BGPoint, &BGNormal, &TempVector, &BGObject, 0.0F ) )
+		{
+			DistToInt = (float) fabsf( DistanceVert2Vector( &BGPoint, &PrimBulls[i].Pos ) );
+			PrimBulls[i].ColPoint = BGPoint;
+			PrimBulls[i].ColPointNormal = BGNormal;
+			if( BGObject ) PrimBulls[i].ColGroup = BGObject->Group;
+			if( BGObject ) ChangeBGState( BGObject, PrimBulls[i].OwnerType, PrimBulls[i].Owner, SHOT, PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ] );
+		}
+	}
+	else if( OneGroupBGObjectCol( 0.0F, 0, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &Reach,
+								  (VECTOR *) &BGPoint, &BGNormal, &TempVector, &BGObject, 0.0F ) )
+	{
+		DistToInt = (float) fabsf( DistanceVert2Vector( &BGPoint, &PrimBulls[i].Pos ) );
+		PrimBulls[i].ColPoint = BGPoint;
+		PrimBulls[i].ColPointNormal = BGNormal;
+		if( BGObject ) PrimBulls[i].ColGroup = BGObject->Group;
+		HitWall = 0;
+		if( BGObject ) ChangeBGState( BGObject, PrimBulls[i].OwnerType, PrimBulls[i].Owner, SHOT, PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ] );
+	}
+
+	Damage = (int16_t) PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ];
+	if( WaterObjectCollide( PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, &MoveOffsetVector, &Water_Point, Damage ) )
+		CreateSplash( &Water_Point, &PrimBulls[i].Dir, PrimBulls[i].GroupImIn );
+
+	if( HitWall != INDEX_NONE ) HitTarget = INDEX_NONE;		/* the wall or background object is nearer */
+	else if( HitTarget != INDEX_NONE ) DistToInt = ShipDist;
+
+	HitSecondary = CheckHitSecondary( &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &MInt_Point, &MInt_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
+	if( HitSecondary != INDEX_NONE )
+	{
+		HitWall = INDEX_NONE;
+		HitTarget = INDEX_NONE;
+	}
+
+	HitEnemy = CheckHitEnemy( PrimBulls[i].OwnerType, PrimBulls[i].Owner, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &DirVector, &PrimBulls[i].UpVector, Length, &EInt_Point, &EInt_Point2, &DistToInt, PrimBulls[i].ColRadius, PrimBulls[i].ColType );
+	if( HitEnemy != nullptr )
+	{
+		HitWall = INDEX_NONE;
+		HitTarget = INDEX_NONE;
+		HitSecondary = INDEX_NONE;
+	}
+	else
+	{
+		TempEnemyIndex = GetComEnemyHitInfo( &EInt_Point, &ENormal, &DistToInt );
+		if( TempEnemyIndex != INDEX_NONE )
+		{
+			HitEnemy = &Enemies[ TempEnemyIndex ];
+			HitWall = INDEX_NONE;
+			HitTarget = INDEX_NONE;
+			HitSecondary = INDEX_NONE;
+		}
+	}
+}
+
+/* the damage of this frame's hit at HitPoint. FromCentre (HitPoint - the ship's centre) gives the
+ * laser falloff; nullptr (an enemy, a missile) none. KEX's hit point on a ship is always the entry
+ * point on its sphere (radius 75, as SHIP_RADIUS), also when the bolt starts the tick inside it, so
+ * the distance is taken as at least the radius. One KEX hit per move: a frame counts its moves
+ * (TimeCount, at most the life left); the frame that reaches a target counts from the start of the
+ * move that reached it; a missile the bolt passes through counts the frame's moves. */
+static float ManmechLightningDamage( u_int16_t i, float Damage, VECTOR * HitPoint, VECTOR * FromCentre, bool PassThrough )
+{
+	VECTOR	Ahead;
+	float	Dist;
+	float	Ticks;
+	float	Age;
+	float	MoveStart;
+
+	if( FromCentre )
+	{
+		Dist = VectorLength( FromCentre );
+		if( Dist < SHIP_RADIUS ) Dist = SHIP_RADIUS;
+		if( Dist < LASER_MINDAMAGERANGE ) Damage *= ( 1.25F - ( ( Dist / LASER_MINDAMAGERANGE ) * 0.5F ) );
+		else Damage *= 0.75F;
+	}
+	Damage *= ( 1.0F / 3.0F );
+	Damage /= 1.1833333F;
+
+	Ticks = PrimBulls[ i ].TimeCount;
+	if( !PassThrough && !( PrimBulls[ i ].Bounces & MANMECH_BOLT_ON_TARGET ) )
+	{
+		/* its age at the frame's start: the life it began with (the table's 40 + 1, init_one) less the
+		 * life it had then (LifeCount already lost this frame's TimeCount) */
+		Age = ( PrimaryWeaponAttribs[ NME_MANMECH_LIGHTNING ].LifeCount + 1.0F ) - ( PrimBulls[ i ].LifeCount + PrimBulls[ i ].TimeCount );
+		Ahead.x = ( HitPoint->x - PrimBulls[ i ].Pos.x );
+		Ahead.y = ( HitPoint->y - PrimBulls[ i ].Pos.y );
+		Ahead.z = ( HitPoint->z - PrimBulls[ i ].Pos.z );
+		Dist = DotProduct( &Ahead, &PrimBulls[ i ].Dir );
+		MoveStart = Age;
+		if( Dist > 0.0F ) MoveStart += ( Dist / PrimBulls[ i ].Speed );		// its age on reaching HitPoint ...
+		MoveStart = ceilf( MoveStart ) - 1.0F;								// ... and the start of that move
+		if( MoveStart < 0.0F ) MoveStart = 0.0F;
+		Ticks = ( Age + PrimBulls[ i ].TimeCount ) - MoveStart;
+		if( Ticks < 0.0F ) Ticks = 0.0F;
+	}
+	return( Damage * Ticks );
+}
+
+/* draw the bolt from where it was fired (ColStart) to its head, with the light and flare at the head */
+static void ManmechLightningBolt( u_int16_t i, bool Sparks )
+{
+	u_int16_t	poly;
+	u_int16_t	nextpoly;
+	u_int16_t	fmpoly;
+	int16_t		Count;
+	int16_t		NumSegments;
+	int16_t		NumSparks;
+	u_int16_t	Range;
+	VECTOR		Beam;
+	VECTOR		NormLeftVector;
+	VECTOR		LeftVector;
+	VECTOR		UpVector;
+	VECTOR		StartPos;
+	VECTOR		EndPos;
+	float		Length;
+	float		Frame;
+	float		RandomX;
+	float		RandomY;
+	float		CurrentOffset;
+
+	poly = PrimBulls[ i ].poly;
+	for( Count = 0; Count < PrimBulls[i].numpolys; Count++ )
+	{
+		nextpoly = Polys[ poly ].Prev;
+		if( poly != INDEX_NONE ) KillUsedPoly( poly );
+		poly = nextpoly;
+	}
+	PrimBulls[i].numpolys = 0;
+	PrimBulls[i].poly = INDEX_NONE;
+
+	if( PrimBulls[i].light != INDEX_NONE )
+	{
+		XLights[ PrimBulls[i].light ].Pos = PrimBulls[i].Pos;
+		XLights[ PrimBulls[i].light ].Group = PrimBulls[i].GroupImIn;
+	}
+	fmpoly = PrimBulls[i].fmpoly;
+	if( fmpoly != INDEX_NONE )
+	{
+		FmPolys[ fmpoly ].Pos = PrimBulls[i].Pos;
+		FmPolys[ fmpoly ].Group = PrimBulls[i].GroupImIn;
+	}
+
+	Beam.x = ( PrimBulls[i].Pos.x - PrimBulls[i].ColStart.x );
+	Beam.y = ( PrimBulls[i].Pos.y - PrimBulls[i].ColStart.y );
+	Beam.z = ( PrimBulls[i].Pos.z - PrimBulls[i].ColStart.z );
+	Length = VectorLength( &Beam );
+	NumSegments = (int16_t) ceilf( Length / MANMECH_LIGHTNING_SUBDIVISION );
+
+	Frame = 0.0F;
+	if( PrimBulls[i].LifeCount < 4.0F )
+	{
+		Frame = ( 2.9F - PrimBulls[i].LifeCount );
+		if( Frame < 0.0F ) Frame = 0.0F;
+	}
+
+	CrossProduct( &PrimBulls[i].Dir, &PrimBulls[i].UpVector, &NormLeftVector );
+	LeftVector.x = ( NormLeftVector.x * MANMECH_LIGHTNING_HALFWIDTH );
+	LeftVector.y = ( NormLeftVector.y * MANMECH_LIGHTNING_HALFWIDTH );
+	LeftVector.z = ( NormLeftVector.z * MANMECH_LIGHTNING_HALFWIDTH );
+	UpVector.x = ( PrimBulls[i].UpVector.x * MANMECH_LIGHTNING_HALFWIDTH );
+	UpVector.y = ( PrimBulls[i].UpVector.y * MANMECH_LIGHTNING_HALFWIDTH );
+	UpVector.z = ( PrimBulls[i].UpVector.z * MANMECH_LIGHTNING_HALFWIDTH );
+
+	StartPos = PrimBulls[i].ColStart;
+
+	for( Count = 0; Count < NumSegments; Count++ )
+	{
+		if( Count != ( NumSegments - 1 ) )
+		{
+			CurrentOffset = ( MANMECH_LIGHTNING_SUBDIVISION * ( Count + 1 ) );
+			RandomX = (float) ( Random_Range( 16 ) - 8 );
+			RandomY = (float) ( Random_Range( 16 ) - 8 );
+			EndPos.x = ( PrimBulls[i].ColStart.x + ( PrimBulls[i].Dir.x * CurrentOffset ) + ( RandomY * PrimBulls[i].UpVector.x ) + ( RandomX * NormLeftVector.x ) );
+			EndPos.y = ( PrimBulls[i].ColStart.y + ( PrimBulls[i].Dir.y * CurrentOffset ) + ( RandomY * PrimBulls[i].UpVector.y ) + ( RandomX * NormLeftVector.y ) );
+			EndPos.z = ( PrimBulls[i].ColStart.z + ( PrimBulls[i].Dir.z * CurrentOffset ) + ( RandomY * PrimBulls[i].UpVector.z ) + ( RandomX * NormLeftVector.z ) );
+		}
+		else
+		{
+			EndPos = PrimBulls[i].Pos;
+		}
+
+		/* two crossed strips per segment, as the 1998 lightning */
+		for( int16_t Strip = 0; Strip < 2; Strip++ )
+		{
+			VECTOR * Side = Strip ? &UpVector : &LeftVector;
+
+			poly = FindFreePoly();
+			if( poly == INDEX_NONE ) break;
+			Polys[ poly ].Pos1.x = StartPos.x - Side->x;
+			Polys[ poly ].Pos1.y = StartPos.y - Side->y;
+			Polys[ poly ].Pos1.z = StartPos.z - Side->z;
+			Polys[ poly ].Pos2.x = StartPos.x + Side->x;
+			Polys[ poly ].Pos2.y = StartPos.y + Side->y;
+			Polys[ poly ].Pos2.z = StartPos.z + Side->z;
+			Polys[ poly ].Pos3.x = EndPos.x + Side->x;
+			Polys[ poly ].Pos3.y = EndPos.y + Side->y;
+			Polys[ poly ].Pos3.z = EndPos.z + Side->z;
+			Polys[ poly ].Pos4.x = EndPos.x - Side->x;
+			Polys[ poly ].Pos4.y = EndPos.y - Side->y;
+			Polys[ poly ].Pos4.z = EndPos.z - Side->z;
+			Polys[ poly ].Col1.R = 255;
+			Polys[ poly ].Col1.G = 255;
+			Polys[ poly ].Col1.B = 255;
+			Polys[ poly ].Col2.R = 255;
+			Polys[ poly ].Col2.G = 255;
+			Polys[ poly ].Col2.B = 255;
+			Polys[ poly ].Col3.R = 255;
+			Polys[ poly ].Col3.G = 255;
+			Polys[ poly ].Col3.B = 255;
+			Polys[ poly ].Col4.R = 255;
+			Polys[ poly ].Col4.G = 255;
+			Polys[ poly ].Col4.B = 255;
+			Polys[ poly ].Trans1 = 255;
+			Polys[ poly ].Trans2 = 255;
+			Polys[ poly ].Trans3 = 255;
+			Polys[ poly ].Trans4 = 255;
+			Polys[ poly ].Flags = POLY_FLAG_TWOSIDED | POLY_FLAG_DONTCLIP;
+			Polys[ poly ].Frm_Info = &Laser_Header;
+			Polys[ poly ].Frame = Frame;
+			Polys[ poly ].SeqNum = POLY_NOTHING;
+			Polys[ poly ].Group = PrimBulls[i].GroupImIn;
+			PrimBulls[i].numpolys++;
+			PrimBulls[i].poly = poly;
+			AddPolyToTPage( poly, GetTPage( *Polys[ poly ].Frm_Info, (int16_t) Polys[ poly ].Frame ) );
+		}
+
+		StartPos = EndPos;
+	}
+
+	if( !Sparks ) return;
+
+	/* the 1998 lightning's hit sparks, at the head */
+	Range = (u_int16_t) ( 3.0F * framelag );
+	if( Range > 3 ) Range = 3;
+	NumSparks = Random_Range( Range );
+
+	for( Count = 0; Count < NumSparks; Count++ )
+	{
+		fmpoly = FindFreeFmPoly();
+		if( fmpoly == INDEX_NONE ) return;
+		FmPolys[ fmpoly ].LifeCount = 1000.0F;
+		FmPolys[ fmpoly ].Pos = PrimBulls[i].Pos;
+		FmPolys[ fmpoly ].Dir.x = -PrimBulls[i].Dir.x + Random_Jitter();
+		FmPolys[ fmpoly ].Dir.y = -PrimBulls[i].Dir.y + Random_Jitter();
+		FmPolys[ fmpoly ].Dir.z = -PrimBulls[i].Dir.z + Random_Jitter();
+		FmPolys[ fmpoly ].SeqNum = FM_BITS;
+		FmPolys[ fmpoly ].Frame = 0.0F;
+		FmPolys[ fmpoly ].Frm_Info = &Bits_Header;
+		FmPolys[ fmpoly ].Flags = FM_FLAG_ZERO;
+		FmPolys[ fmpoly ].Trans = 255;
+		FmPolys[ fmpoly ].R = 255;
+		FmPolys[ fmpoly ].G = 255;
+		FmPolys[ fmpoly ].B = 255;
+		FmPolys[ fmpoly ].Speed = ( ( ( (float) Random_Range( 5120 ) ) / 640.F ) + 8.0F ) * GLOBAL_SCALE;
+		FmPolys[ fmpoly ].Rot = 0.0F;
+		FmPolys[ fmpoly ].xsize = SPARKSIZE;
+		FmPolys[ fmpoly ].ysize = SPARKSIZE;
+		FmPolys[ fmpoly ].Group = PrimBulls[i].GroupImIn;
+		NormaliseVector( &FmPolys[ fmpoly ].Dir );
+		AddFmPolyToTPage( fmpoly, GetTPage( *FmPolys[ fmpoly ].Frm_Info, 0 ) );
+	}
+}
+
+/* the bolt reached a ship or an enemy: it moves to the hit point and stays (KEX onCollideActor 7) */
+static void ManmechLightningStick( u_int16_t i, VECTOR * HitPoint )
+{
+	VECTOR	Move;
+
+	Move.x = ( HitPoint->x - PrimBulls[i].Pos.x );
+	Move.y = ( HitPoint->y - PrimBulls[i].Pos.y );
+	Move.z = ( HitPoint->z - PrimBulls[i].Pos.z );
+	PrimBulls[i].GroupImIn = MoveGroup( &Mloadheader, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &Move );
+	PrimBulls[i].Pos = *HitPoint;
+	PrimBulls[i].Bounces |= MANMECH_BOLT_ON_TARGET;
+	ManmechLightningBolt( i, true );
+}
+
+/* the bolt reached a wall: no more hits; it stays drawn there for the rest of its life */
+static void ManmechLightningSpend( u_int16_t i )
+{
+	VECTOR	Move;
+
+	Move.x = ( PrimBulls[i].ColPoint.x - PrimBulls[i].Pos.x );
+	Move.y = ( PrimBulls[i].ColPoint.y - PrimBulls[i].Pos.y );
+	Move.z = ( PrimBulls[i].ColPoint.z - PrimBulls[i].Pos.z );
+	PrimBulls[i].GroupImIn = MoveGroup( &Mloadheader, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn, &Move );
+	PrimBulls[i].Pos.x = PrimBulls[i].ColPoint.x;
+	PrimBulls[i].Pos.y = PrimBulls[i].ColPoint.y;
+	PrimBulls[i].Pos.z = PrimBulls[i].ColPoint.z;
+	PrimBulls[i].Bounces = MANMECH_BOLT_SPENT;
+	CreateSparks( (VECTOR *) &PrimBulls[i].ColPoint, (VECTOR *) &PrimBulls[i].ColPointNormal, PrimBulls[i].GroupImIn );
+	ManmechLightningBolt( i, false );
+}
+#endif
+
 /*===================================================================
 	Procedure	:	Process Primary Bullets
 	Input		:	nothing
@@ -1539,6 +2026,12 @@ void PrimaryWeapons::fire()
 			/* @vfp-exempt R3 — protected hit set: swept-window/lethality compare; integerizing changes gameplay. measured n/a. Verified 2026-10-25. */
 			Damage = ( Damage * ( framelag / 3.0F ) );
 			break;
+
+#ifdef EDITION_REMASTER
+		case NME_MANMECH_LIGHTNING:					/* passes through a missile or mine; no falloff off a ship */
+			Damage = ManmechLightningDamage( i, Damage, &MInt_Point, nullptr, true );
+			break;
+#endif
 		}
 
 		if( DistToCenter >= ( SHIP_RADIUS + 1.0F ) )
@@ -1872,6 +2365,13 @@ void PrimaryWeapons::fire()
 			Killed = true;
 			break;
 
+#ifdef EDITION_REMASTER
+		case NME_MANMECH_LIGHTNING:
+			ManmechLightningSpend( i );
+			Killed = true;
+			break;
+#endif
+
 		default:
 			CleanUpPrimBull( i, false );
 			Killed = true;
@@ -1922,6 +2422,12 @@ void PrimaryWeapons::fire()
 		Damage =  ( Damage * ( 1.25F - ( ( DistToInt / LASER_MINDAMAGERANGE ) / 2.0F ) ) );
 		Damage =  ( Damage * ( framelag / 3.0F ) );
 		break;
+
+#ifdef EDITION_REMASTER
+	case NME_MANMECH_LIGHTNING:						/* TempVector is still hit point - ship centre */
+		Damage = ManmechLightningDamage( i, Damage, &Int_Point, &TempVector, false );
+		break;
+#endif
 	}
 }
 
@@ -2013,6 +2519,9 @@ void PrimaryWeapons::fire()
 				CreateShieldEffect( (VECTOR *) &Ships[HitTarget].Object.Pos, &Int_Point, HitTarget, 1, 255, 100, 100 );
 				break;
 			case NME_LIGHTNING:
+#ifdef EDITION_REMASTER
+			case NME_MANMECH_LIGHTNING:
+#endif
 			case NME_LASER:
 			case NME_POWERLASER:
 			case LASER:
@@ -2054,6 +2563,9 @@ void PrimaryWeapons::fire()
 			case NME_LASER:
 			case NME_POWERLASER:
 			case NME_LIGHTNING:
+#ifdef EDITION_REMASTER
+			case NME_MANMECH_LIGHTNING:
+#endif
 			case SUSS_GUN:
 			case LASER:
 				TempVector.x = ( Int_Point.x - Ships[ HitTarget ].Object.Pos.x );
@@ -2275,6 +2787,13 @@ void PrimaryWeapons::fire()
 		Killed = true;
 		break;
 
+#ifdef EDITION_REMASTER
+	case NME_MANMECH_LIGHTNING:
+		ManmechLightningStick( i, &Int_Point );
+		Killed = true;
+		break;
+#endif
+
 	case NME_LASER:
 		CreateNmeLaserPulse( i, DistToInt, &NewDir, PrimBulls[i].ColGroup );
 		Killed = true;
@@ -2322,7 +2841,13 @@ void PrimaryWeapons::fire()
 		TempVector.z = ( Int_Point.z - Ships[ HitTarget ].Object.Pos.z );
 		DistToCenter = VectorLength( &TempVector );
 
+#ifdef EDITION_REMASTER
+		/* a Manmech lightning bolt sounds when it reaches the ship, not on every frame it sits there */
+		if( ( PrimBulls[i].Weapon != NME_MANMECH_LIGHTNING ) || !( PrimBulls[i].Bounces & MANMECH_BOLT_ON_TARGET ) )
+			PlayPannedSfx( SFX_ShipHit, Ships[ HitTarget ].Object.Group , &Int_Point, 0.0F );
+#else
 		PlayPannedSfx( SFX_ShipHit, Ships[ HitTarget ].Object.Group , &Int_Point, 0.0F );
+#endif
 
 		Damage = PrimaryWeaponAttribs[ PrimBulls[i].Weapon ].Damage[ PrimBulls[i].PowerLevel ];
 
@@ -2373,6 +2898,9 @@ void PrimaryWeapons::fire()
 			Damage *= ( framelag / 3.0F );
 		}
 
+#ifdef EDITION_REMASTER
+		if( PrimBulls[ i ].Weapon == NME_MANMECH_LIGHTNING ) Damage = ManmechLightningDamage( i, Damage, &EInt_Point, nullptr, false );
+#endif
 		if( DistToCenter >= ( EnemyTypes[ HitEnemy->Type ].Radius + 1.0F ) ) Damage = ( Damage / 10.0F ) * framelag;
 
 		if( !( HitEnemy->Object.Flags & SHIP_Invul ) )
@@ -2488,6 +3016,13 @@ void PrimaryWeapons::fire()
 			CreateNmeLightningPulse( i, DistToInt, &NewDir, PrimBulls[i].ColGroup );
 			Killed = true;
 			break;
+
+#ifdef EDITION_REMASTER
+		case NME_MANMECH_LIGHTNING:
+			ManmechLightningStick( i, &EInt_Point );
+			Killed = true;
+			break;
+#endif
 
 		case NME_LASER:
 			CreateNmeLaserPulse( i, DistToInt, &NewDir, PrimBulls[i].ColGroup );
@@ -2692,6 +3227,13 @@ void PrimaryWeapons::fire()
 	NORMAL			ENormal;
 	u_int16_t			TempEnemyIndex;
 
+#ifdef EDITION_REMASTER
+	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )
+	{
+		ManmechLightningFindHits( i, TempVector, Damage, DirVector, Int_Point, HitTarget, HitWall, Length, HitSecondary, MInt_Point, DistToInt, MoveOffsetVector, HitEnemy, EInt_Point );
+		return;
+	}
+#endif
 	HitWall = INDEX_NONE;
 	DistToInt = 100000.0F;									/* Distance to Intersection */
 
@@ -2824,6 +3366,9 @@ void PrimaryWeapons::fire()
 		( PrimBulls[i].Weapon != LASER ) &&
 		( PrimBulls[i].Weapon != NME_LASER ) &&
 		( PrimBulls[i].Weapon != NME_POWERLASER ) &&
+#ifdef EDITION_REMASTER
+		( PrimBulls[i].Weapon != NME_MANMECH_LIGHTNING ) &&
+#endif
 		( PrimBulls[i].Weapon != NME_LIGHTNING ) )
 	{
 		poly = PrimBulls[i].poly;
@@ -2852,6 +3397,13 @@ void PrimaryWeapons::fire()
 			poly = nextpoly;
 		}
 	}
+#ifdef EDITION_REMASTER
+	if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )
+	{
+		PrimBulls[i].Bounces &= (u_int16_t) ~MANMECH_BOLT_ON_TARGET;		/* it moved: no longer on a target */
+		ManmechLightningBolt( i, false );
+	}
+#endif
 }
 
 void PrimaryWeapons::process()
@@ -2900,10 +3452,22 @@ void PrimaryWeapons::process()
 		if (PrimBulls[i].LifeCount > 0.0F)
 		{
 			/* @vfp-exempt R3 — protected hit set: swept-window/lethality compare; integerizing changes gameplay. measured n/a. Verified 2026-10-25. */
+#ifdef EDITION_REMASTER
+			if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING )		/* this frame's moves: at most the life left */
+				PrimBulls[i].TimeCount = ( PrimBulls[i].LifeCount < NewFramelag ) ? PrimBulls[i].LifeCount : NewFramelag;
+#endif
 			PrimBulls[i].LifeCount -= NewFramelag; //framelag;
 			if( PrimBulls[i].LifeCount < 0.0F ) PrimBulls[i].LifeCount = 0.0F;
 
 			PrimBullWeaponFX( i, TempVector, NewFramelag );
+
+#ifdef EDITION_REMASTER
+			if( ( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) && ( PrimBulls[i].Bounces & MANMECH_BOLT_SPENT ) )
+			{
+				ManmechLightningBolt( i, false );		/* spent at a wall: only its bolt is left */
+				goto loop;
+			}
+#endif
 
 			if( AmIOutsideGroup( &Mloadheader, &PrimBulls[i].Pos, PrimBulls[i].GroupImIn ) )
 			{
@@ -2927,6 +3491,9 @@ void PrimaryWeapons::process()
 			}
 
 			Speed = ( PrimBulls[ i ].Speed * NewFramelag ); //framelag );
+#ifdef EDITION_REMASTER
+			if( PrimBulls[i].Weapon == NME_MANMECH_LIGHTNING ) Speed = ( PrimBulls[ i ].Speed * PrimBulls[ i ].TimeCount );
+#endif
 			NewPos.x = PrimBulls[ i ].Pos.x + ( PrimBulls[ i ].Dir.x * Speed );
 			NewPos.y = PrimBulls[ i ].Pos.y + ( PrimBulls[ i ].Dir.y * Speed );
 			NewPos.z = PrimBulls[ i ].Pos.z + ( PrimBulls[ i ].Dir.z * Speed );
@@ -3030,6 +3597,9 @@ void PrimaryWeapons::process()
 			switch( PrimBulls[ i ].Weapon )
 			{
 			case NME_LIGHTNING:
+#ifdef EDITION_REMASTER
+			case NME_MANMECH_LIGHTNING:
+#endif
 			case NME_LASER:
 			case NME_POWERLASER:
 			case LASER:
@@ -5071,6 +5641,53 @@ u_int16_t PrimaryWeapons::init_one( u_int16_t OwnerType, u_int16_t OwnerID, u_in
 				AddFmPolyToTPage( fmpoly, GetTPage( *FmPolys[ fmpoly ].Frm_Info, 0 ) );
 			}
 			break;
+
+#ifdef EDITION_REMASTER
+			/*===================================================================
+						NME_MANMECH_LIGHTNING
+			===================================================================*/
+		case NME_MANMECH_LIGHTNING:
+			PrimBulls[i].ColStart = PrimBulls[i].Pos;	/* the bolt is drawn from here (ManmechLightningBolt) */
+			PrimBulls[i].LifeCount += 1.0F;				/* KEX's 41st move: it expires only below 0 (CheckExpire) */
+			PrimBulls[i].TimeCount = 0.0F;
+
+			PlayPannedSfx( SFX_Laser, PrimBulls[i].GroupImIn, &PrimBulls[i].Pos, 0.0F );
+
+			light = FindFreeXLight();
+			if( light != INDEX_NONE )					// Light attached
+			{
+				XLights[ light ].Pos = PrimBulls[i].Pos;
+				XLights[ light ].Size = PrimaryWeaponAttribs[ Weapon ].lightsize;
+				XLights[ light ].SizeCount = 0.0F;
+				XLights[ light ].r = PrimaryWeaponAttribs[ Weapon ].r[ PowerLevel ];
+				XLights[ light ].g = PrimaryWeaponAttribs[ Weapon ].g[ PowerLevel ];
+				XLights[ light ].b = PrimaryWeaponAttribs[ Weapon ].b[ PowerLevel ];
+				XLights[ light ].Group = PrimBulls[i].GroupImIn;
+				PrimBulls[i].light = light;
+			}
+
+			fmpoly = FindFreeFmPoly();					// the flare at the bolt's head (KEX sprite FLARE)
+			if( fmpoly != INDEX_NONE )
+			{
+				FmPolys[ fmpoly ].LifeCount = 1000.0F;
+				FmPolys[ fmpoly ].Pos = PrimBulls[i].Pos;
+				FmPolys[ fmpoly ].SeqNum = FM_ARC2;
+				FmPolys[ fmpoly ].Frame = 0.0F;
+				FmPolys[ fmpoly ].Flags = FM_FLAG_MOVEOUT;
+				FmPolys[ fmpoly ].xsize = ( 6.0F * GLOBAL_SCALE );
+				FmPolys[ fmpoly ].ysize = ( 6.0F * GLOBAL_SCALE );
+				FmPolys[ fmpoly ].Trans = 255;
+				FmPolys[ fmpoly ].R = 255;
+				FmPolys[ fmpoly ].G = 255;
+				FmPolys[ fmpoly ].B = 255;
+				FmPolys[ fmpoly ].Frm_Info = &Flare_Header;
+				FmPolys[ fmpoly ].Group = PrimBulls[i].GroupImIn;
+				PrimBulls[i].numfmpolys++;
+				PrimBulls[i].fmpoly = fmpoly;
+				AddFmPolyToTPage( fmpoly, GetTPage( *FmPolys[ fmpoly ].Frm_Info, 0 ) );
+			}
+			break;
+#endif
 
 			/*===================================================================
 						FLAMES
@@ -7480,6 +8097,9 @@ void GetDeathString( BYTE WeaponType, BYTE Weapon, char * DstString, size_t size
 			snprintf( DstString, size, LT_DEATHMETHOD_NME_LASER );
 			break;
 		case NME_LIGHTNING:
+#ifdef EDITION_REMASTER
+		case NME_MANMECH_LIGHTNING:
+#endif
 			snprintf( DstString, size, LT_DEATHMETHOD_NME_LIGHTNING );
 			break;
 		case FLAMES:
@@ -8166,6 +8786,9 @@ u_int16_t EnemyFirePrimary( u_int16_t OwnerType, u_int16_t OwnerID, u_int16_t Bu
 	case NME_LASER:
 	case NME_POWERLASER:
 	case NME_LIGHTNING:
+#ifdef EDITION_REMASTER
+	case NME_MANMECH_LIGHTNING:
+#endif
 	case FLAMES:
 		i = InitOnePrimBull( OwnerType, OwnerID, BulletID, Weapon, Group, Pos, Offset,
 								 Dir, Up, PowerLevel, PLevel, NetFlag );

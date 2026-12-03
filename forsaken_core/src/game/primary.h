@@ -4,7 +4,8 @@
  *
  * PrimaryWeaponAttribs[TOTALPRIMARYWEAPONS] is indexed by weapon number: the
  * player weapons PULSAR..LASER, ORBITPULSAR, then the enemy-only weapons
- * NME_BULLET1..NME_PULSAR_BLUE (FLAMES included). PrimBulls[] is the live
+ * NME_BULLET1..NME_PULSAR_BLUE (FLAMES included), and in the Remaster
+ * edition the boss weapons 18..NME_MANMECH_LIGHTNING. PrimBulls[] is the live
  * bullet pool; its used list starts at FirstPrimBullUsed and is walked through
  * Prev. InitPrimBulls clears it at scene init and also resets the local
  * player's weapons and ammo (RestoreWeapons / RestoreAmmo).
@@ -36,7 +37,14 @@
 ===================================================================*/
 constexpr int MAXPRIMARYWEAPONBULLETS = 256;
 
+#ifdef EDITION_REMASTER
+/* +1 for NME_PULSAR_BLUE; the Remaster boss weapons are 18-21: 18 is
+ * NME_PULSAR_RAMQAN, 19-20 are unused (inert rows), 21 is
+ * NME_MANMECH_LIGHTNING */
+constexpr int MAXENEMYPRIMARYWEAPONS = 15;
+#else
 constexpr int MAXENEMYPRIMARYWEAPONS = 12; /* +1 for NME_PULSAR_BLUE, +1 for NME_PULSAR_RAMQAN */
+#endif
 constexpr auto TOTALPRIMARYWEAPONS = ( MAXPRIMARYWEAPONS + 1 + MAXENEMYPRIMARYWEAPONS );
 
 constexpr int MAXPOWERLEVELS = 3;
@@ -71,6 +79,10 @@ constexpr int FLAMES = 15;
 constexpr int NME_POWERLASER = 16;
 constexpr int NME_PULSAR_BLUE = 17; /* KEX Pulsar_Enemy_Blue — blue plasma (ShieldTurret, Ghost) */
 constexpr int NME_PULSAR_RAMQAN = 18; /* KEX Pulsar_Ramqan — Boss_Ramqan's body gun: faster, weaker red pulsar */
+#ifdef EDITION_REMASTER
+/* 19-20: unused (inert rows; no other Remaster boss needed a weapon of its own). */
+constexpr int NME_MANMECH_LIGHTNING = 21; /* KEX EnemyLightningManmek — Boss_Manmech's arm guns: a moving bolt that stays on the ship it reaches */
+#endif
 
 constexpr int NO_PRIMARY = 128;
 

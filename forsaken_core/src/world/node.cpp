@@ -68,6 +68,10 @@ class NodeRoutes {
 	NODE * which_node( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );
 	NODE * which_retreat_node( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );
 	void update_nearest_special( OBJECT * Object );
+#ifdef EDITION_REMASTER
+	void set_authored_height_networks( u_int32_t Networks ) { AuthoredHeightNetworks = Networks; }
+	NODE * toward_target( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current );
+#endif
 
 	private:
 	void recurse( NODE * NodeFrom , NODE * NodeTo , float Distance );
@@ -77,6 +81,9 @@ class NodeRoutes {
 	float	* NodeArray = nullptr;
 	NODE * Source = nullptr;
 	float * NA = nullptr;
+#ifdef EDITION_REMASTER
+	u_int32_t AuthoredHeightNetworks = 0;	// networks whose SolidPos stays the authored Pos
+#endif
 };
 
 } // namespace
@@ -268,11 +275,17 @@ bool NodeRoutes::load( char * Filename )
 		}
 
 #ifdef EDITION_REMASTER
-		/* CargoDrone network nodes (0x80000): the authored Pos.y is the correct
+		/* CargoDrone network nodes: the authored Pos.y is the correct
 		 * navigation altitude. The downward raycast finds the static mesh floor
 		 * which in lift-shaft areas is far below the authored node Y (the lift
-		 * platform is a BGO, not in the collision mesh). Use Pos directly. */
-		if( NodePnt->NetMask & 0x00080000 )
+		 * platform is a BGO, not in the collision mesh). Use Pos directly.
+		 * Only for the networks the level's CargoDrones use (PreLoadEnemies
+		 * sets them; 0x80000 on defend2): the same network bit carries 1998
+		 * crawlers and Boss_Manmech on other levels, and those must stand on
+		 * the floor, as in 1998 and in Forsaken Remastered, whose node loader
+		 * (kexForsakenNodeManager::LoadFromFile, ForsakenEx 0x6965b0) snaps
+		 * every node to floor + 75. */
+		if( NodePnt->NetMask & AuthoredHeightNetworks )
 			NodePnt->SolidPos = NodePnt->Pos;
 #endif
 
@@ -950,6 +963,89 @@ void NodeRoutes::update_nearest_special( OBJECT * Object )
 
 }
 
+#ifdef EDITION_REMASTER
+/*===================================================================
+	Procedure	:		Next node toward a target (Remaster crawlers with
+				:		AI_BEHAVIOUR_CRAWLFOLLOWTARGET).
+	Input		:		u_int32_t	Network
+				:		NODE	*	NodeFrom	the node the crawler has reached
+				:		u_int16_t	Group		the crawler's group
+				:		u_int16_t	TargetGroup
+				:		VECTOR	*	TargetPos
+				:		NODE	*	Current		the crawler's current next node
+	Output		:		NODE	*	the link of NodeFrom to take; Current when a
+				:					goal node exists but no link is usable;
+				:					nullptr when no goal node exists (the caller
+				:					falls back to FindSuitableSplineNode)
+
+	Port of the ai.bCrawlFollowTarget branch of Forsaken Remastered's
+	kexForsakenAIBrainCrawl::ChooseNextPathNode (ForsakenEx @0x5db7b0).
+	The goal is the decision node of the network, in the crawler's group or
+	the target's group and not disabled, whose SolidPos is nearest the
+	target; the result is the usable link of NodeFrom whose SolidPos is
+	nearest the goal. Distances are squared, as in the original, and there
+	is no exclusion of the node just left.
+===================================================================*/
+NODE * NodeRoutes::toward_target( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current )
+{
+	NODE	*	Goal = nullptr;
+	NODE	*	Node;
+	NODE	*	NodeLink;
+	NODE	*	Next;
+	float		Best;
+	float		Dist;
+	VECTOR		Delta;
+	u_int16_t	Groups[ 2 ] = { Group, TargetGroup };
+	int			NumGroups = ( TargetGroup == Group ) ? 1 : 2;
+	int			g;
+	int			i;
+
+	if( !NodeNetworkHeader.State || !NodeFrom )
+		return nullptr;
+
+	Best = 1e30F;
+	for( g = 0; g < NumGroups; g++ )
+	{
+		for( Node = NodeInGroup[ Groups[ g ] ]; Node; Node = Node->NextNodeInGroup )
+		{
+			if( !( Node->Flags & NODE_DECISION ) || ( Node->Flags & NODE_DISABLED ) || !( Node->NetMask & Network ) )
+				continue;
+			Delta.x = Node->SolidPos.x - TargetPos->x;
+			Delta.y = Node->SolidPos.y - TargetPos->y;
+			Delta.z = Node->SolidPos.z - TargetPos->z;
+			Dist = ( Delta.x * Delta.x ) + ( Delta.y * Delta.y ) + ( Delta.z * Delta.z );
+			if( Dist < Best )
+			{
+				Best = Dist;
+				Goal = Node;
+			}
+		}
+	}
+
+	if( !Goal )
+		return nullptr;
+
+	Next = Current;
+	Best = 1e30F;
+	for( i = 0; i < NodeFrom->NumOfLinks; i++ )
+	{
+		NodeLink = NodeFrom->NodeLink[ i ];
+		if( ( NodeLink->Flags & NODE_DISABLED ) || !( NodeLink->NetMask & Network ) )
+			continue;
+		Delta.x = Goal->SolidPos.x - NodeLink->SolidPos.x;
+		Delta.y = Goal->SolidPos.y - NodeLink->SolidPos.y;
+		Delta.z = Goal->SolidPos.z - NodeLink->SolidPos.z;
+		Dist = ( Delta.x * Delta.x ) + ( Delta.y * Delta.y ) + ( Delta.z * Delta.z );
+		if( Dist < Best )
+		{
+			Best = Dist;
+			Next = NodeLink;
+		}
+	}
+	return Next;
+}
+#endif /* EDITION_REMASTER */
+
 /*===================================================================
 	Procedure	:		Return Pos of nearest node to a point
 	Input		:		VECTOR	*	Pos
@@ -1013,3 +1109,7 @@ void NodeRelease( void ) { g_nodes.release(); }
 NODE * WhichNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return g_nodes.which_node( Network, NodeFrom, NodeTo ); }
 NODE * WhichRetreatNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo ) { return g_nodes.which_retreat_node( Network, NodeFrom, NodeTo ); }
 void UpdateNearestNodeSpecial( OBJECT * Object ) { g_nodes.update_nearest_special( Object ); }
+#ifdef EDITION_REMASTER
+void NodeSetAuthoredHeightNetworks( u_int32_t Networks ) { g_nodes.set_authored_height_networks( Networks ); }
+NODE * ChooseNodeTowardTarget( u_int32_t Network, NODE * NodeFrom, u_int16_t Group, u_int16_t TargetGroup, VECTOR * TargetPos, NODE * Current ) { return g_nodes.toward_target( Network, NodeFrom, Group, TargetGroup, TargetPos, Current ); }
+#endif

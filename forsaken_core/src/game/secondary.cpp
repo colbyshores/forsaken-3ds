@@ -3208,9 +3208,21 @@ bool ProcessMines( u_int16_t i )
 			Ship = TargetClosestShip( &SecBulls[i].Pos, &SecBulls[i].DirVector, SecBulls[i].GroupImIn,
 									  SecBulls[i].OwnerType, SecBulls[i].Owner, SecBulls[i].ViewCone,
 									  &ClosestCos );
+#ifdef EDITION_REMASTER
+			/* a missile whose gun homes on its target (SECFLAGS_OwnerTargetOnly, FireGunSecondary) takes
+			 * the ship only: KEX steers it at its owner's target and searches nothing else
+			 * (kexParticle::AimAtTarget 0x711550) */
+			if( SecBulls[i].Flags & SECFLAGS_OwnerTargetOnly )
+				Secondary = INDEX_NONE;
+			else
+				Secondary = TargetClosestSecondary( &SecBulls[i].Pos, &SecBulls[i].DirVector, SecBulls[i].GroupImIn,
+										  SecBulls[i].OwnerType, SecBulls[i].Owner, SecBulls[i].ViewCone,
+										  &ClosestCos );
+#else
 			Secondary = TargetClosestSecondary( &SecBulls[i].Pos, &SecBulls[i].DirVector, SecBulls[i].GroupImIn,
 									  SecBulls[i].OwnerType, SecBulls[i].Owner, SecBulls[i].ViewCone,
 									  &ClosestCos );
+#endif
 			if( Secondary != INDEX_NONE )
 			{
 				Ship = INDEX_NONE;

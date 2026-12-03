@@ -4,7 +4,9 @@
  * closes back to SCAN when the player is lost. AI_UPDATEGUNS, called by most
  * modes, aims each GUNOBJECT at the target with look-ahead and fires it on
  * reload (single shots or bursts); it fires only while AI_ICANSEEPLAYER is
- * set, except for SPLINE enemies.
+ * set, except for SPLINE and JUMP_AI enemies. A shot leaves along the gun's
+ * forward; Remaster guns can instead fire straight at the target (AutoAim)
+ * or along their FIREPOS direction (GunShotDir).
  */
 
 #include	<stdio.h>
@@ -94,6 +96,79 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 #endif
 }
 
+#ifdef EDITION_REMASTER
+/* the frame a gun's shot leaves in, as KEX's kexForsakenAIBrain::UpdateGuns
+ * (ForsakenEx 0x5d5710) sends it: along the gun's forward (the 1998 rule), or
+ * for a gun with AutoAim straight from the muzzle at the target, or with
+ * FireAlongFirePosDir along the gun-relative FIREPOS direction. When the
+ * direction is not the gun's forward it is made unit length and the gun's
+ * up vector is turned to be perpendicular to it, because the shot's
+ * orientation is built from that pair (QUAT::FromDirAndUp) while it moves
+ * along the direction alone: a skewed pair draws a climbing missile level
+ * and makes homing snap its course. KEX builds the orientation from the
+ * direction alone. */
+[[gnu::always_inline]] static inline void GunShotDir( ENEMY * Enemy, GUNOBJECT * GObject, FIREPOS * FirePosPnt, VECTOR & FireOffset, OBJECT * TObject, VECTOR & TempVector, VECTOR & TempUpVector )
+{
+	VECTOR	Up;
+	float	Along;
+
+	ApplyMatrix( &GObject->Mat, &SlideUp, &TempUpVector );
+	if( GunTypes[GObject->Type].AutoAim )
+	{
+		TempVector.x = TObject->Pos.x - ( Enemy->Object.Pos.x + FireOffset.x );
+		TempVector.y = TObject->Pos.y - ( Enemy->Object.Pos.y + FireOffset.y );
+		TempVector.z = TObject->Pos.z - ( Enemy->Object.Pos.z + FireOffset.z );
+		if( ( TempVector.x * TempVector.x ) + ( TempVector.y * TempVector.y ) + ( TempVector.z * TempVector.z ) <= 1.0F )
+		{
+			ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
+			return;
+		}
+	}
+	else if( GunTypes[GObject->Type].FireAlongFirePosDir )
+	{
+		ApplyMatrix( &GObject->Mat, &FirePosPnt->Dir[GObject->FirePosCount], &TempVector );
+	}
+	else
+	{
+		ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
+		return;
+	}
+
+	NormaliseVector( &TempVector );
+	Along = DotProduct( &TempUpVector, &TempVector );
+	Up.x = TempUpVector.x - ( Along * TempVector.x );
+	Up.y = TempUpVector.y - ( Along * TempVector.y );
+	Up.z = TempUpVector.z - ( Along * TempVector.z );
+	if( ( Up.x * Up.x ) + ( Up.y * Up.y ) + ( Up.z * Up.z ) > 1.0e-4F )
+	{
+		NormaliseVector( &Up );
+		TempUpVector = Up;
+	}
+}
+
+/* fire a gun's secondary weapon and return the missile (INDEX_NONE if
+ * none). A homing missile from a HomeOnTarget gun
+ * gets an open view cone (cosine -1), so it locks on to the target as soon
+ * as it can see it, whichever way it was launched, and keeps it while it
+ * can: KEX steers an enemy projectile at its owner's target from launch
+ * without a view-cone search (kexParticle::AimAtTarget, ForsakenEx
+ * 0x711550). The 1998 line-of-sight test for the lock is kept. */
+[[gnu::always_inline]] static inline u_int16_t FireGunSecondary( ENEMY * Enemy, GUNOBJECT * GObject, VECTOR & FireOffset, VECTOR & TempVector, VECTOR & TempUpVector, VECTOR & TempOffset )
+{
+	u_int16_t	Missile;
+
+	Missile = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							  &Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
+							  &TempOffset, GunTypes[GObject->Type].WeaponType, false );
+	if( ( Missile != INDEX_NONE ) && GunTypes[GObject->Type].HomeOnTarget && ( SecBulls[ Missile ].MoveType == MISMOVE_HOMING ) )
+	{
+		SecBulls[ Missile ].ViewCone = -1.0F;
+		SecBulls[ Missile ].Flags |= SECFLAGS_OwnerTargetOnly;	/* the open cone is for ships: no mine or missile search */
+	}
+	return Missile;
+}
+#endif
+
 /*===================================================================
 	Procedure	:	Update an Enemies Guns...
 	Input		:	ENEMY * Enemy
@@ -166,8 +241,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 				if( GObject->ReloadTime <= 0.0F && ( (( ( GObject->AI_Angle.x < GunTypes[GObject->Type].BurstAngle && GObject->AI_Angle.x > -GunTypes[GObject->Type].BurstAngle )
 					&& ( GObject->AI_Angle.y < GunTypes[GObject->Type].BurstAngle && GObject->AI_Angle.y > -GunTypes[GObject->Type].BurstAngle ) )  ) || GObject->Type == GUN_MetaTankMain ) )
 				{
+#ifdef EDITION_REMASTER
+					GunShotDir( Enemy, GObject, FirePosPnt, FireOffset, TObject, TempVector, TempUpVector );
+#else
 					ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
 					ApplyMatrix( &GObject->Mat, &SlideUp, &TempUpVector );
+#endif
 
 					if( !(Enemy->Object.Flags & SHIP_Scattered ) && (!GunTypes[GObject->Type].Range || ( DistanceVector2Vector( &TObject->Pos , &Enemy->Object.Pos) < GunTypes[GObject->Type].Range ) ))
 					{
@@ -182,11 +261,13 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+#ifdef EDITION_REMASTER
+							i = FireGunSecondary( Enemy, GObject, FireOffset, TempVector, TempUpVector, TempOffset );
+							MaldroidGunFired( GObject->Type, i );
+#else
+							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
-#ifdef EDITION_REMASTER
-							MaldroidGunFired( GObject->Type, i );
 #endif
 
 						}else{
@@ -239,8 +320,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 					}
 					if( !(Enemy->Object.Flags & SHIP_Scattered ) &&GObject->ReloadTime <= 0.0F )
 					{
+#ifdef EDITION_REMASTER
+						GunShotDir( Enemy, GObject, FirePosPnt, FireOffset, TObject, TempVector, TempUpVector );
+#else
 						ApplyMatrix( &GObject->Mat, &Forward, &TempVector );
 						ApplyMatrix( &GObject->Mat, &SlideUp, &TempUpVector );
+#endif
 
 						if(Enemy->Object.ControlType == ENEMY_CONTROLTYPE_TURRET_AI)
 						{
@@ -252,11 +337,13 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+#ifdef EDITION_REMASTER
+							i = FireGunSecondary( Enemy, GObject, FireOffset, TempVector, TempUpVector, TempOffset );
+							MaldroidGunFired( GObject->Type, i );
+#else
+							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
-#ifdef EDITION_REMASTER
-							MaldroidGunFired( GObject->Type, i );
 #endif
 
 						}else{

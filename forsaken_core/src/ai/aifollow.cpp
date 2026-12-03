@@ -4,7 +4,9 @@
  * DOGFIGHT / MOVETOTARGET when it sees / hears the player, an ATTACKMINES
  * enemy for KILLMINE on a spotted mine, and it drops to SCAN if it cannot
  * route back onto its network. AI_CRAWL_FOLLOWPATH walks a crawler along
- * its TNode / NextTNode chain and never leaves the mode.
+ * its TNode / NextTNode chain and never leaves the mode; a crawler with
+ * AI_BEHAVIOUR_CRAWLFOLLOWTARGET (Remaster) heads for the node nearest its
+ * target at each node.
  */
 
 #include <stdio.h>
@@ -177,6 +179,27 @@ void AI_AIR_FOLLOWPATH( ENEMY * Enemy )
 		Enemy->TNode = (NODE*)Enemy->Object.NearestNode;
 	}
 }
+#ifdef EDITION_REMASTER
+/* the node to head for after Object.NearestNode: with
+ * AI_BEHAVIOUR_CRAWLFOLLOWTARGET and a target, the link toward the target's
+ * nearest node (Forsaken Remastered's ai.bCrawlFollowTarget); otherwise, or
+ * when no node qualifies, the 1998 spline choice */
+[[gnu::always_inline]] static inline NODE * CrawlNextNode( ENEMY * Enemy )
+{
+	OBJECT	*	TObject = (OBJECT*) Enemy->TShip;
+	NODE	*	Node;
+
+	if( TObject && ( EnemyTypes[Enemy->Type].Behave.Flags & AI_BEHAVIOUR_CRAWLFOLLOWTARGET ) )
+	{
+		Node = ChooseNodeTowardTarget( Enemy->Object.NodeNetwork, (NODE*)Enemy->Object.NearestNode, Enemy->Object.Group,
+									   TObject->Group, &TObject->Pos, (NODE*)Enemy->NextTNode );
+		if( Node )
+			return Node;
+	}
+	return FindSuitableSplineNode( Enemy->Object.NodeNetwork, (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->LastTNode , (NODE*)Enemy->NextTNode , (NODE*)Enemy->TNode );
+}
+#endif
+
 /*===================================================================
 	Procedure	:	CRAWL Follow Path
 	Input		:	ENEMY * Enemy
@@ -310,7 +333,11 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 			if( !Enemy->NextTNode )
 			{
 				Enemy->Object.NearestNode = TNode;
+#ifdef EDITION_REMASTER
+				Enemy->NextTNode = CrawlNextNode( Enemy );
+#else
 				Enemy->NextTNode = FindSuitableSplineNode( Enemy->Object.NodeNetwork, (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->LastTNode , (NODE*)Enemy->NextTNode , (NODE*)Enemy->TNode );
+#endif
 			}
 
 			TNode = (NODE*)Enemy->NextTNode;
@@ -320,7 +347,11 @@ void AI_CRAWL_FOLLOWPATH( ENEMY * Enemy )
 			if( TNode )
 			{
 				Enemy->Object.NearestNode = TNode;
+#ifdef EDITION_REMASTER
+				Enemy->NextTNode = CrawlNextNode( Enemy );
+#else
 				Enemy->NextTNode = FindSuitableSplineNode( Enemy->Object.NodeNetwork, (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->Object.NearestNode , (NODE*)Enemy->LastTNode , (NODE*)Enemy->NextTNode , (NODE*)Enemy->TNode );
+#endif
 			}
 			return;
 		}

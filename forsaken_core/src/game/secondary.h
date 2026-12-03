@@ -102,6 +102,9 @@ constexpr int SECFLAGS_Nothing = 0;
 constexpr int SECFLAGS_CanShoot = 1; // Can be shot.
 constexpr int SECFLAGS_CanTarget = 2; // Can be targeted
 constexpr int SECFLAGS_NoIncoming = 4; // Dont Play Incoming
+#ifdef EDITION_REMASTER
+constexpr int SECFLAGS_OwnerTargetOnly = 8; // Remaster enemy missile that steers at ships only, never at a mine or missile (FireGunSecondary)
+#endif
 
 constexpr auto SPIRAL_RADIUS = ( 100 * GLOBAL_SCALE );
 

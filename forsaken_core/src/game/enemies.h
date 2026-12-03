@@ -334,6 +334,8 @@ enum
 	GUN_DreadNaughtTopPulsar,	// 20 — Boss_DreadNaught gun_1 (top cannon): Pulsar_Enemy_Blue
 	GUN_DreadNaughtSide2,	// 21 — Boss_DreadNaught gun_2 (left cannon): Pulsar_Enemy_Blue
 	GUN_DreadNaughtSide1,	// 22 — Boss_DreadNaught gun_3 (right cannon): EnemyBullet1
+	GUN_Manmech,			// 23 — Boss_Manmech arm: lightning straight at the target (KEX Gun_Manmech)
+	GUN_ManmechCannon,		// 24 — Boss_Manmech top cannon: Solaris missiles (KEX Gun_ManmechCannon)
 #endif
 };
 
