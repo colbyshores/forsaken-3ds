@@ -100,6 +100,7 @@ int8_t	*	PrimaryWeapons::DebugPrimStrings[] = {
 			(int8_t*)"Flames",
 			(int8_t*)"Nme PowerLaser",
 			(int8_t*)"Nme Pulsar Blue",
+			(int8_t*)"Nme Pulsar Ramqan",
 
 };
 static_assert( sizeof( PrimaryWeapons::DebugPrimStrings ) / sizeof( PrimaryWeapons::DebugPrimStrings[ 0 ] ) == TOTALPRIMARYWEAPONS,
@@ -566,6 +567,33 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 		{ 192.0F, 224.0F, 255.0F },							// Light blue value — dominant
 		FM_NMEBULLET1,										// FmSeq — Mekton bullet sprite
 		&NMEBullet_Header									// FmFrmInfo — chunky ball
+	},
+/*===================================================================
+	Weapon 18, NME Pulsar Ramqan (KEX Pulsar_Ramqan)
+	Boss_Ramqan's body gun. KEX defs/primaryWeaponInfo.txt:513-538 gives
+	it damage 5/10/15 and particles/pulsar_ramqan.particle a velocity of
+	48 (the Nme Pulsar above is KEX Pulsar_Enemy: 30/31/32, velocity 32).
+	Red light and the enemy-pulsar look otherwise, as the KEX particle
+	(red RPULSE sprite, light_color {1,0,0}).
+===================================================================*/
+	{
+		{( 192.0F * GLOBAL_SCALE ),							// Speed — KEX velocity 48
+		 ( 192.0F * GLOBAL_SCALE ),
+		 ( 192.0F * GLOBAL_SCALE ) },
+		1000.0F,											// LifeCount
+		{ 13, 16, 10 },										// FireDelay
+		{ 2.0F, 4.0F, 6.0F },								// AmmoUsage
+		{ 5.0F, 10.0F, 15.0F },								// Damage — KEX damage_level1..3
+		{ PULSAR_COLRADIUS,
+		  PULSAR_COLRADIUS,
+		  PULSAR_COLRADIUS },
+		COLTYPE_Point,
+		( 1536.0F * GLOBAL_SCALE ),							// lightsize
+		{ 108.0F, 180.0F, 255.0F },							// Light red value
+		{ 0.0F, 0.0F, 0.0F },								// Light green value
+		{ 0.0F, 0.0F, 0.0F },								// Light blue value
+		FM_PULSAR,											// FmSeq
+		&Pulsar_Header										// FmFrmInfo
 	},
 };
 
@@ -1479,6 +1507,7 @@ void PrimaryWeapons::fire()
 		case PULSAR:
 		case NME_PULSAR_BLUE:
 		case NME_BULLET1:
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 		case NME_TROJAX:
 		case NME_PYROLITE:
@@ -1585,6 +1614,7 @@ void PrimaryWeapons::fire()
 			Killed = true;
 			break;
 
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 			CreateNmePulsarExplosion( &MInt_Point, PrimBulls[i].GroupImIn );
 			CleanUpPrimBull( i, false );
@@ -1720,6 +1750,7 @@ void PrimaryWeapons::fire()
 			Killed = true;
 			break;
 
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 			CreateNmePulsarExplosion( (VECTOR *) &PrimBulls[i].ColPoint, PrimBulls[i].GroupImIn );
 			CleanUpPrimBull( i, false );
@@ -1864,6 +1895,7 @@ void PrimaryWeapons::fire()
 	case ORBITPULSAR:
 	case NME_PULSAR_BLUE:
 	case NME_BULLET1:
+	case NME_PULSAR_RAMQAN:
 	case NME_PULSAR:
 	case NME_TROJAX:
 	case NME_PYROLITE:
@@ -1961,6 +1993,7 @@ void PrimaryWeapons::fire()
 			{
 			case PULSAR:
 			case ORBITPULSAR:
+			case NME_PULSAR_RAMQAN:
 			case NME_PULSAR:
 				CreateShieldEffect( (VECTOR *) &Ships[HitTarget].Object.Pos, &Int_Point, HitTarget, 2, 0, 255, 0 );
 				break;
@@ -1999,6 +2032,7 @@ void PrimaryWeapons::fire()
 			{
 			case NME_PULSAR_BLUE:
 			case NME_BULLET1:
+			case NME_PULSAR_RAMQAN:
 			case NME_PULSAR:
 			case NME_TROJAX:
 			case NME_TRANSPULSE:
@@ -2056,6 +2090,7 @@ void PrimaryWeapons::fire()
 		}
 		break;
 
+	case NME_PULSAR_RAMQAN:
 	case NME_PULSAR:
 		if( Ships[ HitTarget ].Invul )
 		{
@@ -2370,6 +2405,7 @@ void PrimaryWeapons::fire()
 			Killed = true;
 			break;
 
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 			CreateNmePulsarExplosion( &EInt_Point, PrimBulls[i].GroupImIn );
 			CleanUpPrimBull( i, false );
@@ -2634,6 +2670,7 @@ void PrimaryWeapons::fire()
 	case ORBITPULSAR:
 	case NME_PULSAR_BLUE:
 	case NME_BULLET1:
+	case NME_PULSAR_RAMQAN:
 	case NME_PULSAR:
 	case NME_TROJAX:
 	case NME_SUSS_GUN:
@@ -4308,6 +4345,7 @@ u_int16_t PrimaryWeapons::init_one( u_int16_t OwnerType, u_int16_t OwnerID, u_in
 			/*===================================================================
 						NME PULSAR
 			===================================================================*/
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 			if( ( OwnerType == OWNER_SHIP ) && ( OwnerID == WhoIAm ) )
 			{
@@ -7422,6 +7460,7 @@ void GetDeathString( BYTE WeaponType, BYTE Weapon, char * DstString, size_t size
 		case NME_BULLET1:
 			snprintf( DstString, size, LT_DEATHMETHOD_NME_BULLET1 );
 			break;
+		case NME_PULSAR_RAMQAN:
 		case NME_PULSAR:
 			snprintf( DstString, size, LT_DEATHMETHOD_NME_PULSAR );
 			break;
@@ -8119,6 +8158,7 @@ u_int16_t EnemyFirePrimary( u_int16_t OwnerType, u_int16_t OwnerID, u_int16_t Bu
 	case ORBITPULSAR:
 	case NME_PULSAR_BLUE:
 	case NME_BULLET1:
+	case NME_PULSAR_RAMQAN:
 	case NME_PULSAR:
 	case NME_TROJAX:
 	case NME_PYROLITE:

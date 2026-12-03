@@ -390,6 +390,11 @@ class SecondaryWeapons {
 	 * polys are gone. */
 	[[gnu::always_inline]] void forget_target_polys() { u_int16_t i; HitBox = INDEX_NONE; for( i = 0; i < 4; i++ ) TargScrPolys[ i ] = INDEX_NONE; }
 
+#ifdef EDITION_REMASTER
+	/* KEX's "just scattered" timer is running (scatter_items_kex). */
+	[[gnu::always_inline]] bool just_scattered() { return KexScatterTimer > 0.0F; }
+#endif
+
 	/* The C API (InitSecBulls, FireSecondary and the rest) forwards to these,
 	 * one forwarder each, and other files and secondary.cpp itself call the
 	 * C API. They are always_inline so each forwarder keeps the body, with no
@@ -411,6 +416,9 @@ class SecondaryWeapons {
 	[[gnu::always_inline]] inline void explode( u_int16_t OwnerType, u_int16_t Owner, u_int16_t ID, float ShockwaveSize );
 	[[gnu::always_inline]] inline void kill_owners( u_int16_t Owner );
 	[[gnu::always_inline]] inline void scatter_weapons( VECTOR * Dir, int16_t MaxPickupsAllowed );
+#ifdef EDITION_REMASTER
+	void scatter_items_kex( VECTOR * Dir, int16_t MaxItems );
+#endif
 	[[gnu::always_inline]] inline int16_t generate_pickups( int16_t NumAllowed );
 	[[gnu::always_inline]] inline int16_t cur_ammo();
 	[[gnu::always_inline]] inline void select_control();
@@ -466,6 +474,10 @@ class SecondaryWeapons {
 	float     ticksperframe = 14.0F;
 	int8_t    SecWeaponsGot[ 256 ] = {};	/* MAXPICKUPS (checked in secondary.cpp) */
 	px_timer_t last_mine_timer = {};
+#ifdef EDITION_REMASTER
+	/* framelag left on KEX's "just scattered" timer (scatter_items_kex) */
+	float     KexScatterTimer = 0.0F;
+#endif
 
 	/* Static, so each stays its own symbol:
 	 * - the HUD, the pickups, GodMode and the per-frame targeting index the

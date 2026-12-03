@@ -1837,6 +1837,11 @@ void CheckPickup( void )
 
 	if( Ships[ WhoIAm ].Object.Mode != NORMAL_MODE ) return;
 	if( DebugViews.DebugInfo ) return;
+#ifdef EDITION_REMASTER
+	/* kexPuppet::CheckPickups (0x0072aca0) collects nothing while the "just
+	 * scattered" timer runs (set by an enemy scatter hit). */
+	if( Secondaries.just_scattered() ) return;
+#endif
 
 	Dir.x = ( Ships[ WhoIAm ].Move_Off.x * framelag );
 	Dir.y = ( Ships[ WhoIAm ].Move_Off.y * framelag );
