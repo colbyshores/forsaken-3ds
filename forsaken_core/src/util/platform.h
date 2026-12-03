@@ -25,9 +25,11 @@
  *   there is one, else path. Valid until the next call.
  * - platform_user_file_create( path ) opens a new copy of player file path
  *   for writing (nullptr if it cannot); platform_user_file_commit( fp,
- *   path ) closes it and, if all of it was written, replaces the file with
- *   it, so a write cut short leaves the old file. On 3DS it returns true
- *   if it did; on PC it has no value, so core code does not use it.
+ *   path ) closes it and, if all of it was written, puts it in place of the
+ *   file, keeping the old copy as NAME.bak until it is (a read takes
+ *   NAME.bak while NAME is missing), so a write cut short leaves the old
+ *   copy. True if the new copy is in place; on PC, where the file is
+ *   written in place, always true.
  * - platform_lua_register( L ) gives config.lua user_file_path and
  *   user_file_write (on PC there are none: config.lua uses configs/).
  */
@@ -71,7 +73,7 @@ void platform_lua_register( struct lua_State *L );
 /* PC: the player's files are used in place (see above). */
 #define platform_user_file_path( path, writing )	( path )
 #define platform_user_file_create( path )			file_open( path, "w" )
-#define platform_user_file_commit( fp, path )		( (void) fclose( fp ) )
+#define platform_user_file_commit( fp, path )		( (void) fclose( fp ), true )
 #define platform_lua_register( L )					( (void) 0 )
 
 #endif /* __3DS__ */

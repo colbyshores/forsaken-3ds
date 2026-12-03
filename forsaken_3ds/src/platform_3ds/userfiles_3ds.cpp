@@ -15,13 +15,13 @@
  * - platform_lua_register gives config.lua user_file_path (the copy of a
  *   player file to read) and user_file_write.
  *
- * Replacing a file: rename() on the SD card (libctru 2.7.0 archive_rename)
- * calls FSUSER_RenameFile and, when the target exists, deletes it and
- * renames again. replace_file (data/file.cpp) adds the same delete-and-
- * retry for a library that does not. Between that delete and rename the
- * file is missing: switched off in that moment, the next start reads the
- * default (romfs configs/main.txt, the default pilot settings), and the new
- * copy is left whole in NAME.tmp.
+ * Replacing a file (user_file_put_in_place, userfiles_3ds.h): the old NAME
+ * is renamed NAME.bak, NAME.tmp is renamed NAME, then NAME.bak is deleted.
+ * No rename goes over an existing file, so this does not use libctru
+ * 2.7.0's own replace (archive_rename deletes an existing target and then
+ * renames, leaving a moment with no copy at all). Switched off between the
+ * two renames, the next start reads NAME.bak, the previous copy; reads
+ * never take NAME.tmp.
  */
 #include <3ds.h>
 #include <stdio.h>
@@ -31,14 +31,13 @@
 
 #include "util/platform.h"
 #include "util/util.h"
-#include "data/file.h"
 #include "scripting/lua_api.h"
 #include "platform_3ds/userfiles_3ds.h"
 
 namespace {
 
 /* Room for USER_FILE_ROOT, a converted game path (convert_path keeps up
- * to 499 characters) and USER_FILE_TEMP_SUFFIX. */
+ * to 499 characters) and USER_FILE_TEMP_SUFFIX or USER_FILE_BACKUP_SUFFIX. */
 constexpr size_t USER_PATH_SIZE = 600;
 
 bool card_exists( const char *path )
@@ -52,7 +51,17 @@ void make_card_folder( const char *path )
 	mkdir( path, 0777 );	/* an existing folder fails with EEXIST: fine */
 }
 
-const UserFileOps CARD_OPS = { card_exists, make_card_folder };
+bool card_rename( const char *from, const char *to )
+{
+	return rename( from, to ) == 0;
+}
+
+bool card_remove( const char *path )
+{
+	return remove( path ) == 0;
+}
+
+const UserFileOps CARD_OPS = { card_exists, make_card_folder, card_rename, card_remove };
 
 /* The path platform_user_file_path hands back (one instance,
  * g_user_paths). Like convert_path's buffer, it is valid until the next
@@ -71,15 +80,17 @@ class UserPaths {
 UserPaths g_user_paths;
 
 /* target = the SD card path of player file path (a game path, converted
- * here), temp = the file a new copy is written to. False when path is not
- * a player file or the paths do not fit. */
-bool write_paths( const char *path, char *target, char *temp )
+ * here), temp = the file a new copy is written to, backup = the old copy's
+ * name while the new one replaces it. False when path is not a player file
+ * or the paths do not fit. */
+bool write_paths( const char *path, char *target, char *temp, char *backup )
 {
 	const char *game_path = convert_path( path );
 
 	return user_file_is_player_file( game_path )
 		&& user_file_card_path( target, USER_PATH_SIZE, game_path )
-		&& user_file_temp_path( temp, USER_PATH_SIZE, target );
+		&& user_file_temp_path( temp, USER_PATH_SIZE, target )
+		&& user_file_backup_path( backup, USER_PATH_SIZE, target );
 }
 
 /* user_file_path( path ): the copy of player file path to read, the SD
@@ -120,9 +131,9 @@ char *platform_user_file_path( char *path, bool writing )
 
 FILE *platform_user_file_create( const char *path )
 {
-	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ];
+	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ], backup[ USER_PATH_SIZE ];
 
-	if( !write_paths( path, target, temp ) )
+	if( !write_paths( path, target, temp, backup ) )
 		return nullptr;
 	user_file_make_folders( target, CARD_OPS );
 	return fopen( temp, "w" );
@@ -130,19 +141,16 @@ FILE *platform_user_file_create( const char *path )
 
 bool platform_user_file_commit( FILE *fp, const char *path )
 {
-	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ];
+	char target[ USER_PATH_SIZE ], temp[ USER_PATH_SIZE ], backup[ USER_PATH_SIZE ];
 	bool written;
 
 	/* everything on the card (fsync is FSFILE_Flush) before it replaces
 	 * the old copy */
 	written = fflush( fp ) == 0 && fsync( fileno( fp ) ) == 0 && !ferror( fp );
 	written = fclose( fp ) == 0 && written;
-	if( !write_paths( path, target, temp ) )
+	if( !write_paths( path, target, temp, backup ) )
 		return false;
-	if( written && replace_file( temp, target ) )
-		return true;
-	remove( temp );
-	return false;
+	return user_file_put_in_place( written, temp, target, backup, CARD_OPS );
 }
 
 void platform_lua_register( struct lua_State *L )

@@ -15,10 +15,16 @@
  * copy over it. userfiles_3ds.cpp applies these rules to the file layer
  * (platform_user_file_path, util/platform.h) and to config.lua.
  *
- * The rules here touch no file system (the caller passes the checks and
- * the folder creation in UserFileOps), so the host tests run them:
- * tests/test_userfiles.cpp. Paths are relative game paths as convert_path
- * leaves them: lower case, '/' between folders.
+ * A player file is saved whole, never rewritten in place: the new copy
+ * goes to NAME.tmp, the old NAME becomes NAME.bak, NAME.tmp becomes NAME
+ * and NAME.bak is deleted (user_file_put_in_place). Whenever NAME is
+ * missing, NAME.bak holds the last complete copy, so a read takes NAME,
+ * else NAME.bak, else the romfs default. Nothing reads NAME.tmp.
+ *
+ * The rules here touch no file system (the caller passes the checks, the
+ * folder creation, renames and deletes in UserFileOps), so the host tests
+ * run them: tests/test_userfiles.cpp. Paths are relative game paths as
+ * convert_path leaves them: lower case, '/' between folders.
  */
 
 #include <stddef.h>
@@ -26,8 +32,10 @@
 
 constexpr char USER_FILE_ROOT[] = "sdmc:/3ds/forsaken/";
 
-/* Appended to a player file's SD path for the copy being written. */
+/* Appended to a player file's SD path for the copy being written, and
+ * for the previous copy while the new one replaces it. */
 constexpr char USER_FILE_TEMP_SUFFIX[] = ".tmp";
+constexpr char USER_FILE_BACKUP_SUFFIX[] = ".bak";
 
 /* True when path has a ".." folder (a ".." between slashes or at either
  * end), which would climb out of its folder. Dots inside a name do not
@@ -87,10 +95,19 @@ inline bool user_file_temp_path( char *dst, size_t size, const char *card_path )
 	return user_file_join( dst, size, card_path, USER_FILE_TEMP_SUFFIX );
 }
 
+/* dst (size bytes) = the name the old copy of card_path has while a new
+ * one replaces it. */
+inline bool user_file_backup_path( char *dst, size_t size, const char *card_path )
+{
+	return user_file_join( dst, size, card_path, USER_FILE_BACKUP_SUFFIX );
+}
+
 /* What the rules need from the file system. */
 struct UserFileOps {
 	bool (*exists)( const char *path );			/* a file or folder is there */
 	void (*make_folder)( const char *path );	/* create; an existing one is fine */
+	bool (*rename)( const char *from, const char *to );	/* true if renamed */
+	bool (*remove)( const char *path );			/* true if deleted */
 };
 
 /* Calls make_folder on each folder that leads to the file at card_path,
@@ -117,10 +134,13 @@ inline void user_file_make_folders( const char *card_path, const UserFileOps &op
 /* The path to open for path (a relative game path) in buf (size bytes).
  * Not a player file, or its SD path does not fit: path itself. Writing
  * (or deleting, or listing a folder of player files): the SD path, its
- * folders created. Reading: the SD copy if there is one, else path, the
- * romfs default. */
+ * folders created. Reading: the SD copy if there is one, else its backup
+ * (NAME.bak, left when a save was cut short), else path, the romfs
+ * default. */
 inline char *user_file_resolve( char *path, bool writing, char *buf, size_t size, const UserFileOps &ops )
 {
+	size_t n;
+
 	if( !user_file_is_player_file( path ) || !user_file_card_path( buf, size, path ) )
 		return path;
 	if( writing )
@@ -128,5 +148,58 @@ inline char *user_file_resolve( char *path, bool writing, char *buf, size_t size
 		user_file_make_folders( buf, ops );
 		return buf;
 	}
-	return ops.exists( buf ) ? buf : path;
+	if( ops.exists( buf ) )
+		return buf;
+	n = strlen( buf );
+	if( n + sizeof( USER_FILE_BACKUP_SUFFIX ) <= size )
+	{
+		memcpy( buf + n, USER_FILE_BACKUP_SUFFIX, sizeof( USER_FILE_BACKUP_SUFFIX ) );
+		if( ops.exists( buf ) )
+			return buf;
+	}
+	return path;
+}
+
+/* Puts the new copy in temp in place of target, keeping the old copy as
+ * backup until the new one is there: target is never missing unless backup
+ * holds the last complete copy. No rename goes over an existing file, so
+ * it does not depend on how the file system treats one. True if target is
+ * now the new copy (a backup that could not be deleted is left for the
+ * next save to delete; reads take target first). On false, target is the
+ * old copy or missing; if it is missing, backup is the old copy or there
+ * never was one, and temp still holds the new copy. */
+inline bool user_file_replace( const char *temp, const char *target, const char *backup, const UserFileOps &ops )
+{
+	bool moved = false;
+
+	if( ops.exists( target ) )
+	{
+		ops.remove( backup );		/* left by an earlier save that was cut short */
+		if( !ops.rename( target, backup ) )
+			return false;			/* nothing has moved */
+		moved = true;
+	}
+	if( !ops.rename( temp, target ) )
+	{
+		if( moved )
+			ops.rename( backup, target );	/* the old copy back, if it will go */
+		return false;
+	}
+	ops.remove( backup );			/* a stale one too, when target was missing */
+	return true;
+}
+
+/* After a new copy of target was written to temp (written: every write,
+ * the flush and the close succeeded): put it in place with
+ * user_file_replace. A temp that was not written whole is deleted; one
+ * that was is deleted after a failed replace only if target is there, so
+ * the new copy is never deleted while target is missing. True if target is
+ * the new copy. */
+inline bool user_file_put_in_place( bool written, const char *temp, const char *target, const char *backup, const UserFileOps &ops )
+{
+	if( written && user_file_replace( temp, target, backup, ops ) )
+		return true;
+	if( !written || ops.exists( target ) )
+		ops.remove( temp );
+	return false;
 }

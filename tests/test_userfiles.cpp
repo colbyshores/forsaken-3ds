@@ -1,10 +1,14 @@
 /* test_userfiles.cpp - host tests for the 3DS player-file rules
  * (forsaken_3ds/src/platform_3ds/userfiles_3ds.h): which game paths are
  * the player's files, the SD card path each one gets, the folders made
- * before a write, and the read fallback to the romfs default.
+ * before a write, the read fallback (the file, its .bak, the romfs
+ * default), and putting a new copy in place through NAME.tmp and NAME.bak.
  *
- * The file system is a stub: exists() answers from a list of SD card
- * paths, make_folder() records what it was asked to create. */
+ * The file system is a stub held in memory: files with a short content,
+ * a rename that fails over an existing file (the strictest a file system
+ * can be), and two kinds of trouble: the power cut after a given number of
+ * renames and deletes (nothing after it happens), and single renames that
+ * fail. make_folder records what it was asked to create. */
 #include <stdio.h>
 #include <string.h>
 
@@ -17,17 +21,61 @@ static int failures = 0;
 
 /* ---- stub file system ---- */
 
-static const char *card_files[ 8 ];
-static int num_card_files;
+struct StubFile {
+	char name[ 96 ];
+	char content[ 16 ];
+};
+
+static StubFile files[ 16 ];
+static int num_files;
 static char made[ 16 ][ 128 ];
 static int num_made;
+static int changes_left;	/* renames and deletes before the power is cut; -1: never */
+static unsigned failing_renames;	/* bit n: the n-th rename fails */
+static int renames;
+
+static int find_file( const char *name )
+{
+	for( int i = 0; i < num_files; i++ )
+		if( !strcmp( files[ i ].name, name ) )
+			return i;
+	return -1;
+}
+
+static void add_file( const char *name, const char *content )
+{
+	snprintf( files[ num_files ].name, sizeof( files[ 0 ].name ), "%s", name );
+	snprintf( files[ num_files ].content, sizeof( files[ 0 ].content ), "%s", content );
+	num_files++;
+}
+
+/* The content of name, or nullptr if there is no such file. */
+static const char *content( const char *name )
+{
+	int i = find_file( name );
+	return i < 0 ? nullptr : files[ i ].content;
+}
+
+/* True if the file name exists and holds value. */
+static bool holds( const char *name, const char *value )
+{
+	const char *c = content( name );
+	return c && !strcmp( c, value );
+}
+
+/* False once the power is cut; counts this change otherwise. */
+static bool power_on( void )
+{
+	if( changes_left == 0 )
+		return false;
+	if( changes_left > 0 )
+		changes_left--;
+	return true;
+}
 
 static bool stub_exists( const char *path )
 {
-	for( int i = 0; i < num_card_files; i++ )
-		if( !strcmp( card_files[ i ], path ) )
-			return true;
-	return false;
+	return find_file( path ) >= 0;
 }
 
 static void stub_make_folder( const char *path )
@@ -36,12 +84,36 @@ static void stub_make_folder( const char *path )
 		snprintf( made[ num_made++ ], sizeof( made[ 0 ] ), "%s", path );
 }
 
-static const UserFileOps STUB_OPS = { stub_exists, stub_make_folder };
+static bool stub_rename( const char *from, const char *to )
+{
+	int i = find_file( from );
+	bool fails = ( failing_renames >> renames++ ) & 1;
+
+	if( !power_on() || fails || i < 0 || find_file( to ) >= 0 )
+		return false;
+	snprintf( files[ i ].name, sizeof( files[ 0 ].name ), "%s", to );
+	return true;
+}
+
+static bool stub_remove( const char *path )
+{
+	int i = find_file( path );
+
+	if( i < 0 || !power_on() )
+		return false;
+	files[ i ] = files[ --num_files ];
+	return true;
+}
+
+static const UserFileOps STUB_OPS = { stub_exists, stub_make_folder, stub_rename, stub_remove };
 
 static void reset( void )
 {
-	num_card_files = 0;
+	num_files = 0;
 	num_made = 0;
+	changes_left = -1;
+	failing_renames = 0;
+	renames = 0;
 }
 
 /* ---- tests ---- */
@@ -155,7 +227,7 @@ static void test_resolve( void )
 
 	/* read with an SD copy: the SD copy */
 	reset();
-	card_files[ num_card_files++ ] = "sdmc:/3ds/forsaken/configs/main.txt";
+	add_file( "sdmc:/3ds/forsaken/configs/main.txt", "sd" );
 	got = user_file_resolve( path, false, buf, sizeof( buf ), STUB_OPS );
 	CHECK( got == buf && !strcmp( got, "sdmc:/3ds/forsaken/configs/main.txt" ), "read prefers SD: %s", got );
 
@@ -181,6 +253,157 @@ static void test_resolve( void )
 	CHECK( num_made == 0, "no room: no folders" );
 }
 
+/* ---- the .bak read fallback and putting a new copy in place ---- */
+
+static const char TARGET[] = "sdmc:/3ds/forsaken/pilots/bob.txt";
+static const char TEMP[] = "sdmc:/3ds/forsaken/pilots/bob.txt.tmp";
+static const char BACKUP[] = "sdmc:/3ds/forsaken/pilots/bob.txt.bak";
+
+/* The content a read of pilots/bob.txt finds (user_file_resolve), or
+ * "romfs" when it falls back to the game folder. */
+static const char *read_bob( void )
+{
+	char path[ 64 ], buf[ 96 ];
+	char *got;
+
+	snprintf( path, sizeof( path ), "pilots/bob.txt" );
+	got = user_file_resolve( path, false, buf, sizeof( buf ), STUB_OPS );
+	return got == path ? "romfs" : content( got );
+}
+
+static void test_backup_read( void )
+{
+	char path[ 64 ], tiny[ 37 ];
+
+	reset();
+	CHECK( !strcmp( read_bob(), "romfs" ), "no copy: the romfs" );
+	add_file( BACKUP, "old" );
+	CHECK( !strcmp( read_bob(), "old" ), "only NAME.bak: the backup" );
+	add_file( TARGET, "new" );
+	CHECK( !strcmp( read_bob(), "new" ), "NAME and NAME.bak: NAME" );
+	reset();
+	add_file( TEMP, "new" );
+	CHECK( !strcmp( read_bob(), "romfs" ), "NAME.tmp is never read" );
+
+	/* room for the card path but not for ".bak": the romfs path */
+	reset();
+	add_file( BACKUP, "old" );
+	snprintf( path, sizeof( path ), "pilots/bob.txt" );
+	CHECK( user_file_resolve( path, false, tiny, sizeof( tiny ), STUB_OPS ) == path, "no room for .bak: path itself" );
+}
+
+/* One save of "new" over the files given (nullptr: absent). */
+static bool save( const char *target, const char *backup, bool written )
+{
+	if( target )
+		add_file( TARGET, target );
+	if( backup )
+		add_file( BACKUP, backup );
+	add_file( TEMP, written ? "new" : "partial" );
+	return user_file_put_in_place( written, TEMP, TARGET, BACKUP, STUB_OPS );
+}
+
+static void test_replace( void )
+{
+	reset();
+	CHECK( save( "old", nullptr, true ), "replace: true" );
+	CHECK( holds( TARGET, "new" ) && !content( BACKUP ) && !content( TEMP ), "replace: only the new copy left" );
+
+	reset();
+	CHECK( save( nullptr, nullptr, true ), "first save: true" );
+	CHECK( holds( TARGET, "new" ) && num_files == 1, "first save: only the new copy" );
+
+	reset();
+	CHECK( save( "old", "older", true ), "stale backup: true" );
+	CHECK( holds( TARGET, "new" ) && num_files == 1, "stale backup: deleted" );
+
+	reset();
+	CHECK( save( nullptr, "old", true ), "only a backup: true" );
+	CHECK( holds( TARGET, "new" ) && num_files == 1, "only a backup: deleted once the new copy is in place" );
+
+	/* a copy that was not written whole is never put in place */
+	reset();
+	CHECK( !save( "old", nullptr, false ), "not written: false" );
+	CHECK( holds( TARGET, "old" ) && num_files == 1, "not written: the old file, the partial copy deleted" );
+	reset();
+	CHECK( !save( nullptr, nullptr, false ), "not written, no file: false" );
+	CHECK( num_files == 0, "not written, no file: the partial copy deleted" );
+}
+
+/* With the power cut after every possible number of changes, a read
+ * always finds a whole copy, old or new; the new copy, once written, is
+ * never deleted while NAME is missing. */
+static void test_power_cut( void )
+{
+	static const char *const targets[] = { "old", nullptr };
+	static const char *const backups[] = { nullptr, "older" };
+
+	for( const char *target : targets )
+	{
+		for( const char *backup : backups )
+		{
+			for( int cut = 0; cut <= 4; cut++ )
+			{
+				reset();
+				if( target )
+					add_file( TARGET, target );
+				if( backup )
+					add_file( BACKUP, backup );
+				add_file( TEMP, "new" );
+				changes_left = cut;
+				bool done = user_file_put_in_place( true, TEMP, TARGET, BACKUP, STUB_OPS );
+				const char *got = read_bob();
+				const char *before = target ? target : backup ? backup : "romfs";
+				CHECK( !strcmp( got, "new" ) || !strcmp( got, before ),
+					"cut after %d (target %s, backup %s): read '%s'", cut, target ? target : "-", backup ? backup : "-", got );
+				CHECK( !done || ( !strcmp( got, "new" ) && holds( TARGET, "new" ) ),
+					"cut after %d: true only with the new copy in place", cut );
+				CHECK( done || cut < 4, "no cut (after %d changes): true", cut );
+				CHECK( content( TARGET ) || content( TEMP ),
+					"cut after %d: NAME missing and the new copy deleted", cut );
+			}
+		}
+	}
+}
+
+/* Renames that fail (a full card, a busy file) leave a whole copy too. */
+static void test_rename_failures( void )
+{
+	/* NAME -> NAME.bak fails: nothing moves, the new copy is deleted */
+	reset();
+	failing_renames = 1;
+	CHECK( !save( "old", nullptr, true ), "first rename fails: false" );
+	CHECK( !strcmp( read_bob(), "old" ) && !content( TEMP ), "first rename fails: the old file, no temp" );
+
+	/* NAME.tmp -> NAME fails: the old copy goes back */
+	reset();
+	failing_renames = 2;
+	CHECK( !save( "old", nullptr, true ), "second rename fails: false" );
+	CHECK( holds( TARGET, "old" ) && !content( BACKUP ) && !content( TEMP ), "second rename fails: the old file back" );
+
+	/* and the old copy will not go back either: NAME.bak is read, the
+	 * new copy is kept */
+	reset();
+	failing_renames = 2 | 4;
+	CHECK( !save( "old", nullptr, true ), "second and third renames fail: false" );
+	CHECK( !content( TARGET ) && !strcmp( read_bob(), "old" ) && holds( TEMP, "new" ),
+		"second and third renames fail: the backup is read, the new copy kept" );
+
+	/* the next save then puts a newer copy in place and clears both */
+	failing_renames = 0;
+	renames = 0;
+	stub_remove( TEMP );	/* create truncates the temporary file */
+	add_file( TEMP, "newer" );
+	CHECK( user_file_put_in_place( true, TEMP, TARGET, BACKUP, STUB_OPS ), "next save: true" );
+	CHECK( holds( TARGET, "newer" ) && num_files == 1, "next save: only the newer copy left" );
+
+	/* the first save of a file whose rename fails keeps the new copy */
+	reset();
+	failing_renames = 1;
+	CHECK( !save( nullptr, nullptr, true ), "first save, rename fails: false" );
+	CHECK( !strcmp( read_bob(), "romfs" ) && holds( TEMP, "new" ), "first save, rename fails: the new copy kept" );
+}
+
 int main( void )
 {
 	test_climbs();
@@ -188,6 +411,10 @@ int main( void )
 	test_paths();
 	test_folders();
 	test_resolve();
+	test_backup_read();
+	test_replace();
+	test_power_cut();
+	test_rename_failures();
 	if( failures )
 	{
 		printf( "test_userfiles: %d FAILED\n", failures );

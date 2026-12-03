@@ -1862,7 +1862,7 @@ write_config( USERCONFIG *u, char *cfg_name )
 		}
 	}
 
-	platform_user_file_commit( f, cfg_name );
-
-	return 1;
+	// 0 if the new copy could not be put in place (on 3DS; the old file,
+	// if any, is kept)
+	return platform_user_file_commit( f, cfg_name ) ? 1 : 0;
 }

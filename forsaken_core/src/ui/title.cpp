@@ -6255,6 +6255,7 @@ void RenamePilotName( MENUITEM * /*item*/ )
 	FILE *f;
 	u_int16_t tempbike;
 	static char fname[ 255 ];
+	USERCONFIG renamed;
 
 	if ( !strlen( PilotReName.text ) )
 		return; // abort if pilot name empty
@@ -6272,11 +6273,20 @@ void RenamePilotName( MENUITEM * /*item*/ )
 		PlaySfx( SFX_Error, 1.0F );
 		return; // config file already exists with that name (should display error message)
 	}
+	// write the pilot under its new name first (fname, the path
+	// InitBikerName gives it); rename it only if that worked, so a pilot
+	// whose new file cannot be written (on the 3DS SD card) stays as it was
+	renamed = *player_config;
+	copy_string( renamed.name, sizeof( renamed.name ), PilotReName.text );
+	if ( !write_config( &renamed, fname ) )
+	{
+		PlaySfx( SFX_Error, 1.0F );
+		return;
+	}
 	InitBikerName( PilotReName.text );
-	copy_string( player_config->name, sizeof( player_config->name ), PilotReName.text );
+	*player_config = renamed;
 	Config = *player_config;
 	Config.bike = ValidBikeSelected( Config.bike );
-	write_config( player_config, biker_config );
 	tempbike = SelectedBike;
 	SelectedBike = Config.bike;
 
