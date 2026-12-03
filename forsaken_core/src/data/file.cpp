@@ -7,6 +7,7 @@
 #include	"game/main.h"
 #include	"data/file.h"
 #include	"util/util.h"
+#include	"util/platform.h"
 
 #include	<time.h>      // for file_time function
 
@@ -20,9 +21,13 @@
 #define S_IWRITE 0200
 #endif
 
+/* Every path below goes through convert_path and then
+   platform_user_file_path (util/platform.h): on the 3DS that finds the
+   player's files (pilots, configs) on the SD card; on PC it is the path
+   itself. A mode other than "r..." writes. */
 FILE * file_open(const char * filename, const char * mode)
 {
-	return fopen(convert_path(filename), mode);
+	return fopen(platform_user_file_path(convert_path(filename), mode[ 0 ] != 'r'), mode);
 }
 
 void touch_file( char* path )
@@ -34,7 +39,7 @@ void touch_file( char* path )
 bool is_folder( const char * str )
 {
 	static struct stat s;
-	char * path = convert_path(str);
+	char * path = platform_user_file_path(convert_path(str), false);
 	if ( stat( path, &s ) == 0 && s.st_mode & S_IFDIR )
 		return true;
 	DebugPrintf("folder '%s' is not a directory\n",path);
@@ -54,7 +59,7 @@ int folder_exists( const char * pathspec, ... )
 
 	pathname[sizeof(pathname)-1] = 0;
 
-	path = convert_path(pathname);
+	path = platform_user_file_path(convert_path(pathname), true);
 
 	if ( stat( path, &s ) )
 	{
@@ -78,7 +83,7 @@ int folder_exists( const char * pathspec, ... )
 
 bool File_Exists( const char * str )
 {
-	char * path = convert_path(str);
+	char * path = platform_user_file_path(convert_path(str), false);
 	int rval  = (access( path, 0 ) == 0);
 	DebugPrintf("file: check exists '%s' = %s\n",
 		path, (rval)?"exits":"missing");
@@ -90,7 +95,7 @@ long Write_File( const char * str, const char * File_Buffer, long Write_Size )
 	int		Handle = -1;
 	long	Bytes_Written = 0;
 
-	char * path = convert_path(str);
+	char * path = platform_user_file_path(convert_path(str), true);
 
 	Handle = open( path, O_CREAT | O_TRUNC | O_RDWR ,
 							  S_IREAD | S_IWRITE );
@@ -107,7 +112,7 @@ long Get_File_Size( char * Filename )
 
 	struct stat st;
 
-	char * path = convert_path(Filename);
+	char * path = platform_user_file_path(convert_path(Filename), false);
 
 	if ( !stat( path, &st ) )
 	{
@@ -127,7 +132,7 @@ bool file_time( const char * path, struct filetime *t )
 	struct stat st;
 	struct tm lt;
 
-	if ( stat( convert_path(path), &st ) != 0 )
+	if ( stat( platform_user_file_path(convert_path(path), false), &st ) != 0 )
 	{
 		DebugPrintf("failed to retrieve file '%s' modification time\n", path);
 		perror("stat");
@@ -152,7 +157,7 @@ long Read_File( char * Filename, char * File_Buffer, long Read_Size )
 	int	Handle = -1;
 	long	Bytes_Read = 0;
 
-	char * path = convert_path(Filename);
+	char * path = platform_user_file_path(convert_path(Filename), false);
 
 	if( Read_Size == 0 )
 		Read_Size = Get_File_Size( path );
@@ -172,18 +177,20 @@ long Read_File( char * Filename, char * File_Buffer, long Read_Size )
 
 bool delete_file( char * str )
 {
-	char * path = convert_path(str);
+	char * path = platform_user_file_path(convert_path(str), true);
 	return (unlink( path )==0);
 }
 
 /* Rename from over to (both through convert_path). Where rename will not
-   replace an existing file (the 3DS SD card), the old to is deleted first
-   and the rename retried. */
+   replace an existing file, the old to is deleted first and the rename
+   retried. (On the 3DS SD card, libctru 2.7.0's rename already does that
+   itself: FSUSER_RenameFile, then on "already exists" FSUSER_DeleteFile
+   and FSUSER_RenameFile again.) */
 bool replace_file( const char * from, const char * to )
 {
 	char src[ 500 ];
-	copy_string( src, sizeof( src ), convert_path( from ) );
-	char * dst = convert_path( to );
+	copy_string( src, sizeof( src ), platform_user_file_path( convert_path( from ), true ) );
+	char * dst = platform_user_file_path( convert_path( to ), true );
 	if( rename( src, dst ) == 0 )
 		return true;
 	unlink( dst );
@@ -233,9 +240,11 @@ int find_globerr( const char *epath, int eerrno )
 	return 0;
 }
 
+/* A search lists the player's copies, which are all on the SD card on the
+   3DS (the romfs ships no pilots), so it looks where they are written. */
 char *FileSearch::first( const char * str )
 {
-	char * path = convert_path(str);
+	char * path = platform_user_file_path(convert_path(str), true);
 	DebugPrintf("file: find_file called with %s\n",path);
 	if (pos >= 0)
 		globfree(&handle);

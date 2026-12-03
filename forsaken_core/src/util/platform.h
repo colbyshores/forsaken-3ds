@@ -10,6 +10,19 @@
  * the system keyboard for menu text fields (keyboard_3ds.cpp).
  * Those declarations exist only under __3DS__, so callers in core must be
  * guarded the same way.
+ *
+ * The player's files (userfiles_3ds.cpp, userfiles_3ds.h) are the one
+ * exception: their calls are made on both platforms, and on PC they are
+ * macros that keep the plain file calls, because there the game folder is
+ * writable and the files are used where they are. On 3DS the game folder
+ * is the read-only romfs, so configs/, pilots/, logs/ and the default
+ * pilot file at the game root live on the SD card under
+ * sdmc:/3ds/forsaken/, and a romfs copy is the default:
+ * - platform_user_file_path( path, writing ): the path to open for a game
+ *   path as convert_path leaves it (data/file.cpp passes every path
+ *   through it). Not a player file: path itself. Writing, deleting or
+ *   listing: the SD path, its folders created. Reading: the SD copy if
+ *   there is one, else path. Valid until the next call.
  */
 
 
@@ -33,11 +46,17 @@ void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen
 void platform_text_input_begin(const char *initial, int max_len, bool file_name);
 bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
 
+/* The player's files on the SD card (see above; userfiles_3ds.cpp). */
+char *platform_user_file_path( char *path, bool writing );
+
 #define SDL_GetTicks()     platform_get_ticks()
 #define SDL_Delay(ms)      platform_delay(ms)
 
 #else
 
 #include <SDL.h>
+
+/* PC: the player's files are used in place (see above). */
+#define platform_user_file_path( path, writing )	( path )
 
 #endif /* __3DS__ */

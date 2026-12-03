@@ -6,8 +6,13 @@
  * backslashes into '/' and lowercases the whole path into one static
  * buffer, so a converted path is valid only until the next call. Engine
  * data paths are written DOS-style and depend on this; files on disk and
- * in romfs must have lowercase names. Read_File with Read_Size 0 reads
- * the whole file; the size and read helpers return 0 on failure.
+ * in romfs must have lowercase names. Then it passes the path through
+ * platform_user_file_path (util/platform.h): on the 3DS the player's files
+ * (configs/, pilots/, logs/, the default pilot file) are read from the SD
+ * card when it has a copy, else from the romfs, and written, deleted and
+ * listed on the SD card; on PC the path is used as it is. Read_File with
+ * Read_Size 0 reads the whole file; the size and read helpers return 0 on
+ * failure.
  * folder_exists takes a printf-style path and creates the folder if it is
  * missing. find_file / find_next_file walk one glob at a time and return
  * bare file names. file_read_cstring reads a NUL-terminated string from
