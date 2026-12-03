@@ -180,6 +180,8 @@ class Automap {
 	float default_upp = 8.0F;
 	u16 fill_order[ AUTOMAP_MAX_PARTS ] = {};	/* parts by (batch, first fill index) */
 	int num_fill_order = 0;
+	/* each group's bounds in world units: centre xyz, half extent xyz */
+	float box[ amap::MAX_GROUPS ][ 6 ] = {};
 
 	bool map_mode = true;
 	float yaw = DEFAULT_YAW;
@@ -304,6 +306,18 @@ void Automap::load( int level )
 	GSPGPU_FlushDataCache( file, (u32)size );
 	available = true;
 
+	/* Group bounds in world units, once, for the per-frame culling and
+	 * the zoom fit. */
+	for( int g = 0; g < map.num_groups; g++ )
+	{
+		const amap::Group &gr = map.groups[ g ];
+		for( int k = 0; k < 3; k++ )
+		{
+			box[ g ][ k ] = map.origin[ k ] + ( gr.min[ k ] + gr.max[ k ] ) * 0.5F * map.scale;
+			box[ g ][ 3 + k ] = ( gr.max[ k ] - gr.min[ k ] ) * 0.5F * map.scale;
+		}
+	}
+
 	/* The parts in the order their fills lie in the batches, for drawing
 	 * the visible ones as contiguous runs (insertion sort; a level has
 	 * about one part per group). More parts than that: no culling. */
@@ -365,21 +379,15 @@ float Automap::fit_upp() const
 	float ext_x = 1.0F, ext_y = 1.0F;
 	for( int g = 0; g < map.num_groups; g++ )
 	{
-		const amap::Group &gr = map.groups[ g ];
-		if( !( gr.flags & amap::GROUP_HAS_GEOMETRY ) )
+		if( !( map.groups[ g ].flags & amap::GROUP_HAS_GEOMETRY ) )
 			continue;
-		/* centre and half extent of the box, relative to the bike */
-		float c[ 3 ], h[ 3 ];
-		for( int k = 0; k < 3; k++ )
-		{
-			c[ k ] = map.origin[ k ] + ( gr.min[ k ] + gr.max[ k ] ) * 0.5F * map.scale - ship_pos[ k ];
-			h[ k ] = ( gr.max[ k ] - gr.min[ k ] ) * 0.5F * map.scale;
-		}
-		/* projected half extents of a box: |c.a| + sum |h_k a_k| */
-		float px = c[ 0 ] * r[ 0 ] + c[ 1 ] * r[ 1 ] + c[ 2 ] * r[ 2 ];
-		float py = c[ 0 ] * u[ 0 ] + c[ 1 ] * u[ 1 ] + c[ 2 ] * u[ 2 ];
-		px = fabsf( px ) + h[ 0 ] * fabsf( r[ 0 ] ) + h[ 1 ] * fabsf( r[ 1 ] ) + h[ 2 ] * fabsf( r[ 2 ] );
-		py = fabsf( py ) + h[ 0 ] * fabsf( u[ 0 ] ) + h[ 1 ] * fabsf( u[ 1 ] ) + h[ 2 ] * fabsf( u[ 2 ] );
+		/* projected half extents of a box: |c.a| + sum |h_k a_k|, c the
+		 * centre relative to the bike (r has no y component) */
+		const float *b = box[ g ];
+		float cx = b[ 0 ] - ship_pos[ 0 ], cy = b[ 1 ] - ship_pos[ 1 ], cz = b[ 2 ] - ship_pos[ 2 ];
+		float px = fabsf( cx * r[ 0 ] + cz * r[ 2 ] ) + fabsf( b[ 3 ] * r[ 0 ] ) + fabsf( b[ 5 ] * r[ 2 ] );
+		float py = fabsf( cx * u[ 0 ] + cy * u[ 1 ] + cz * u[ 2 ] ) +
+			fabsf( b[ 3 ] * u[ 0 ] ) + fabsf( b[ 4 ] * u[ 1 ] ) + fabsf( b[ 5 ] * u[ 2 ] );
 		ext_x = maxf( ext_x, px );
 		ext_y = maxf( ext_y, py );
 	}
@@ -388,33 +396,38 @@ float Automap::fit_upp() const
 
 /* Which groups can reach the map rectangle: each group's box, projected
  * (centre plus the box's half extents along each screen axis), against
- * the rectangle and, below the FAR level, the clipped depth range. */
+ * the rectangle and, below the FAR level, the clipped depth range. Per
+ * frame the screen axes are scaled to pixels and the bike's position is
+ * projected once, and each test rejects as soon as it can, so the loop
+ * keeps few values live (VFP register pressure; r has no y component). */
 void Automap::cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], const float f[ 3 ], bool depth_limited ) const
 {
 	float inv = 1.0F / upp;
+	float rx = r[ 0 ] * inv, rz = r[ 2 ] * inv;
+	float ux = u[ 0 ] * inv, uy = u[ 1 ] * inv, uz = u[ 2 ] * inv;
+	float sr = ship_pos[ 0 ] * rx + ship_pos[ 2 ] * rz;
+	float su = ship_pos[ 0 ] * ux + ship_pos[ 1 ] * uy + ship_pos[ 2 ] * uz;
+	float sf = ship_pos[ 0 ] * f[ 0 ] + ship_pos[ 1 ] * f[ 1 ] + ship_pos[ 2 ] * f[ 2 ];
 	float depth_max = CLIP_SPAN * FADE_SPAN * MAP_HALF_H * upp;
 	for( int g = 0; g < map.num_groups; g++ )
 	{
-		const amap::Group &gr = map.groups[ g ];
-		float c[ 3 ], h[ 3 ];
-		for( int k = 0; k < 3; k++ )
+		const float *b = box[ g ];
+		float sx = b[ 0 ] * rx + b[ 2 ] * rz - sr;
+		float ex = fabsf( b[ 3 ] * rx ) + fabsf( b[ 5 ] * rz );
+		if( fabsf( sx ) > MAP_HALF_W + 4.0F + ex )
+			continue;
+		float sy = b[ 0 ] * ux + b[ 1 ] * uy + b[ 2 ] * uz - su;
+		float ey = fabsf( b[ 3 ] * ux ) + fabsf( b[ 4 ] * uy ) + fabsf( b[ 5 ] * uz );
+		if( fabsf( sy ) > MAP_HALF_H + 4.0F + ey )
+			continue;
+		if( depth_limited )
 		{
-			c[ k ] = map.origin[ k ] + ( gr.min[ k ] + gr.max[ k ] ) * 0.5F * map.scale - ship_pos[ k ];
-			h[ k ] = ( gr.max[ k ] - gr.min[ k ] ) * 0.5F * map.scale;
+			float d = b[ 0 ] * f[ 0 ] + b[ 1 ] * f[ 1 ] + b[ 2 ] * f[ 2 ] - sf;
+			float ez = fabsf( b[ 3 ] * f[ 0 ] ) + fabsf( b[ 4 ] * f[ 1 ] ) + fabsf( b[ 5 ] * f[ 2 ] );
+			if( fabsf( d ) > depth_max + ez )
+				continue;
 		}
-		float sx = ( c[ 0 ] * r[ 0 ] + c[ 1 ] * r[ 1 ] + c[ 2 ] * r[ 2 ] ) * inv;
-		float sy = ( c[ 0 ] * u[ 0 ] + c[ 1 ] * u[ 1 ] + c[ 2 ] * u[ 2 ] ) * inv;
-		float ex = ( h[ 0 ] * fabsf( r[ 0 ] ) + h[ 1 ] * fabsf( r[ 1 ] ) + h[ 2 ] * fabsf( r[ 2 ] ) ) * inv;
-		float ey = ( h[ 0 ] * fabsf( u[ 0 ] ) + h[ 1 ] * fabsf( u[ 1 ] ) + h[ 2 ] * fabsf( u[ 2 ] ) ) * inv;
-		bool vis = fabsf( sx ) <= MAP_HALF_W + 4.0F + ex && fabsf( sy ) <= MAP_HALF_H + 4.0F + ey;
-		if( vis && depth_limited )
-		{
-			float d = c[ 0 ] * f[ 0 ] + c[ 1 ] * f[ 1 ] + c[ 2 ] * f[ 2 ];
-			float ez = h[ 0 ] * fabsf( f[ 0 ] ) + h[ 1 ] * fabsf( f[ 1 ] ) + h[ 2 ] * fabsf( f[ 2 ] );
-			vis = fabsf( d ) <= depth_max + ez;
-		}
-		if( vis )
-			fr.visible[ g >> 5 ] |= 1u << ( g & 31 );
+		fr.visible[ g >> 5 ] |= 1u << ( g & 31 );
 	}
 }
 
@@ -741,12 +754,6 @@ void Automap::draw_bottom()
 		fr.clip_row[ 3 ] = ( o[ 0 ] * f[ 0 ] + o[ 1 ] * f[ 1 ] + o[ 2 ] * f[ 2 ] ) * clip_inv;
 		fr.map = &map;
 		fr.lod = lod;
-		if( num_fill_order == map.num_parts && num_fill_order > 0 )
-		{
-			fr.fill_order = fill_order;
-			fr.num_fill_order = num_fill_order;
-			cull( fr, r, u, f, lod != amap::LOD_FAR );
-		}
 		fr.current_group = ship_stale ? -1 : ship_group;
 		/* Marker: marker units are pixels along the bike's own axes. */
 		fr.marker = have_ship;
@@ -759,6 +766,13 @@ void Automap::draw_bottom()
 		}
 		fr.marker_rows[ 0 ][ 3 ] = MAP_CX;
 		fr.marker_rows[ 1 ][ 3 ] = MAP_CY;
+		/* Last, so that only the culling loop's own values are live in it. */
+		if( num_fill_order == map.num_parts && num_fill_order > 0 )
+		{
+			fr.fill_order = fill_order;
+			fr.num_fill_order = num_fill_order;
+			cull( fr, r, u, f, lod != amap::LOD_FAR );
+		}
 		for( const ButtonDef &bd : TOOLBAR )
 		{
 			if( !button_visible( bd.id ) || fr.num_buttons >= AUTOMAP_MAX_BUTTONS )
