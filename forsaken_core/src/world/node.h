@@ -51,6 +51,12 @@ struct NODE
 	struct	NODE *	NextNodeInGroup;
 };
 
+#ifdef EDITION_REMASTER
+/* A lift-wait node (defend2's CargoDrone network): NodeSnapLiftWaits stands
+ * it on its lift, and the drone waits on it while it is enabled. */
+constexpr auto NODE_LIFTWAIT = (1<<6);
+#endif
+
 struct NODENETWORKHEADER
 {
 	bool	State;

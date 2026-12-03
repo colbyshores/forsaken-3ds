@@ -94,19 +94,25 @@ void CargoDronePreLoadType( void )
 	none, so the drone keeps re-targeting its node until a trigger enables
 	the next one; MODE_FollowPath (0x5dba10) has no other stop. The port's
 	FindSuitableSplineNode falls back to disabled links, so the drone asks
-	here instead. It holds at an enabled lift wait (flag 0x40 without 0x20)
-	and at any node none of whose links on its network is enabled: on
-	defend2 the barrier nodes 207, 63 and 22 and the last node 66.
+	here instead. It holds at an enabled lift wait, and at any node none of
+	whose links on its network it may drive to: on defend2 the barrier
+	nodes 207, 63 and 22 and the last node 66.
+	A disabled lift wait is not a hold, and a link to one counts as one the
+	drone may drive to: a lift whose lever was worked before the drone got
+	there (another enemy can fire the wait zone first) has run empty and
+	disabled its wait, and the drone drives over the wait to the upper node
+	as master did, instead of stopping on the node before it for good.
 ===================================================================*/
 bool CargoDroneHoldsAt( NODE * Node, u_int32_t Network )
 {
 	int	i;
 
-	if( ( Node->Flags & 0x40 ) && !( Node->Flags & 0x20 ) )
-		return true;
+	if( Node->Flags & NODE_LIFTWAIT )
+		return !( Node->Flags & NODE_DISABLED );	/* a lift wait holds only while enabled */
 	for( i = 0; i < Node->NumOfLinks; i++ )
 	{
-		if( !( Node->NodeLink[ i ]->Flags & 0x20 ) && ( Node->NodeLink[ i ]->NetMask & Network ) )
+		if( ( !( Node->NodeLink[ i ]->Flags & NODE_DISABLED ) || ( Node->NodeLink[ i ]->Flags & NODE_LIFTWAIT ) ) &&
+			( Node->NodeLink[ i ]->NetMask & Network ) )
 			return false;
 	}
 	return true;
