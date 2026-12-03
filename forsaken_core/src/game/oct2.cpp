@@ -1254,8 +1254,15 @@ void DrawSimplePanel()
  * pass: the aim reticle (top screen), the hit counters and the message
  * queues, the normal queue over the top of the map and player messages
  * above the status line. Once per frame, in the first eye pass before the
- * bottom pass draws, it queues the status line (shield, hull, primary and
- * secondary weapon with ammo) and the map module's title and toolbar text. */
+ * bottom pass draws, it queues the status line and the map module's title
+ * and toolbar text. The status line is one row of fixed columns (8-pixel
+ * glyphs, each field sized for its largest value): shield, hull, primary
+ * and secondary weapon with ammo, then LV and the lives left in single
+ * player, or in a network game SC and this player's score as the HUD's
+ * score list shows it (kills or points, per its option), TM and the team's
+ * score in a team game. The full score list, clock and timers are on the
+ * HUD, one tap away; statistics, death and watch mode hand the bottom
+ * screen to it (automap_panel_active). */
 static void DrawMapPanel( void )
 {
 	u_int8_t r = Colourtrans[MsgColours.HUDColour][0];
@@ -1289,18 +1296,34 @@ static void DrawMapPanel( void )
 		return;
 	/* weapon names in capitals: the font's lower-case g reads as a 6 */
 	char name[ 16 ];
-	Print4x5Text( "SH", 4, STATUS_Y, GRAY );
-	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Shield, 22, STATUS_Y, MsgColours.HUDColour );
-	Print4x5Text( "HU", 60, STATUS_Y, GRAY );
-	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Hull, 78, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( "SH", 0, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Shield, 17, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( "HU", 46, STATUS_Y, GRAY );
+	Printu_int16_t( (u_int16_t) Ships[WhoIAm].Object.Hull, 63, STATUS_Y, MsgColours.HUDColour );
 	copy_string( name, sizeof( name ), PrimaryNames[Ships[WhoIAm].Primary] );
 	strtoupper( name );
-	Print4x5Text( name, 120, STATUS_Y, MsgColours.HUDColour );
-	Printu_int16_t( (u_int16_t) GetCurPrimAmmo(), 172, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( name, 93, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurPrimAmmo(), 144, STATUS_Y, MsgColours.HUDColour );
 	copy_string( name, sizeof( name ), SecondaryNames[Ships[WhoIAm].Secondary] );
 	strtoupper( name );
-	Print4x5Text( name, 216, STATUS_Y, MsgColours.HUDColour );
-	Printu_int16_t( (u_int16_t) GetCurSecAmmo(), 280, STATUS_Y, MsgColours.HUDColour );
+	Print4x5Text( name, 182, STATUS_Y, MsgColours.HUDColour );
+	Printu_int16_t( (u_int16_t) GetCurSecAmmo(), 241, STATUS_Y, MsgColours.HUDColour );
+	if( MyGameStatus == STATUS_SinglePlayer )
+	{
+		Print4x5Text( "LV", 271, STATUS_Y, GRAY );
+		Printu_int16_t( (u_int16_t) Lives, 288, STATUS_Y, MsgColours.HUDColour );
+	}
+	else if( TeamGame )
+	{
+		Print4x5Text( "TM", 271, STATUS_Y, GRAY );
+		Printint16_t( (int16_t) GetTeamScoreByTeamNumber( TeamNumber[WhoIAm] ), 288, STATUS_Y, MsgColours.HUDColour );
+	}
+	else
+	{
+		Print4x5Text( "SC", 271, STATUS_Y, GRAY );
+		Printint16_t( (int16_t) ( HudOpts.ShowPlayersOnHUDbyKills ? GetKills( WhoIAm ) : GetRealScore( WhoIAm ) ),
+			288, STATUS_Y, MsgColours.HUDColour );
+	}
 	automap_draw_panel();
 }
 #endif

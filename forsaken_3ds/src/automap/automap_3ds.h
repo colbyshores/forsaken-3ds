@@ -19,10 +19,12 @@
  * Bottom screen layout, logical 320 x 240 (y down), map mode:
  *   0..19     header: the loaded level's name
  *   20..187   the map (scissored)
- *   188..207  status: shield, hull, primary and secondary with ammo
+ *   188..207  status: shield, hull, primary and secondary with ammo,
+ *             lives (single player) or this player's / team's score
  *   208..239  toolbar: HUD, CENTER, -, +, and CHAT while a network game
  *             is running (see automap_chat_slot_available)
- * HUD mode keeps the original panel and adds a MAP tab (top left).
+ * HUD mode keeps the original panel and adds a MAP tab (bottom centre,
+ * between the shield / hull readout and the weapon list).
  */
 
 #include <3ds.h>
