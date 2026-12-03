@@ -494,17 +494,46 @@ void BGObjectState::kill_used( BGOBJECT * Object )
  * crawler rides whatever BG object is under it (DoMovement re-traces down
  * every tick, ForsakenEx 0x5daba0), so only the lift the drone stands on
  * carries it. Here a lift carries, and on finishing moves on, only a drone
- * whose wait node (flag 0x40) lies inside the lift's collision footprint
- * (ColTopLeft..ColBottomRight in X and Z). A lift whose lever is worked
- * again later starts over (StartBGOAnim restarts a finished one-off, in
- * Remastered too) and must leave a drone waiting at another lift alone.
- * On defend2 each lift's footprint holds its own wait node and none of the
- * wait nodes the drone reaches after it. */
+ * whose wait node is the one bound to the lift at load (the flag-0x40 node
+ * nearest the lift's Center in X and Z; CargoDroneWait). A lift whose
+ * lever is worked again later starts over (StartBGOAnim restarts a finished
+ * one-off, in Remastered too) and must leave a drone waiting at another
+ * lift alone. A collision-box test is not enough: the boxes of lifts
+ * placed at the world origin (lift 2's segments, lift 5B) reach from the
+ * origin to the geometry and hold other lifts' waits. */
 [[gnu::always_inline]] static inline bool LiftUnderWaitNode( BGOBJECT * Lift, NODE * Wait )
 {
-	return ( Wait->Flags & 0x40 ) &&
-		Wait->Pos.x >= Lift->ColTopLeft.x && Wait->Pos.x <= Lift->ColBottomRight.x &&
-		Wait->Pos.z >= Lift->ColTopLeft.z && Wait->Pos.z <= Lift->ColBottomRight.z;
+	return Lift->CargoDroneWait && Lift->CargoDroneWait == Wait;
+}
+
+/* The flag-0x40 node nearest Center in X and Z (nullptr if none): the lift
+ * wait a lift at Center belongs to. On defend2 every lift's own wait is
+ * 98-181 units from its Center and the next nearest much farther. */
+static NODE * NearestLiftWait( VECTOR * Center )
+{
+	NODE	*	Best = nullptr;
+	NODE	*	Node;
+	float		BestD2 = 0.0F;
+	float		dx, dz, d2;
+	int			e;
+
+	if( !NodeNetworkHeader.State )
+		return nullptr;
+	Node = NodeNetworkHeader.FirstNode;
+	for( e = 0; e < NodeNetworkHeader.NumOfNodes; e++, Node++ )
+	{
+		if( !( Node->Flags & 0x40 ) )
+			continue;
+		dx = Node->Pos.x - Center->x;
+		dz = Node->Pos.z - Center->z;
+		d2 = dx * dx + dz * dz;
+		if( !Best || d2 < BestD2 )
+		{
+			Best = Node;
+			BestD2 = d2;
+		}
+	}
+	return Best;
 }
 #endif
 
@@ -1411,6 +1440,11 @@ bool BGObjectState::load_files()
 			Object->ColRadius = CalcObjectRadius( &Object->ColCenter, &Object->ColTopLeft, &Object->ColBottomRight );
 
 			SetCompObjRealLighting( Object->Children, Object->NumChildren, Object->Radius );
+#ifdef EDITION_REMASTER
+			/* Nodeload has run (RenderStatusChangeLevelPostInitView loads
+			 * nodes before BG objects). */
+			Object->CargoDroneWait = Object->IsCargoDroneLift ? NearestLiftWait( &Object->Center ) : nullptr;
+#endif
 
 			FilePtr++;
 		}
@@ -1611,6 +1645,7 @@ BGOBJECT * LoadBGObjectData( int8_t * Filename, int16_t Type, VECTOR * Pos, VECT
 		 * "data\levels\defend2\bgobjects\lift1.cob" — check the last
 		 * path component. */
 		Object->IsCargoDroneLift = false;
+		Object->CargoDroneWait = nullptr;
 		{
 			const char * fn = (const char *)Filename;
 			const char * base = fn;

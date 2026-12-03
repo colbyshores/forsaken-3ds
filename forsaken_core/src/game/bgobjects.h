@@ -159,6 +159,10 @@ struct BGOBJECT {
 	 * drone is parked at a wait node.  Geometric gates don't suffice:
 	 * some lift BGOs are placed at world origin (0,0,0). */
 	bool		IsCargoDroneLift;
+	/* The flag-0x40 node (lift wait) nearest the lift's Center in X and
+	 * Z, bound in load_files; the only wait this lift carries a drone
+	 * from (LiftUnderWaitNode). */
+	struct NODE *	CargoDroneWait;
 #endif
 
 	struct	BGOBJECT	*	PrevUsed;
