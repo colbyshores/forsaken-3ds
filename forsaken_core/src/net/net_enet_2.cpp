@@ -238,6 +238,28 @@ static void cleanup_peers( void )
 		cleanup_peer( &enet_host->peers[x] );
 }
 
+/* The players the host listed in its NAT_PUNCH_THROUGH_LIST records, with
+ * their ids (a host with P2P_CAP_PUNCH_IDS). While this machine joins, the
+ * players already there connect to it; one whose address the host listed
+ * is that player, as a CONNECT record names the player an outgoing
+ * connection reaches, so its MY_ID must agree (PacketMyId). Kept until this
+ * machine has joined. */
+struct punch_id_t {
+	ENetAddress address;
+	peer_id_t id;
+};
+constexpr int PUNCH_IDS_MAX = 64;
+static punch_id_t punch_ids[ PUNCH_IDS_MAX ];
+static int punch_id_count = 0;
+
+static peer_id_t punch_id_for( const ENetAddress * address )
+{
+	for( int i = 0; i < punch_id_count; i++ )
+		if( punch_ids[i].address.host == address->host && punch_ids[i].address.port == address->port )
+			return punch_ids[i].id;
+	return NO_ID;
+}
+
 static ENetPeer * find_peer_by_id( peer_id_t id )
 {
 	size_t x;
@@ -279,6 +301,7 @@ static peer_id_t find_free_id( void )
 // the host (closing its socket), then ENet, then the socket service
 static void enet_cleanup( void )
 {
+	punch_id_count = 0;
 	if( enet_host != nullptr )
 	{
 		enet_host_destroy( enet_host );
@@ -755,6 +778,16 @@ static void new_connection( ENetPeer * peer )
 	// this makes sure it's clean before we commence
 	init_connected_list( peer_data );
 
+	// a player already in the game connecting to this joiner: the host
+	// listed its address with its id
+	if( ! i_am_host && peer != host && peer_data->id == NO_ID )
+	{
+		peer_data->id = punch_id_for( &peer->address );
+		if( peer_data->id != NO_ID )
+			DebugPrintf("network: the host listed %s as player %d\n",
+				address_to_str(&peer->address), peer_data->id );
+	}
+
 	// create the player structure
 	peer_data->player = create_player( peer );
 	if( peer_data->player == nullptr )
@@ -803,7 +836,7 @@ static void new_connection( ENetPeer * peer )
 	{
 		p2p_capabilities_packet_t packet = {};
 		packet.type = CAPABILITIES;
-		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT;
+		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT | P2P_CAP_PUNCH_IDS;
 		enet_send( peer, &packet, sizeof(packet),
 			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 	}
@@ -846,6 +879,7 @@ static void new_connection( ENetPeer * peer )
 			packet.type         = NAT_PUNCH_THROUGH_LIST;
 			packet.address      = wire_address( &_peer->address ); // ip and port as the host see's it
 			packet.connect_port = (uint16_t) PEER_CONNECT_PORT( _peer );
+			packet.id           = PEER_ID( _peer );
 			enet_send( peer, &packet, sizeof(packet),
 				convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 			DebugPrintf("network: sent new player %d the ip/port (%s) and connect_port (%hu) for peer %hhu\n",
@@ -1097,6 +1131,7 @@ static void new_player( ENetPeer * peer )
 	{
 		DebugPrintf("network: we have joined the game\n");
 		network_state = NETWORK_CONNECTED;
+		punch_id_count = 0;
 		network_event( NETWORK_JOIN, nullptr   );  // we joined the game
 		DebugPrintf("network: host will now send us new player events for all existing players\n");
 	}
@@ -1187,9 +1222,10 @@ static void pump_synchers( void )
  * A player's id decides who becomes host when the host leaves (the lowest
  * id left, find_player_with_lowest_id), so a peer may only announce an id
  * that contradicts nothing this machine knows: not NO_ID, not mine, not a
- * different one from the id the host gave it (CONNECT) or it announced
- * before, not LOWEST_ID unless it is the host (only the first host has it:
- * find_free_id never gives it out), and not one another peer holds. */
+ * different one from the id the host gave it (CONNECT, or the punch list
+ * while this machine joins) or it announced before, not LOWEST_ID unless
+ * it is the host (only the first host has it: find_free_id never gives it
+ * out), and not one another peer holds. */
 static const char * my_id_refused( const p2p_id_packet_t * packet, ENetPeer * peer, const network_peer_data_t * peer_data )
 {
 	ENetPeer * other = find_peer_by_id( packet->id );
@@ -1211,11 +1247,16 @@ static const char * my_id_refused( const p2p_id_packet_t * packet, ENetPeer * pe
 			{
 				DebugPrintf("network security: %s says their id is %d, refused: %s (it is %d)\n",
 					address_to_str(&peer->address), packet->id, refused, peer_data->id );
-				return;
+				// with the id the host gave it, the handshake goes on with that one
+				if( peer_data->id == NO_ID )
+					return;
 			}
-			peer_data->id = packet->id;
-			DebugPrintf("network: %s says their id is %d\n",
-				address_to_str(&peer->address), peer_data->id );
+			else
+			{
+				peer_data->id = packet->id;
+				DebugPrintf("network: %s says their id is %d\n",
+					address_to_str(&peer->address), peer_data->id );
+			}
 			// ack the player id
 			{
 				p2p_packet_t packet = {};
@@ -1515,6 +1556,14 @@ static const char * my_id_refused( const p2p_id_packet_t * packet, ENetPeer * pe
 		ENetAddress seen_address = enet_address( &packet->address );
 		ENetAddress * address  = &seen_address;
 		ENetAddress address2 = seen_address;	// a copy: address keeps the port the host saw
+		const network_peer_data_t * host_data = (const network_peer_data_t *) peer->data;
+		if( ( host_data->capabilities & P2P_CAP_PUNCH_IDS ) && packet->id != NO_ID
+			&& punch_id_count < PUNCH_IDS_MAX && punch_id_for( &seen_address ) == NO_ID )
+		{
+			punch_ids[ punch_id_count ].address = seen_address;
+			punch_ids[ punch_id_count ].id = packet->id;
+			punch_id_count++;
+		}
 		address2.port = packet->connect_port;
 		ENetBuffer buffer;
 		buffer.data = nullptr;	// an empty datagram: nothing is read

@@ -30,6 +30,11 @@
  *   election  X hosts, Y joins, Z joins last (ids 1, 2, 3). Z tells Y its
  *             id is 0, 2, 9 and 1 (MY_ID); Y refuses each. When X leaves,
  *             Y (the lowest id left) becomes host and Z takes Y for it.
+ *   punch ids X hosts; B joins and leaves (id 2 is free again); C and Z
+ *             join (3, 4). Z then tells the next joiner, Y, that its id
+ *             is 2, in the MY_ID it sends when it connects. Y knows Z is
+ *             4 from the host's punch list and keeps it: when X leaves, Y
+ *             takes C (3) for the host, as C does itself.
  *   loss      network_session_loss: a socket that keeps failing reports
  *             SOCKET; a joiner whose host vanishes without a word (the
  *             process dies) reports ALL_PEERS once ENet times it out; a host
@@ -873,6 +878,97 @@ static int role_election( char which, int base )
 	return 0;
 }
 
+/* ---- punch ids: X hosts, B joins and leaves, C and Z join, Z lies to the next joiner Y ---- */
+extern unsigned char my_id;		// net_enet_2.cpp: this machine's id (peer_id_t)
+
+static int role_punch_ids( char which, int base )
+{
+	role = which == 'X' ? "X" : which == 'B' ? "B" : which == 'C' ? "C" : which == 'Z' ? "Z" : "Y";
+	int port = base + ( which == 'X' ? 0 : which == 'B' ? 1 : which == 'C' ? 2 : which == 'Z' ? 3 : 4 );
+	double start = now_s();
+	// joins one after another (started 0.2 s apart): B, then C at 2.5 s, Z at 4.5 s, Y at 8 s
+	if( which == 'C' ) usleep( 2100 * 1000 );
+	if( which == 'Z' ) usleep( 3900 * 1000 );
+	if( which == 'Y' ) usleep( 7200 * 1000 );
+	if( network_setup( (char *) role, port ) != NETWORK_OK )
+		return fail( "punch ids: setup" );
+	if( which == 'X' )
+		network_host();
+	else if( network_join( (char *) "127.0.0.1", base ) != 1 )
+		return fail( "punch ids: join did not start" );
+	int want = which == 'B' || which == 'C' ? 1 : which == 'Z' ? 2 : 3;
+	double end = now_s() + 10;
+	while( which != 'X' && now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() >= want ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( which != 'X' && count_players() < want )
+		return fail( "punch ids: did not join" );
+	if( which == 'B' )
+	{
+		pump_for( 0.5 );
+		network_cleanup();		// id 2 is free again
+		printf( "B: punch ids ok (joined and left)\n" );
+		return 0;
+	}
+	if( which == 'Z' )
+		my_id = 2;				// what Z now tells a player that joins: a lower id than C's 3
+	if( which == 'X' )
+	{
+		while( now_s() < start + 15.0 )
+		{
+			network_pump();
+			usleep( 1000 );
+		}
+		network_cleanup();		// the host leaves
+		printf( "X: punch ids ok (left)\n" );
+		return 0;
+	}
+	end = start + 25.0;
+	while( now_s() < end && lefts == 0 )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	pump_for( 0.5 );
+	if( lefts != 1 )
+		return fail( "punch ids: X's departure" );
+	if( which == 'Y' )
+	{
+		bool ok = !host_self && !strcmp( host_name, "C" );
+		if( !ok )
+			printf( "Y: takes %s for the host\n", host_self ? "itself" : host_name[0] ? host_name : "nobody" );
+		double next_say = 0;
+		end = now_s() + 1.0;
+		while( now_s() < end )
+		{
+			if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
+			network_pump();
+			usleep( 1000 );
+		}
+		if( !ok )
+			return fail( "punch ids: Y does not take C for the host" );
+		printf( "Y: punch ids ok (Z's MY_ID 2 refused, Z kept as 4; takes C for the host)\n" );
+	}
+	else
+	{
+		// stay until Y has checked
+		Seen * y = find_seen( "Y" );
+		end = now_s() + 5;
+		while( now_s() < end && !y->after )
+		{
+			network_pump();
+			usleep( 1000 );
+		}
+		if( which == 'C' && host_self != 1 )
+			return fail( "punch ids: C did not become host" );
+		printf( "%s: punch ids ok (%s)\n", role, which == 'C' ? "became host" : "the liar" );
+	}
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 /* Whether nothing on the machine holds any of the `span` UDP ports from
@@ -956,12 +1052,13 @@ int main( int argc, char ** argv )
 	failures += run( 2, "OR", free_ports( from, 2 ), role_limits );
 	failures += run( 3, "XYZ", free_ports( from, 4 ), role_authority );
 	failures += run( 3, "XYZ", free_ports( from, 3 ), role_election );
+	failures += run( 5, "XBCZY", free_ports( from, 5 ), role_punch_ids );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits, authority and election pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits, authority, election and punch ids pass\n" );
 	return 0;
 }

@@ -102,7 +102,8 @@ struct p2p_punch_packet_t {
 	p2p_event_t		type;
 	p2p_address_t	address;		// ip and port as the host sees them
 	uint16_t		connect_port;	// the port the player listens on
-	uint16_t		pad;
+	uint8_t			id;				// the player's id, from a host with P2P_CAP_PUNCH_IDS
+	uint8_t			pad;			// (a build without it leaves 14-15 unset: read id only with the bit)
 }; // see explanation in new_connection()
 
 struct p2p_capabilities_packet_t {
@@ -112,6 +113,7 @@ struct p2p_capabilities_packet_t {
 
 // the CAPABILITIES bits
 constexpr uint32_t P2P_CAP_SCORE_SNAPSHOT = 1u << 0;	// takes MSG_SCORESNAPSHOT (networking.h)
+constexpr uint32_t P2P_CAP_PUNCH_IDS = 1u << 1;		// its NAT_PUNCH_THROUGH_LIST records carry the id
 
 /* The desktop layout (x86-64, GCC, plain enum tag), byte for byte. */
 static_assert( sizeof( p2p_event_t ) == 4, "tag is 32-bit" );
@@ -121,6 +123,7 @@ static_assert( sizeof( p2p_name_packet_t ) == 20 && offsetof( p2p_name_packet_t,
 static_assert( sizeof( p2p_connect_packet_t ) == 16 && offsetof( p2p_connect_packet_t, address ) == 4 && offsetof( p2p_connect_packet_t, id ) == 12, "connect record" );
 static_assert( sizeof( p2p_number_packet_t ) == 8 && offsetof( p2p_number_packet_t, number ) == 4, "number record" );
 static_assert( sizeof( p2p_id_packet_t ) == 8 && offsetof( p2p_id_packet_t, id ) == 4, "id record" );
-static_assert( sizeof( p2p_punch_packet_t ) == 16 && offsetof( p2p_punch_packet_t, address ) == 4 && offsetof( p2p_punch_packet_t, connect_port ) == 12, "punch record" );
+static_assert( sizeof( p2p_punch_packet_t ) == 16 && offsetof( p2p_punch_packet_t, address ) == 4 && offsetof( p2p_punch_packet_t, connect_port ) == 12
+	&& offsetof( p2p_punch_packet_t, id ) == 14, "punch record" );
 static_assert( CAPABILITIES == 15, "a new tag goes after the 1998 ones" );
 static_assert( sizeof( p2p_capabilities_packet_t ) == 8 && offsetof( p2p_capabilities_packet_t, capabilities ) == 4, "capabilities record" );

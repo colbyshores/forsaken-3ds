@@ -36,6 +36,7 @@ W_FIELD( p2p_punch_packet_t, address )
 W_FIELD( p2p_punch_packet_t, address.host )
 W_FIELD( p2p_punch_packet_t, address.port )
 W_FIELD( p2p_punch_packet_t, connect_port )
+W_FIELD( p2p_punch_packet_t, id )
 
 /* added after f267f915: the capability record */
 W_SIZE( p2p_capabilities_packet_t )
