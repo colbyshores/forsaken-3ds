@@ -1,9 +1,9 @@
 /* test_nodeflags.cpp -- SaveNodeFlags / LoadNodeFlags (Remaster save section)
  *
  * Links the real node.cpp built with EDITION_REMASTER; only the two save
- * functions run, the file's other references are left unresolved by the
- * link (see the Makefile) and never called. The node network is set up
- * by hand in NodeNetworkHeader instead of loading a .NOD file.
+ * functions run and the link drops the rest of the file (see the
+ * Makefile). The node network is set up by hand in NodeNetworkHeader
+ * instead of loading a .NOD file.
  *
  * Section layout: node count (i32), then each node's u16 Flags.
  */
@@ -102,8 +102,18 @@ int main( void )
 	rewind( fp );
 	check( LoadNodeFlags( fp ) == fp, "no network: count 0 loads" );
 	fclose( fp );
-	network( false, 7, 0 );	/* a stale NumOfNodes with State false counts as 0 */
-	check( LoadNodeFlags( section( 7, 0 ) ) == nullptr, "no network, count 7: refused" );
+	/* a stale NumOfNodes with State false counts as 0 both ways */
+	network( false, 7, 0 );
+	fp = tmpfile();
+	SaveNodeFlags( fp );
+	check( ftell( fp ) == (long) sizeof( int32_t ), "no network, stale NumOfNodes 7: save writes count 0 only" );
+	rewind( fp );
+	{
+		int32_t written = -1;
+		check( ( fread( &written, sizeof( written ), 1, fp ) == 1 ) && ( written == 0 ), "no network, stale NumOfNodes 7: the count written is 0" );
+	}
+	fclose( fp );
+	check( LoadNodeFlags( section( 7, 0 ) ) == nullptr, "no network, stale NumOfNodes 7, count 7: refused" );
 
 	printf( "test_nodeflags: %s\n", failures ? "FAILED" : "all cases pass" );
 	return failures ? 1 : 0;

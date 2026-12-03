@@ -19,10 +19,12 @@ CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
-# else; the files' other references are left unresolved instead of stubbed
-# (REMASTER_LINK) and are never called. They build with EDITION_REMASTER,
-# where the code under test lives.
-REMASTER_LINK := -no-pie -Wl,--unresolved-symbols=ignore-all
+# else. Each function and object goes in its own section and the link drops
+# every section the test does not reach, so only what the tested functions
+# use has to resolve (and must: a missing symbol still fails the link).
+# They build with EDITION_REMASTER, where the code under test lives.
+REMASTER_CXX  := -ffunction-sections -fdata-sections
+REMASTER_LINK := -Wl,--gc-sections
 
 all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_nodeflags test_nodeathclamp
 
@@ -63,11 +65,11 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 	./test_clipmath
 
 test_nodeflags: test_nodeflags.cpp $(CORE)/world/node.cpp
-	$(CXX) $(CXXFLAGS) -DEDITION_REMASTER -o $@ test_nodeflags.cpp $(CORE)/world/node.cpp -lm $(REMASTER_LINK)
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -DEDITION_REMASTER -o $@ test_nodeflags.cpp $(CORE)/world/node.cpp -lm $(REMASTER_LINK)
 	./test_nodeflags
 
 test_nodeathclamp: test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp
-	$(CXX) $(CXXFLAGS) -Wno-missing-field-initializers -DEDITION_REMASTER -o $@ test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -Wno-missing-field-initializers -DEDITION_REMASTER -o $@ test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
 	./test_nodeathclamp
 
 clean:

@@ -2,9 +2,8 @@
  *
  * Links the real enemies.cpp and compobjects.cpp built with
  * EDITION_REMASTER. Only EnemyNoDeathClamp and CompObjStateSet run here;
- * the rest of the two files' references are left unresolved by the link
- * (see the Makefile) and never called. ApplyTriggerMod is defined here to
- * count calls.
+ * the link drops the rest of the two files (see the Makefile).
+ * ApplyTriggerMod is defined here to count calls.
  *
  * The component tree is a root with one child carrying the DreadNaught
  * base component's state keys: state 5 over [0, 90), state 8 over
@@ -91,6 +90,11 @@ int main( void )
 	r = EnemyNoDeathClamp( &E );
 	check( r && ( E.Object.Shield == 1.0F ), "second hit: clamped to 1" );
 	check( trigmod_calls == 1, "second hit: trigger mod not applied again" );
+
+	/* the first tick of the state-8 window */
+	setup( &E, -1.0F, 90.0F );
+	trigmod_calls = 0;
+	check( EnemyNoDeathClamp( &E ) && ( E.Object.Shield == 1.0F ) && ( trigmod_calls == 1 ), "Time 90.0 (state 8 starts): clamped" );
 
 	/* exactly zero counts as crossing */
 	setup( &E, 0.0F, 149.9F );
