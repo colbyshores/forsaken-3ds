@@ -317,6 +317,8 @@ enum
 	GUN_RamqanBody,			// 15 — Boss_Ramqan body: Pulsar
 	GUN_RamqanScatter,		// 16 — Boss_Ramqan R cannon: Scatter
 	GUN_ShieldTurretGun,	// 17 — ShieldTurret: Pulsar_Enemy_Blue
+	GUN_MaldroidCannon,		// 18 — Boss_Maldroid arm cannons: MaldroidMissile
+	GUN_MaldroidRockets,	// 19 — Boss_Maldroid rocket pod: EnemyMultiMissile
 #endif
 };
 

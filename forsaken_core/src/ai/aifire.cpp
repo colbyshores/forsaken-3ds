@@ -30,6 +30,7 @@
 #include "game/primary.h"
 #include "game/secondary.h"
 #include "game/oct2.h"
+#include "game/boss_maldroid.h"
 
 /*===================================================================
 	Procedure	:	TURRET Fire At Target..
@@ -81,6 +82,16 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 
 	Enemy->AIFlags |= AI_ICANSEEPLAYER;
 	AI_UPDATEGUNS( Enemy );
+}
+
+/* Bullet speed AI_LookAhead leads a secondary-weapon gun with. */
+[[gnu::always_inline]] static inline float GunSecLookSpeed( u_int16_t GunType )
+{
+#ifdef EDITION_REMASTER
+	return MaldroidGunLookSpeed( GunType, SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed );
+#else
+	return SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed;
+#endif
 }
 
 /*===================================================================
@@ -135,7 +146,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 				if( GunTypes[GObject->Type].PrimarySecondary )
 				{
-					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 				}else{
 					AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 				}
@@ -171,9 +182,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#ifdef EDITION_REMASTER
+							MaldroidGunFired( GObject->Type, i );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player
@@ -209,7 +223,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 					if( GunTypes[GObject->Type].PrimarySecondary )
 					{
-						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 					}else{
 						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 					}
@@ -238,9 +252,12 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 						if( GunTypes[GObject->Type].PrimarySecondary )
 						{
-							InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
+							i = InitOneSecBull( OWNER_ENEMY, Enemy->Index, ++Enemy->BulletID, Enemy->Object.Group,
 								&Enemy->Object.Pos, &FireOffset, &TempVector, &TempUpVector,
 								&TempOffset, GunTypes[GObject->Type].WeaponType, false );
+#ifdef EDITION_REMASTER
+							MaldroidGunFired( GObject->Type, i );
+#endif
 
 						}else{
 							/* BodgePrimaryWeapon rewrites NME_* weapons to player
@@ -276,7 +293,7 @@ void AI_UPDATEGUNS( ENEMY * Enemy )
 
 					if( GunTypes[GObject->Type].PrimarySecondary )
 					{
-						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , SecondaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed);
+						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , GunSecLookSpeed( GObject->Type ));
 					}else{
 						AI_LookAhead( EnemyTypes[Enemy->Type].Behave.Anticipate_Move ,&AimOffset, TObject , &NewPos , PrimaryWeaponAttribs[GunTypes[GObject->Type].WeaponType].Speed[GunTypes[GObject->Type].PowerLevel]);
 					}
