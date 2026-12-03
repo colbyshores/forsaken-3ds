@@ -234,8 +234,60 @@ static_assert( sizeof( SCORESNAPSHOTMSG ) == 8 + SCORE_SNAPSHOT_ROWS * ( MAX_PLA
 /* INITMSG's sender is not byte 1 (that is PlayerReady[0]) */
 static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
 	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
-static_assert( sizeof( INITMSG ) <= MAX_BUFFER_SIZE && sizeof( TEXTMSG ) <= MAX_BUFFER_SIZE, "largest messages fit the buffers" );
-static_assert( MAX_BUFFER_SIZE <= NETWORK_MAX_PACKET && sizeof( SCORESNAPSHOTMSG ) <= NETWORK_MAX_PACKET, "the transport takes every message" );
+/* Every game message and its size. SetupNetworkGame fills RealPacketSize[]
+ * from it (a received message must be exactly its type's size), so a type
+ * missing here is refused on receipt. Every message is built in CommBuff
+ * (MAX_BUFFER_SIZE), and the transport sends and takes nothing over
+ * NETWORK_MAX_PACKET: a message that grew past either fails the build. */
+struct MessageSize {
+	BYTE	type;
+	size_t	size;
+};
+constexpr MessageSize MESSAGE_SIZES[] = {
+	{ MSG_UPDATE, sizeof( UPDATEMSG ) },
+	{ MSG_HEREIAM, sizeof( HEREIAMMSG ) },
+	{ MSG_INIT, sizeof( INITMSG ) },
+	{ MSG_SHIPHIT, sizeof( SHIPHITMSG ) },
+	{ MSG_PRIMBULLPOSDIR, sizeof( PRIMBULLPOSDIRMSG ) },
+	{ MSG_SECBULLPOSDIR, sizeof( SECBULLPOSDIRMSG ) },
+	{ MSG_SHIPDIED, sizeof( SHIPDIEDMSG ) },
+	{ MSG_DROPPICKUP, sizeof( DROPPICKUPMSG ) },
+	{ MSG_KILLPICKUP, sizeof( KILLPICKUPMSG ) },
+	{ MSG_STATUS, sizeof( STATUSMSG ) },
+	{ MSG_NETSETTINGS, sizeof( NETSETTINGSMSG ) },
+	{ MSG_SHORTPICKUP, sizeof( SHORTPICKUPMSG ) },
+	{ MSG_SHOCKWAVE, sizeof( SHOCKWAVEMSG ) },
+	{ MSG_FUPDATE, sizeof( FUPDATEMSG ) },
+	{ MSG_SHORTMINE, sizeof( SHORTMINEMSG ) },
+	{ MSG_TEXTMSG, sizeof( TEXTMSG ) },
+	{ MSG_SHORTREGENSLOT, sizeof( SHORTREGENSLOTMSG ) },
+	{ MSG_SHORTTRIGGER, sizeof( SHORTTRIGGERMSG ) },
+	{ MSG_SHORTTRIGVAR, sizeof( SHORTTRIGVARMSG ) },
+	{ MSG_BGOUPDATE, sizeof( BGOUPDATEMSG ) },
+	{ MSG_LONGSTATUS, sizeof( LONGSTATUSMSG ) },
+	{ MSG_SETTIME, sizeof( SETTIMEMSG ) },
+	{ MSG_REQTIME, sizeof( REQTIMEMSG ) },
+	{ MSG_BIKENUM, sizeof( BIKENUMMSG ) },
+	{ MSG_VERYSHORTUPDATE, sizeof( VERYSHORTUPDATEMSG ) },
+	{ MSG_VERYSHORTFUPDATE, sizeof( VERYSHORTFUPDATEMSG ) },
+	{ MSG_TEAMGOALS, sizeof( TEAMGOALSMSG ) },
+	{ MSG_YOUQUIT, sizeof( YOUQUITMSG ) },
+	{ MSG_SHORTSHIPHIT, sizeof( SHORTSHIPHITMSG ) },
+	{ MSG_TITANBITS, sizeof( TITANBITSMSG ) },
+	{ MSG_GROUPONLY_VERYSHORTFUPDATE, sizeof( GROUPONLY_VERYSHORTFUPDATEMSG ) },
+	{ MSG_VERYSHORTDROPPICKUP, sizeof( VERYSHORTDROPPICKUPMSG ) },
+	{ MSG_SHIPHEALTH, sizeof( SHIPHEALTHMSG ) },
+	{ MSG_SCORESNAPSHOT, sizeof( SCORESNAPSHOTMSG ) },
+};
+constexpr bool every_message_fits()
+{
+	for( const MessageSize & m : MESSAGE_SIZES )
+		if( m.size > MAX_BUFFER_SIZE )
+			return false;
+	return true;
+}
+static_assert( every_message_fits(), "every message fits CommBuff (MAX_BUFFER_SIZE)" );
+static_assert( MAX_BUFFER_SIZE <= NETWORK_MAX_PACKET, "the transport takes every message" );
 
 int		RealPacketSize[256];
 
@@ -894,40 +946,8 @@ void SetupNetworkGame()
 		RealPacketSize[i] = 0;
 	}
 
-	RealPacketSize[MSG_UPDATE]                         = sizeof(UPDATEMSG);
-	RealPacketSize[MSG_HEREIAM]                        = sizeof(HEREIAMMSG);
-	RealPacketSize[MSG_INIT]                           = sizeof(INITMSG);
-	RealPacketSize[MSG_SHIPHIT]                        = sizeof(SHIPHITMSG);
-	RealPacketSize[MSG_PRIMBULLPOSDIR]                 = sizeof(PRIMBULLPOSDIRMSG);
-	RealPacketSize[MSG_SECBULLPOSDIR]                  = sizeof(SECBULLPOSDIRMSG);
-	RealPacketSize[MSG_SHIPDIED]                       = sizeof(SHIPDIEDMSG);
-	RealPacketSize[MSG_DROPPICKUP]                     = sizeof(DROPPICKUPMSG);
-	RealPacketSize[MSG_KILLPICKUP]                     = sizeof(KILLPICKUPMSG);
-	RealPacketSize[MSG_STATUS]                         = sizeof(STATUSMSG);
-	RealPacketSize[MSG_NETSETTINGS]                    = sizeof(NETSETTINGSMSG);
-	RealPacketSize[MSG_SHORTPICKUP]                    = sizeof(SHORTPICKUPMSG);
-	RealPacketSize[MSG_SHOCKWAVE]                      = sizeof(SHOCKWAVEMSG);
-	RealPacketSize[MSG_FUPDATE]                        = sizeof(FUPDATEMSG);
-	RealPacketSize[MSG_SHORTMINE]                      = sizeof(SHORTMINEMSG);
-	RealPacketSize[MSG_TEXTMSG]                        = sizeof(TEXTMSG);
-	RealPacketSize[MSG_SHORTREGENSLOT]                 = sizeof(SHORTREGENSLOTMSG);
-	RealPacketSize[MSG_SHORTTRIGGER]                   = sizeof(SHORTTRIGGERMSG);
-	RealPacketSize[MSG_SHORTTRIGVAR]                   = sizeof(SHORTTRIGVARMSG);
-	RealPacketSize[MSG_BGOUPDATE]                      = sizeof(BGOUPDATEMSG);
-	RealPacketSize[MSG_LONGSTATUS]                     = sizeof(LONGSTATUSMSG);
-	RealPacketSize[MSG_SETTIME]                        = sizeof(SETTIMEMSG);
-	RealPacketSize[MSG_REQTIME]                        = sizeof(REQTIMEMSG);
-	RealPacketSize[MSG_BIKENUM]                        = sizeof(BIKENUMMSG);
-	RealPacketSize[MSG_VERYSHORTUPDATE]                = sizeof(VERYSHORTUPDATEMSG);
-	RealPacketSize[MSG_VERYSHORTFUPDATE]               = sizeof(VERYSHORTFUPDATEMSG);
-	RealPacketSize[MSG_TEAMGOALS]                      = sizeof(TEAMGOALSMSG);
-	RealPacketSize[MSG_YOUQUIT]                        = sizeof(YOUQUITMSG);
-	RealPacketSize[MSG_SHORTSHIPHIT]                   = sizeof(SHORTSHIPHITMSG);
-	RealPacketSize[MSG_TITANBITS]                      = sizeof(TITANBITSMSG);
-	RealPacketSize[MSG_GROUPONLY_VERYSHORTFUPDATE]     = sizeof(GROUPONLY_VERYSHORTFUPDATEMSG);
-	RealPacketSize[MSG_VERYSHORTDROPPICKUP]            = sizeof(VERYSHORTDROPPICKUPMSG);
-	RealPacketSize[MSG_SHIPHEALTH]                     = sizeof(SHIPHEALTHMSG);
-	RealPacketSize[MSG_SCORESNAPSHOT]                  = sizeof(SCORESNAPSHOTMSG);
+	for( const MessageSize & m : MESSAGE_SIZES )
+		RealPacketSize[ m.type ] = (int) m.size;
 
 	for( i = 0; i < 256; i++ )
 	{

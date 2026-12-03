@@ -429,16 +429,25 @@ enum flush_t {
 	FLUSH = 2,
 };
 
-static void enet_send_packet( ENetPeer* peer, ENetPacket* packet, int channel, flush_t flush )
+// true when ENet queued the packet. ENet refuses one for a peer that is not
+// connected, over NETWORK_MAX_PACKET, or when it has no memory; the caller
+// then still owns the packet.
+static bool enet_send_packet( ENetPeer* peer, ENetPacket* packet, int channel, flush_t flush )
 {
 	if ( packet == nullptr )
 	{
 		DebugPrintf("network: enet send packet received null for packet\n");
-		return;
+		return false;
 	}
-	enet_peer_send( peer, channel, packet );
+	if( enet_peer_send( peer, (enet_uint8) channel, packet ) < 0 )
+	{
+		DebugPrintf("network: enet refused to send %u bytes on channel %d to %s\n",
+			(unsigned) packet->dataLength, channel, address_to_str(&peer->address) );
+		return false;
+	}
 	if ( flush )
 		enet_host_flush( enet_host );
+	return true;
 }
 
 static void enet_send(
@@ -447,7 +456,8 @@ static void enet_send(
 	)
 {
 	ENetPacket * packet = enet_packet_create( data, size, type );
-	enet_send_packet( peer, packet, channel, flush );
+	if( ! enet_send_packet( peer, packet, channel, flush ) && packet != nullptr && packet->referenceCount == 0 )
+		enet_packet_destroy( packet );
 }
 
 static network_player_t * find_player_with_lowest_id( void )
