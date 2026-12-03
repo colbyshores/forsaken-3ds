@@ -642,18 +642,19 @@ FILE * SaveNodeFlags( FILE * fp )
 /*===================================================================
 	Procedure	:		Load the node flags
 	Input		:		FILE * fp
-	Output		:		FILE * fp (nullptr, closed, if the node count differs)
+	Output		:		FILE * fp (nullptr, closed, if the node count cannot
+						be read or differs from the level's)
 ===================================================================*/
 FILE * LoadNodeFlags( FILE * fp )
 {
-	int32_t	Num;
+	int32_t	Num = -1;
 	int32_t	i;
 
 	if( fp )
 	{
 		file_read( &Num, sizeof( Num ), 1, fp );
 
-		if( Num != ( NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0 ) )
+		if( !file_read_ok( fp ) || ( Num != ( NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0 ) ) )
 		{
 			fclose( fp );
 			return( nullptr );
