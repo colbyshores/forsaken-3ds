@@ -723,7 +723,9 @@ void Automap::draw_hud_tab()
 
 void Automap::draw_bottom()
 {
-	if( controls_3ds_menu_is_open() )
+	/* The remap overlay and the chat editor own the bottom screen while
+	 * they are open: no map and no MAP tab under them. */
+	if( controls_3ds_menu_is_open() || platform_text_editor_is_open() )
 		return;
 	AutomapFrame fr = {};
 	fr.map = nullptr;
@@ -818,13 +820,12 @@ void automap_handle_touch( u32 kDown, u32 kHeld, const touchPosition &touch, boo
 	g_automap.touch( kDown, kHeld, touch, blocked );
 }
 
-/* Chat slot seam. The live chat editor (feature/mp-chat) owns the network
- * text entry; at integration these two forward to it (its
- * ChatEntryAvailable() / OpenChatEntry()): available while a network
- * session is live, which shows the CHAT button at the right end of the
- * toolbar; open, called when the stylus is lifted on that button, starts
- * the game-rendered editor. Until then the slot stays hidden. */
-bool automap_chat_slot_available( void ) { return false; }
-void automap_chat_slot_open( void ) {}
+/* Chat slot: the live chat editor owns the network text entry
+ * (ui/title.cpp ChatEntryAvailable / OpenChatEntry). Available while a
+ * network session is live, which shows the CHAT button at the right end
+ * of the toolbar; open, called when the stylus is lifted on that button,
+ * starts the game-rendered editor. */
+bool automap_chat_slot_available( void ) { return ChatEntryAvailable(); }
+void automap_chat_slot_open( void ) { OpenChatEntry(); }
 
 #endif /* __3DS__ */
