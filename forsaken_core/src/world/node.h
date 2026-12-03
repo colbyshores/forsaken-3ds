@@ -57,6 +57,10 @@ bool Nodeload( char * Filename );
 
 void FindNearestNode( OBJECT * Object );
 void UpdateNearestNode( OBJECT * Object );
+#ifdef EDITION_REMASTER
+FILE * SaveNodeFlags( FILE * fp );
+FILE * LoadNodeFlags( FILE * fp );
+#endif
 void UpdateNearestNodeSpecial( OBJECT * Object );
 NODE * WhichNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );
 NODE * WhichRetreatNode( u_int32_t Network , NODE * NodeFrom , NODE * NodeTo );

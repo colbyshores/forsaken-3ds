@@ -15,7 +15,8 @@
  *   Save* / Load* pair: ships, enemies, sound effects, texture animations,
  *   start / restart points, remote cameras, screen polys, trigger areas,
  *   external forces, teleports, real-time lights, lights, triggers,
- *   background objects, pickups, primary bullets, secondary bullets,
+ *   node flags (Remaster build only), background objects, pickups,
+ *   primary bullets, secondary bullets,
  *   models, polys, face-me polys, spot effects, text messages
  *   Cheated (bool)
  *
@@ -72,6 +73,7 @@
 #include "util/util.h"
 #include "util/timer.h"
 #include "game/oct2.h"
+#include "world/node.h"
 
 /*===================================================================
 		Defines
@@ -269,6 +271,13 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 
 		fp = LoadAllTriggers( fp );
 		if( !load_ok( fp ) ) return false;
+
+#ifdef EDITION_REMASTER
+		DebugPrintf( "Loading Node Flags\n" );
+
+		fp = LoadNodeFlags( fp );
+		if( !load_ok( fp ) ) return false;
+#endif
 
 		DebugPrintf( "Loading BGObjects\n" );
 
@@ -487,6 +496,10 @@ bool InGameSave( MENUITEM * /*MenuItem*/ )
 		if( !fp ) goto fail;
 		fp = SaveAllTriggers( fp );
 		if( !fp ) goto fail;
+#ifdef EDITION_REMASTER
+		fp = SaveNodeFlags( fp );
+		if( !fp ) goto fail;
+#endif
 		fp = SaveBGObjects( fp );
 		if( !fp ) goto fail;
 		fp = SaveAllPickups( fp );
