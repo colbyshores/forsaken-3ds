@@ -44,9 +44,9 @@
  * pixels and stays one wherever it moves (ending over a button does not
  * press it); the horizontal delta turns yaw (wrapping), the vertical delta
  * pitch (clamped to PITCH_LIMIT). + and - act on stylus-down and repeat
- * while held, after REPEAT_DELAY_MS then every REPEAT_MS of elapsed time;
- * HUD, MAP, CENTER and CHAT act when the stylus is lifted on the button it
- * went down on. A frame where
+ * while held on the button, after REPEAT_DELAY_MS then every REPEAT_MS of
+ * elapsed time; HUD, MAP, CENTER and CHAT act when the stylus is lifted on
+ * the button it went down on. A frame where
  * another overlay owns input (controls remap menu, a game menu), or where
  * no gameplay frame was drawn since the last poll, drops the contact; the
  * stylus must then be lifted before the map takes a touch again. Buttons,
@@ -504,11 +504,13 @@ void Automap::frame_update()
 	if( zoom_fit )
 		upp = maxf( fit_upp(), default_upp );
 
-	/* + / - held: repeat on elapsed time */
+	/* + / - held: repeat on elapsed time while the stylus stays on the
+	 * button (sliding off pauses the repeat, sliding back resumes it) */
 	if( owner == Owner::Button && ( held == Button::ZoomIn || held == Button::ZoomOut ) )
 	{
+		const ButtonDef *bd = button_def( held );
 		u64 now = osGetTime();
-		if( now >= repeat_at )
+		if( bd && touch_x >= bd->x0 && touch_x < bd->x1 && touch_y >= bd->y0 && touch_y < bd->y1 && now >= repeat_at )
 		{
 			zoom( held == Button::ZoomIn ? 1.0F / ZOOM_STEP : ZOOM_STEP );
 			repeat_at = now + REPEAT_MS;
