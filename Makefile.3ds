@@ -407,6 +407,11 @@ $(ENET_PINNED):
 		{ echo "ENet at $(ENET_SRC) is not commit $(ENET_COMMIT)"; exit 1; }
 	@touch $@
 
+# The sources and headers come out of the clone: without this make finds
+# no way to make $(ENET_SRC)/callbacks.c on a fresh checkout, rejects the
+# pattern rule below and stops before the clone has run.
+$(addprefix $(ENET_SRC)/,$(ENET_CFILES)) $(ENET_SRC)/include/enet/enet.h: $(ENET_PINNED) ;
+
 $(ENET_BUILD)/%.o: $(ENET_SRC)/%.c $(ENET_PINNED) $(STAMP)
 	@mkdir -p $(ENET_BUILD)
 	$(CC) $(ENET_CFLAGS) -c $< -o $@
