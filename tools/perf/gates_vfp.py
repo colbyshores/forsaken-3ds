@@ -1469,8 +1469,11 @@ def scan_tree(
 def gate_r9(build_dir: Path) -> tuple[list[Finding], str | None]:
     """R9 -- VFP register pressure, from a disassembly. OPTIONAL, SHOULD only.
 
-    Pointed at build/3ds/obj/*.o. Skips with a note when there are no objects or no
-    arm-none-eabi-objdump (the host objdump cannot read ARM objects). Never fails.
+    Pointed at build/3ds/obj/*.o, every object (it once sampled the first 20 by
+    name, which hid every object after them). Skips with a note when there are no
+    objects or no arm-none-eabi-objdump (the host objdump cannot read ARM
+    objects). The scan itself never fails; its findings go through the baseline
+    like every other rule's.
     """
     if not build_dir.exists():
         return [], "R9 omitted (no build/3ds/obj/*.o)"
@@ -1489,7 +1492,7 @@ def gate_r9(build_dir: Path) -> tuple[list[Finding], str | None]:
         return [], "R9 omitted (no arm-none-eabi-objdump)"
     findings: list[Finding] = []
     s_reg = re.compile(r"\bs([0-9]|[12][0-9]|3[01])\b")
-    for obj in objects[:20]:
+    for obj in objects:
         try:
             proc = subprocess.run(
                 [objdump, "-d", str(obj)],
