@@ -28,6 +28,11 @@ constexpr int MAXLINKSPERNODE = 32;
 constexpr auto NODE_DECISION = (1<<0);
 constexpr auto NODE_DROPMINES = (1<<1);
 constexpr auto NODE_TERMINATE = (1<<4);
+#ifdef EDITION_REMASTER
+/* Set and cleared at run time by the Remaster node enable/disable trigger
+ * events (triggers.cpp); routing skips a node that has it. */
+constexpr auto NODE_DISABLED = (1<<5);
+#endif
 
 struct NODE
 {
@@ -43,6 +48,12 @@ struct NODE
 	struct	NODE *	NodeLink[MAXLINKSPERNODE];
 	struct	NODE *	NextNodeInGroup;
 };
+
+#ifdef EDITION_REMASTER
+/* A lift-wait node (defend2's CargoDrone network): NodeSnapLiftWaits stands
+ * it on its lift, and the drone waits on it while it is enabled. */
+constexpr auto NODE_LIFTWAIT = (1<<6);
+#endif
 
 struct NODENETWORKHEADER
 {
