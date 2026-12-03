@@ -107,16 +107,30 @@ static int max_channels = 50;
  * joined peer claim a 32 MB packet in its first fragment or queue reliable
  * data out of order until 32 MB are buffered - per peer, on a 3DS whose
  * whole heap is 32 MB.
- * - The largest message the game sends is a MSG_TEXTMSG of 515 bytes and
- *   the receive path drops anything over MAX_BUFFER_SIZE (1024); the
- *   transport's own records are at most 20 bytes. ENet refuses to send or
- *   take a packet over NETWORK_MAX_PACKET (net.h), or a fragment claiming more.
- * - Received data waits in ENet only between a datagram and the game taking
- *   it, which network_pump (each frame) and network_keepalive (during a
- *   load) do straight away; packets queued behind a lost reliable one wait
- *   for its resend, a few hundred bytes a frame. Past NET_MAX_WAITING a
- *   peer's new data is not acknowledged, so it is sent again later: back
- *   pressure, not loss. 16 KB x max_peers (40) bounds it all at 640 KB. */
+ * - Packets: the largest message the game sends is a MSG_TEXTMSG of 515
+ *   bytes (networking.cpp checks every message against MAX_BUFFER_SIZE,
+ *   1024, when it builds); the transport's own records are at most 20
+ *   bytes. ENet refuses to send or take a packet over NETWORK_MAX_PACKET
+ *   (net.h), or a fragment claiming more.
+ * - Waiting data: ENet counts what a peer sent that the game has not taken
+ *   yet. network_pump (each frame) and network_keepalive (during a load)
+ *   take whatever can be delivered, so what waits is reliable data that
+ *   arrived after a lost packet, until that packet's resend arrives. While
+ *   a peer's count is at NET_MAX_WAITING, ENet refuses every new command
+ *   from it (enet_peer_queue_incoming_command): reliable data goes
+ *   unacknowledged, unreliable data is dropped, and so is the resend that
+ *   would let the queue drain. A backlog that reaches the cap therefore
+ *   ends that connection, by ENet's timeout (5 to 30 s).
+ * - Why 16 KB: honest play sends at most about 370 bytes of reliable data a
+ *   second per player (the busiest second measured; 100 B/s on average),
+ *   so a lost packet would have to hold up 44 s of it to reach the cap,
+ *   longer than ENet's own timeout lets a connection live while a packet
+ *   is not getting through. Within 5 s the cap binds only a peer sending
+ *   over 3.3 KB/s of reliable data, 9 times the busiest honest second, and
+ *   it ends only that peer's connection. A larger cap costs memory: 16 KB x
+ *   max_peers (40) bounds this machine at 640 KB, where ENet's 64 KB
+ *   reliable window would be 2.6 MB, on an Old 3DS with about 1 MB to
+ *   spare. */
 constexpr size_t NET_MAX_WAITING = 16 * 1024;
 static int system_channel = 0;
 
