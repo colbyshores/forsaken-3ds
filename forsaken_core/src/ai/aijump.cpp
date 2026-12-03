@@ -166,14 +166,28 @@ static bool JumpFinite( float x )
 	return ( x >= -FLT_MAX ) && ( x <= FLT_MAX );
 }
 
+/* Bound on a saved hop coordinate. The largest level coordinate in the
+ * shipped levels is 28071 (azt-sp01; vertices and group boxes of all 62
+ * .mxv files). 1.0e6 leaves a wide margin and keeps the arc's
+ * ( apex - landing ) * JUMP_ARC_SCALE and MoveGroup's distances far from
+ * overflow; a finite but huge value would still hang MoveGroup. NaN fails
+ * both comparisons. */
+constexpr float JUMP_COORD_LIMIT = 1.0e6F;
+
+static bool JumpCoordValid( float x )
+{
+	return ( x >= -JUMP_COORD_LIMIT ) && ( x <= JUMP_COORD_LIMIT );
+}
+
 /* Whether a hop state read back from a save is one the brain can have made
  * (EnemyPool::restore refuses the file if not). JumpT is finite and not
  * negative. An airborne hop is short of its landing, because JumpDoMovement
- * lands it on the step that reaches JUMP_DURATION_TICKS, and its arc is
- * finite. A grounded boss keeps the last step's JumpT, which may be past
- * 75 by up to one step (framelag is capped at 10), until its next hop
- * resets it. A corrupt value must not get through: a NaN JumpT never
- * lands, and MoveGroup loops forever on a NaN position. */
+ * lands it on the step that reaches JUMP_DURATION_TICKS, and its arc lies
+ * within level range. A grounded boss keeps the last step's JumpT, which
+ * may be past 75 by up to one step (framelag is capped at 10), until its
+ * next hop resets it. A corrupt value must not get through: a NaN JumpT
+ * never lands, and MoveGroup loops forever on a NaN position, including
+ * one an overflowing arc produces. */
 bool JumpStateValid( const ENEMY * Enemy )
 {
 	if( !JumpFinite( Enemy->JumpT ) || ( Enemy->JumpT < 0.0F ) )
@@ -181,9 +195,9 @@ bool JumpStateValid( const ENEMY * Enemy )
 	if( !Enemy->JumpInAir )
 		return true;
 	return ( Enemy->JumpT < JUMP_DURATION_TICKS )
-		&& JumpFinite( Enemy->JumpStart.x ) && JumpFinite( Enemy->JumpStart.y ) && JumpFinite( Enemy->JumpStart.z )
-		&& JumpFinite( Enemy->JumpTarget.x ) && JumpFinite( Enemy->JumpTarget.y ) && JumpFinite( Enemy->JumpTarget.z )
-		&& JumpFinite( Enemy->JumpApexY );
+		&& JumpCoordValid( Enemy->JumpStart.x ) && JumpCoordValid( Enemy->JumpStart.y ) && JumpCoordValid( Enemy->JumpStart.z )
+		&& JumpCoordValid( Enemy->JumpTarget.x ) && JumpCoordValid( Enemy->JumpTarget.y ) && JumpCoordValid( Enemy->JumpTarget.z )
+		&& JumpCoordValid( Enemy->JumpApexY );
 }
 
 /* KEX DoMovement (0x005e97a0): one step of the 75-tick arc, lerp in x/z
