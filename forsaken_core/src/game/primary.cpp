@@ -720,8 +720,18 @@ void PrimaryWeapons::restore_weapons()
 	PrimaryWeaponsGot[ SUSS_GUN ] = 0;
 	PrimaryWeaponsGot[ LASER ] = 0;
 
-	Ships[ WhoIAm ].Primary = PULSAR;
-	Ships[ WhoIAm ].Secondary = MUGMISSILE;
+	/* Only a player slot (0..MAX_PLAYERS-1) has a ship to arm. WhoIAm is
+	 * UNASSIGNED_SHIP from boot until a game gives this machine a slot, and
+	 * InitScene runs this already at AppInit for the title; after a refused
+	 * join it holds the host's reason (MAX_PLAYERS and up). A level is only
+	 * entered with a slot, and its ship is armed then: ChangeLevel's
+	 * InitScene and InitShipsChangeLevel run this again, as does
+	 * InitShipRandomPos on every respawn. */
+	if( WhoIAm < MAX_PLAYERS )
+	{
+		Ships[ WhoIAm ].Primary = PULSAR;
+		Ships[ WhoIAm ].Secondary = MUGMISSILE;
+	}
 }
 
 /*===================================================================
