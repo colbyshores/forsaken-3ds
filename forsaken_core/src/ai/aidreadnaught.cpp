@@ -62,10 +62,6 @@
 
 namespace {
 
-/* Node flag a KEX level trigger sets to close a node (EVENT 26) and clears to
- * open it (EVENT 25); kexForsakenNodeManager::EnableNode @0x697020. */
-constexpr u_int16_t KEX_NODE_DISABLED = 0x20;
-
 /* An alt-secondary charge lives 80 KEX frames (60 Hz,
  * particles/mine_quantum_dreadnaught.particle "frames = 80"): 80 * 71 / 60
  * framelag ticks. */
@@ -236,7 +232,7 @@ void DreadNaughtFollowPath( ENEMY * Enemy )
 		if( Enemy->SecondaryFireTimer < 0.0F )
 			Enemy->SecondaryFireTimer = 0.0F;
 
-		if( ( Enemy->AIFlags & AI_ICANSEEPLAYER ) && TNode && !( TNode->Flags & KEX_NODE_DISABLED ) )
+		if( ( Enemy->AIFlags & AI_ICANSEEPLAYER ) && TNode && !( TNode->Flags & NODE_DISABLED ) )
 		{
 			AI_AimAtTarget( &Enemy->Object.InvMat, &Enemy->Object.Pos, &TObject->Pos );
 			DreadNaughtFireSecondary( Enemy, AimData.Angle.y );
@@ -260,7 +256,7 @@ void DreadNaughtFollowPath( ENEMY * Enemy )
 	/* A disabled target: hold still if the boss started on a disabled node
 	 * and has not yet had an open one, otherwise fall back to the nearest
 	 * node unless that is the target itself. */
-	if( TNode->Flags & KEX_NODE_DISABLED )
+	if( TNode->Flags & NODE_DISABLED )
 	{
 		if( Enemy->HoldAtDisabledNode || ( Enemy->Object.NearestNode != (void *) TNode ) )
 		{
@@ -518,7 +514,7 @@ void DreadNaughtSetupComps( ENEMY * Enemy, COMP_OBJ * Comp )
 	}
 
 	Node = (NODE *) Enemy->Object.NearestNode;
-	Enemy->HoldAtDisabledNode = ( Node != nullptr ) && ( Node->Flags & KEX_NODE_DISABLED );
+	Enemy->HoldAtDisabledNode = ( Node != nullptr ) && ( Node->Flags & NODE_DISABLED );
 }
 
 #endif /* EDITION_REMASTER */

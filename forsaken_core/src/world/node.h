@@ -30,7 +30,9 @@ constexpr auto NODE_DROPMINES = (1<<1);
 constexpr auto NODE_TERMINATE = (1<<4);
 #ifdef EDITION_REMASTER
 /* Set and cleared at run time by the Remaster node enable/disable trigger
- * events (triggers.cpp); routing skips a node that has it. */
+ * events (triggers.cpp: event 26 sets it, event 25 clears it;
+ * kexForsakenNodeManager::DisableNode / EnableNode @0x697020); routing
+ * skips a node that has it. */
 constexpr auto NODE_DISABLED = (1<<5);
 #endif
 

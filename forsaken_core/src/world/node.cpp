@@ -584,7 +584,7 @@ void UpdateNearestOpenNode( OBJECT * Object )
 	{
 		NodeLink = Node->NodeLink[i];
 
-		if( NodeLink->Flags & 0x20 )
+		if( NodeLink->Flags & NODE_DISABLED )
 			continue;
 
 		Temp = DistanceVector2Vector( (VECTOR*) &NodeLink->Pos , (VECTOR*) &Object->Pos );

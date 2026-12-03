@@ -46,7 +46,6 @@ constexpr float KEX_TICKS_PER_FRAMELAG = ( 60.0F / 71.0F );
 constexpr float JUMP_DURATION_TICKS = 75.0F;	/* DoMovement */
 constexpr float JUMP_ARC_SCALE = 4.0F;			/* DoMovement */
 constexpr float JUMP_FLOOR_TRACE = 1000.0F;	/* SetupJump, ClampToFloor */
-constexpr u_int16_t NODE_DISABLED = 0x20;		/* kexForsakenNodeManager::DisableNode */
 
 /* RamqanSeqs (boss_ramqan.cpp, KEX defs/animSeq.txt "RamqanSeqs"). */
 constexpr int16_t JUMPSEQ_Idle = 0;
