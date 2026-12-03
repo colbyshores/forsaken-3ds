@@ -2504,7 +2504,9 @@ static void SendScoreSnapshot( network_player_t * to )
 
 		if( !IsHost )
 		{
-			if( StatusMsg->IsHost )
+			// only the host's own connection speaks for the game's status
+			// (any player could set IsHost in its MSG_STATUS)
+			if( StatusMsg->IsHost && from != nullptr && from == host_network_player )
 			{
 				BYTE tempstatus;
 				Ships[StatusMsg->WhoIAm].Object.Flags |= SHIP_IsHost;
