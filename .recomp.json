@@ -1,0 +1,14 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Forsaken",
+  "wikidata": "Q1633977",
+  "system": "PC (Windows)",
+  "type": "port",
+  "project": "Forsaken 3DS",
+  "status": "released",
+  "targets": ["3DS", "Linux"],
+  "toolchain": ["libctru", "citro3d"],
+  "approach": "Native 3DS source port of ForsakenX with a hand-written citro3d renderer, GPU lighting, and streamed DSP-ADPCM music.",
+  "maintainers": [{ "name": "colbyshores", "link": "https://github.com/colbyshores" }],
+  "notes": "Plays through on Old and New 3DS at a mostly steady 60 fps with hardware stereoscopic 3D. Native citro3d renderer with no GL layer, GPU vertex lighting, ETC1 HD textures, streamed DSP-ADPCM music, remappable controls, and one CIA that adapts to the console's memory. Covers the 1998 game and the Forsaken Remastered content set. Next: Remastered CargoDrone scripting in defend2, Ramqan boss parity, and more Old 3DS headroom in the busiest scenes."
+}
