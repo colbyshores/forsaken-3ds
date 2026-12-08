@@ -46,6 +46,7 @@
 #include "game/object.h"
 #include "net/networking.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "game/triggers.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
@@ -125,6 +126,47 @@ static bool load_ok( FILE * fp )
    level was restarted, so the restarted level can say so (oct2.cpp
    STATUS_PostStartingSinglePlayer). */
 SavedGames SaveGames;
+
+/* A bullet walks numpolys links of the used list from its poly (numfmpolys
+ * from its fmpoly), reading each link before testing it, so a count longer
+ * than the list would read outside the pool: cut it to the links there are. */
+static void clamp_poly_chain( u_int16_t First, int16_t & Num )
+{
+	int16_t		Links = 0;
+
+	for( u_int16_t i = First; ( Links < Num ) && ( i != INDEX_NONE ); i = Polys[ i ].Prev )
+		Links++;
+	Num = Links;
+}
+
+static void clamp_fmpoly_chain( u_int16_t First, int16_t & Num )
+{
+	int16_t		Links = 0;
+
+	for( u_int16_t i = First; ( Links < Num ) && ( i != INDEX_NONE ); i = FmPolys[ i ].Prev )
+		Links++;
+	Num = Links;
+}
+
+static void clamp_bullet_chains( void )
+{
+	for( int i = 0; i < MAXPRIMARYWEAPONBULLETS; i++ )
+	{
+		if( PrimBulls[ i ].Used )
+		{
+			clamp_poly_chain( PrimBulls[ i ].poly, PrimBulls[ i ].numpolys );
+			clamp_fmpoly_chain( PrimBulls[ i ].fmpoly, PrimBulls[ i ].numfmpolys );
+		}
+	}
+	for( int i = 0; i < MAXSECONDARYWEAPONBULLETS; i++ )
+	{
+		if( SecBulls[ i ].Used )
+		{
+			clamp_poly_chain( SecBulls[ i ].poly, SecBulls[ i ].numpolys );
+			clamp_fmpoly_chain( SecBulls[ i ].fmpoly, SecBulls[ i ].numfmpolys );
+		}
+	}
+}
 
 bool PreInGameLoad( MENUITEM * /*MenuItem*/ )
 {
@@ -313,6 +355,8 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 
 		fp = LoadFmPolys( fp );
 		if( !load_ok( fp ) ) return false;
+
+		clamp_bullet_chains();
 
 		DebugPrintf( "Loading SpotFX\n" );
 
