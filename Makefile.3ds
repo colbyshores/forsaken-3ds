@@ -221,6 +221,12 @@ $(STAMP): FORCE
 .PHONY: FORCE
 FORCE: ;
 
+# The object directory, for the rules that name it as an order-only
+# prerequisite (| $(BUILD), the release RSFs): without a rule for it a dry
+# run or a parallel release on a fresh tree stops at "No rule to make target".
+$(BUILD):
+	@mkdir -p $@
+
 # Compile PICA200 vertex shader and embed into a C header for source inclusion.
 # render_c3d.cpp does `#include "render_c3d_shbin.h"` to get the shader bytecode
 # baked into the binary. Without this rule, a developer who edited the .pica
