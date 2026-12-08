@@ -18,8 +18,11 @@
  * A player file is saved whole, never rewritten in place: the new copy
  * goes to NAME.tmp, the old NAME becomes NAME.bak, NAME.tmp becomes NAME
  * and NAME.bak is deleted (user_file_put_in_place). Whenever NAME is
- * missing, NAME.bak holds the last complete copy, so a read takes NAME,
- * else NAME.bak, else the romfs default. Nothing reads NAME.tmp.
+ * missing, NAME.bak holds the last complete copy: a read of NAME, and a
+ * search of its folder, first rename NAME.bak back to NAME
+ * (user_file_recover), else read NAME.bak; with neither, the romfs
+ * default. Nothing reads NAME.tmp. Deleting a player file deletes its
+ * NAME.bak and NAME.tmp too (user_file_delete).
  *
  * The rules here touch no file system (the caller passes the checks, the
  * folder creation, renames and deletes in UserFileOps), so the host tests
@@ -131,12 +134,40 @@ inline void user_file_make_folders( const char *card_path, const UserFileOps &op
 	}
 }
 
+/* Finishes a save that was cut short between its two renames: when the
+ * file at card_path is missing and its NAME.bak is there, renames the
+ * backup back. True if the file is there now. */
+inline bool user_file_recover( const char *card_path, const UserFileOps &ops )
+{
+	char backup[ 600 ];
+
+	if( ops.exists( card_path ) )
+		return true;
+	if( !user_file_backup_path( backup, sizeof( backup ), card_path ) || !ops.exists( backup ) )
+		return false;
+	return ops.rename( backup, card_path );
+}
+
+/* Deletes the player file at card_path with its NAME.bak and NAME.tmp.
+ * True if the file or its backup was there and is gone. */
+inline bool user_file_delete( const char *card_path, const UserFileOps &ops )
+{
+	char other[ 600 ];
+	bool deleted = ops.remove( card_path );
+
+	if( user_file_backup_path( other, sizeof( other ), card_path ) && ops.remove( other ) )
+		deleted = true;
+	if( user_file_temp_path( other, sizeof( other ), card_path ) )
+		ops.remove( other );
+	return deleted;
+}
+
 /* The path to open for path (a relative game path) in buf (size bytes).
  * Not a player file, or its SD path does not fit: path itself. Writing
- * (or deleting, or listing a folder of player files): the SD path, its
- * folders created. Reading: the SD copy if there is one, else its backup
- * (NAME.bak, left when a save was cut short), else path, the romfs
- * default. */
+ * (or listing a folder of player files): the SD path, its folders
+ * created. Reading: the SD copy, after renaming back a backup left when a
+ * save was cut short (user_file_recover); else the backup itself, if it
+ * would not rename; else path, the romfs default. */
 inline char *user_file_resolve( char *path, bool writing, char *buf, size_t size, const UserFileOps &ops )
 {
 	size_t n;
@@ -148,7 +179,7 @@ inline char *user_file_resolve( char *path, bool writing, char *buf, size_t size
 		user_file_make_folders( buf, ops );
 		return buf;
 	}
-	if( ops.exists( buf ) )
+	if( user_file_recover( buf, ops ) )
 		return buf;
 	n = strlen( buf );
 	if( n + sizeof( USER_FILE_BACKUP_SUFFIX ) <= size )

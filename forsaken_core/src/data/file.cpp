@@ -177,8 +177,8 @@ long Read_File( char * Filename, char * File_Buffer, long Read_Size )
 
 bool delete_file( char * str )
 {
-	char * path = platform_user_file_path(convert_path(str), true);
-	return (unlink( path )==0);
+	char * path = convert_path(str);
+	return platform_user_file_delete( path );
 }
 
 /* Rename from over to (both through convert_path). Where rename will not

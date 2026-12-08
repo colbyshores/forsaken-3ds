@@ -20,9 +20,14 @@
  * sdmc:/3ds/forsaken/, and a romfs copy is the default:
  * - platform_user_file_path( path, writing ): the path to open for a game
  *   path as convert_path leaves it (data/file.cpp passes every path
- *   through it). Not a player file: path itself. Writing, deleting or
- *   listing: the SD path, its folders created. Reading: the SD copy if
- *   there is one, else path. Valid until the next call.
+ *   through it). Not a player file: path itself. Writing or listing: the
+ *   SD path, its folders created (listing first renames back the NAME.bak
+ *   of saves cut short). Reading: the SD copy if there is one (renaming
+ *   back its NAME.bak if it is missing), else path. Valid until the next
+ *   call.
+ * - platform_user_file_delete( path ) deletes the file at path (after
+ *   convert_path); a player file goes with its NAME.bak and NAME.tmp.
+ *   True if it was deleted.
  * - platform_user_file_create( path ) opens a new copy of player file path
  *   for writing (nullptr if it cannot); platform_user_file_commit( fp,
  *   path ) closes it and, if all of it was written, puts it in place of the
@@ -59,6 +64,7 @@ bool platform_text_input_result(char *out, size_t out_size, bool *accepted);
 /* The player's files on the SD card (see above; userfiles_3ds.cpp). */
 struct lua_State;
 char *platform_user_file_path( char *path, bool writing );
+bool platform_user_file_delete( char *path );
 FILE *platform_user_file_create( const char *path );
 bool platform_user_file_commit( FILE *fp, const char *path );
 void platform_lua_register( struct lua_State *L );
@@ -72,6 +78,7 @@ void platform_lua_register( struct lua_State *L );
 
 /* PC: the player's files are used in place (see above). */
 #define platform_user_file_path( path, writing )	( path )
+#define platform_user_file_delete( path )			( unlink( path ) == 0 )
 #define platform_user_file_create( path )			file_open( path, "w" )
 #define platform_user_file_commit( fp, path )		( (void) fclose( fp ), true )
 #define platform_lua_register( L )					( (void) 0 )

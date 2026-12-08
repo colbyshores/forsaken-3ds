@@ -28,6 +28,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dirent.h>
 
 #include "util/platform.h"
 #include "util/util.h"
@@ -124,9 +125,57 @@ int lua_user_file_write( lua_State *L )
 
 } // namespace
 
+/* Before a search of a folder of player files (find_file: the pilot
+ * list), finish every save there that was cut short, so its file is found.
+ * pattern is the search's SD card path. The backups are collected first
+ * and renamed after the folder is read (at most MAX_RECOVER in one search;
+ * more is far beyond what cut-short saves leave). */
+void recover_folder( const char *pattern )
+{
+	constexpr int MAX_RECOVER = 16;
+	constexpr size_t SUFFIX = sizeof( USER_FILE_BACKUP_SUFFIX ) - 1;
+	char folder[ USER_PATH_SIZE ];
+	static char found[ MAX_RECOVER ][ USER_PATH_SIZE ];
+	int count = 0;
+	const char *slash = strrchr( pattern, '/' );
+	DIR *dir;
+	struct dirent *entry;
+
+	if( !slash || (size_t)( slash - pattern ) >= sizeof( folder ) )
+		return;
+	memcpy( folder, pattern, slash - pattern );
+	folder[ slash - pattern ] = 0;
+	dir = opendir( folder );
+	if( !dir )
+		return;
+	while( count < MAX_RECOVER && ( entry = readdir( dir ) ) != nullptr )
+	{
+		size_t n = strlen( entry->d_name );
+		if( n > SUFFIX && !strcmp( entry->d_name + n - SUFFIX, USER_FILE_BACKUP_SUFFIX )
+			&& snprintf( found[ count ], USER_PATH_SIZE, "%s/%.*s", folder, (int)( n - SUFFIX ), entry->d_name ) < (int) USER_PATH_SIZE )
+			count++;
+	}
+	closedir( dir );
+	for( int i = 0; i < count; i++ )
+		user_file_recover( found[ i ], CARD_OPS );
+}
+
 char *platform_user_file_path( char *path, bool writing )
 {
-	return g_user_paths.resolve( path, writing );
+	char *resolved = g_user_paths.resolve( path, writing );
+
+	if( writing && resolved != path && strchr( resolved, '*' ) )
+		recover_folder( resolved );
+	return resolved;
+}
+
+bool platform_user_file_delete( char *path )
+{
+	char card[ USER_PATH_SIZE ];
+
+	if( !user_file_is_player_file( path ) || !user_file_card_path( card, sizeof( card ), path ) )
+		return unlink( path ) == 0;
+	return user_file_delete( card, CARD_OPS );
 }
 
 FILE *platform_user_file_create( const char *path )

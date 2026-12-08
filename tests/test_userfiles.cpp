@@ -277,19 +277,64 @@ static void test_backup_read( void )
 
 	reset();
 	CHECK( !strcmp( read_bob(), "romfs" ), "no copy: the romfs" );
+
+	/* a save cut short between its renames left only NAME.bak: the read
+	 * renames it back and reads it */
 	add_file( BACKUP, "old" );
-	CHECK( !strcmp( read_bob(), "old" ), "only NAME.bak: the backup" );
-	add_file( TARGET, "new" );
-	CHECK( !strcmp( read_bob(), "new" ), "NAME and NAME.bak: NAME" );
+	CHECK( !strcmp( read_bob(), "old" ), "only NAME.bak: its content" );
+	CHECK( holds( TARGET, "old" ) && !content( BACKUP ), "only NAME.bak: renamed back to NAME" );
+
+	/* NAME and a stale NAME.bak: NAME, the backup left alone */
+	add_file( BACKUP, "older" );
+	CHECK( !strcmp( read_bob(), "old" ) && holds( BACKUP, "older" ), "NAME and NAME.bak: NAME" );
+
+	/* the backup will not rename: it is read where it is */
+	reset();
+	add_file( BACKUP, "old" );
+	failing_renames = 1;
+	CHECK( !strcmp( read_bob(), "old" ) && !content( TARGET ), "NAME.bak that will not rename: read in place" );
+
 	reset();
 	add_file( TEMP, "new" );
 	CHECK( !strcmp( read_bob(), "romfs" ), "NAME.tmp is never read" );
 
-	/* room for the card path but not for ".bak": the romfs path */
+	/* room in buf for the card path but not for ".bak": the backup is
+	 * still renamed back; if it will not rename, the romfs path */
 	reset();
 	add_file( BACKUP, "old" );
 	snprintf( path, sizeof( path ), "pilots/bob.txt" );
-	CHECK( user_file_resolve( path, false, tiny, sizeof( tiny ), STUB_OPS ) == path, "no room for .bak: path itself" );
+	CHECK( user_file_resolve( path, false, tiny, sizeof( tiny ), STUB_OPS ) == tiny && holds( TARGET, "old" ),
+		"no room for .bak: renamed back all the same" );
+	reset();
+	add_file( BACKUP, "old" );
+	failing_renames = 1;
+	CHECK( user_file_resolve( path, false, tiny, sizeof( tiny ), STUB_OPS ) == path, "no room for .bak, no rename: path itself" );
+}
+
+static void test_recover_and_delete( void )
+{
+	reset();
+	add_file( BACKUP, "old" );
+	CHECK( user_file_recover( TARGET, STUB_OPS ) && holds( TARGET, "old" ) && num_files == 1, "recover: NAME.bak back to NAME" );
+	CHECK( user_file_recover( TARGET, STUB_OPS ) && num_files == 1, "recover with NAME there: nothing to do" );
+	reset();
+	CHECK( !user_file_recover( TARGET, STUB_OPS ), "recover with neither: false" );
+
+	/* delete takes NAME.bak and NAME.tmp with it */
+	reset();
+	add_file( TARGET, "new" );
+	add_file( BACKUP, "old" );
+	add_file( TEMP, "newer" );
+	CHECK( user_file_delete( TARGET, STUB_OPS ) && num_files == 0, "delete: all three gone" );
+	reset();
+	add_file( BACKUP, "old" );
+	CHECK( user_file_delete( TARGET, STUB_OPS ) && num_files == 0, "delete with only NAME.bak: true, gone" );
+	reset();
+	add_file( TEMP, "new" );
+	CHECK( !user_file_delete( TARGET, STUB_OPS ) && num_files == 0, "delete with only NAME.tmp: false, the temp gone" );
+	reset();
+	add_file( "sdmc:/3ds/forsaken/pilots/ann.txt", "ann" );
+	CHECK( !user_file_delete( TARGET, STUB_OPS ) && num_files == 1, "delete leaves other pilots" );
 }
 
 /* One save of "new" over the files given (nullptr: absent). */
@@ -412,6 +457,7 @@ int main( void )
 	test_folders();
 	test_resolve();
 	test_backup_read();
+	test_recover_and_delete();
 	test_replace();
 	test_power_cut();
 	test_rename_failures();
