@@ -6288,6 +6288,10 @@ void RenamePilotName( MENUITEM * /*item*/ )
 	*player_config = renamed;
 	Config = *player_config;
 	Config.bike = ValidBikeSelected( Config.bike );
+	// the main config names the current pilot (PlayerName): save it now,
+	// before MoveConfigFile deletes the old file, so a restart without
+	// leaving the menu still finds the renamed pilot
+	SetGamePrefs();
 	tempbike = SelectedBike;
 	SelectedBike = Config.bike;
 
