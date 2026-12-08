@@ -180,6 +180,7 @@ tests/*
 !tests/*.h
 !tests/*.def
 !tests/*.golden
+!tests/*.lua
 
 # Animated banner pipeline (banner/SPEC.md): tools and build output
 /banner/.tools/

@@ -1407,7 +1407,7 @@ MENU	MENU_NEW_Visuals = {
 
 #ifdef __3DS__
 MENU	MENU_NEW_3DS_Visuals = {
-	(u_int8_t*)"", nullptr, nullptr, nullptr, TITLE_TIMER_Visuals,
+	(u_int8_t*)"", nullptr, (MenuFunc) SetGamePrefs, nullptr, TITLE_TIMER_Visuals,
 	{
 		{  0,   0, 200,  20, 0, (u_int8_t*)"3DS Visual Settings",	FONT_Large, TEXTFLAG_CentreX | TEXTFLAG_CentreY, nullptr, nullptr, nullptr, DrawFlatMenuItem, nullptr, 0 },
 		{ 20,  40, 150,  40, 0, (u_int8_t*)"Object shine",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_object_shine,      nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
@@ -2353,7 +2353,7 @@ MENU	MENU_Visuals = {
 
 #ifdef __3DS__
 MENU	MENU_3DS_Visuals = {
-	(u_int8_t*)"3DS Visual Settings", nullptr, nullptr, nullptr, 0,
+	(u_int8_t*)"3DS Visual Settings", nullptr, (MenuFunc) SetGamePrefs, nullptr, 0,
 	{
 		{ 200, 128 + ( 0*16 ), 0, 0, 0, (u_int8_t*)"Object shine",      0, 0, &VideoOpts.g_object_shine,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 1*16 ), 0, 0, 0, (u_int8_t*)"Wall detail",       0, 0, &VideoOpts.g_wall_detail,       nullptr, SelectToggle, DrawToggle, nullptr, 0 },
@@ -5985,6 +5985,7 @@ void ExitBikerMenu( MENU *Menu )
 		*player_config = Config;
 		write_config( player_config, biker_config );
 	}
+	SetGamePrefs();	// the main config holds the pilot's name (PlayerName)
 
 	KillBikeChar( Menu );
 }
@@ -6001,6 +6002,12 @@ void MoveConfigFile( MENU * /*Menu*/ )
 	if( !strcasecmp( old_config, biker_config ) )
 	{
 		// name not changed
+		return;
+	}
+	if ( !File_Exists( biker_config ) )
+	{
+		// the renamed pilot's file was not written: keep the old one
+		PlaySfx( SFX_Error, 1.0F );
 		return;
 	}
 	if ( !delete_file( old_config ) )
@@ -6132,8 +6139,9 @@ void InitPilotList( void )
 		// size of the pilot name
 		j = strlen( fname ) - strlen( ".txt" );
 
-		// if pilot name size is within boundaries
-		if ( j > 0 && j < MAX_PLAYER_NAME_LENGTH )
+		// if pilot name size is within boundaries and the list has room
+		// (more pilot files than MAXLISTITEMS are left out of it)
+		if ( j > 0 && j < MAX_PLAYER_NAME_LENGTH && PilotList.items < MAXLISTITEMS )
 		{
 			// set the pilot name
 			memcpy( bname, fname, j );
@@ -6366,6 +6374,7 @@ void RenamePilotName( MENUITEM * /*item*/ )
 	FILE *f;
 	u_int16_t tempbike;
 	static char fname[ 255 ];
+	USERCONFIG renamed;
 
 	if ( !strlen( PilotReName.text ) )
 		return; // abort if pilot name empty
@@ -6383,11 +6392,24 @@ void RenamePilotName( MENUITEM * /*item*/ )
 		PlaySfx( SFX_Error, 1.0F );
 		return; // config file already exists with that name (should display error message)
 	}
+	// write the pilot under its new name first (fname, the path
+	// InitBikerName gives it); rename it only if that worked, so a pilot
+	// whose new file cannot be written (on the 3DS SD card) stays as it was
+	renamed = *player_config;
+	copy_string( renamed.name, sizeof( renamed.name ), PilotReName.text );
+	if ( !write_config( &renamed, fname ) )
+	{
+		PlaySfx( SFX_Error, 1.0F );
+		return;
+	}
 	InitBikerName( PilotReName.text );
-	copy_string( player_config->name, sizeof( player_config->name ), PilotReName.text );
+	*player_config = renamed;
 	Config = *player_config;
 	Config.bike = ValidBikeSelected( Config.bike );
-	write_config( player_config, biker_config );
+	// the main config names the current pilot (PlayerName): save it now,
+	// before MoveConfigFile deletes the old file, so a restart without
+	// leaving the menu still finds the renamed pilot
+	SetGamePrefs();
 	tempbike = SelectedBike;
 	SelectedBike = Config.bike;
 
@@ -8138,7 +8160,6 @@ void SetGamePrefs( void )
 	config_set_int( "MatureContent", MatureContent	);
 
 	config_set_int( "FlagScore",			GoalScoreSlider.value );
-	GoalScore = GoalScoreSlider.value;
 
 	// floats
 	config_set_float( "MaxMessageTime",	MsgColours.MaxMessageTime );
@@ -12703,6 +12724,7 @@ void HostAboutToStart( MENUITEM *Item )
 void ExitSoundMenu( MENU * /*Menu*/ )
 {
 	write_config( player_config, biker_config );
+	SetGamePrefs();	// the volumes are in the main config
 }
 
 void SendQuickText( MENUITEM * /*Item*/ )

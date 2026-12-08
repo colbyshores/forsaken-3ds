@@ -41,11 +41,13 @@
  * (configs/debug.txt with DEBUG_ON).
  *
  * config_get_int also accepts a boolean (0 / 1). config_get_bool follows Lua
- * truth: any value but false is true, including 0. A wrong-typed value for
- * the int, float or string getters raises a Lua error through luaL_check*
- * outside any protected call, which ends in Lua's panic handler.
- * config_get_strncpy uses strncpy, so dest is not terminated when the value
- * fills all size bytes.
+ * truth: any value but false is true, including 0. The int and float getters
+ * take a number or a numeric string, the string getter a string or a number;
+ * a value of another type (a damaged or hand-edited config file) gives the
+ * default too, never a Lua error: these run outside any protected call,
+ * where an error would end in Lua's panic handler and stop the game.
+ * config_get_strncpy copies with copy_string: dest is always terminated and
+ * a longer value is cut to size - 1 characters.
  */
 
 int config_save( void );

@@ -27,8 +27,23 @@
 -- IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 -- POSSIBILITY OF SUCH DAMAGE.
 
+-- On the 3DS the game folder is the read-only romfs, so the settings the
+-- player changes live on the SD card: the 3DS build registers
+-- user_file_path (the copy to read: the SD card's, else the romfs file)
+-- and user_file_write (replaces the SD card copy whole, through a
+-- temporary file). The file in configs/ is then the default the SD card
+-- copy is laid over. On PC neither exists and the file in configs/ is
+-- read and written in place.
+
 function config_path(name)
 	return "configs/"..name..".txt"
+end
+
+-- Runs the config file at path with cfg as its globals. False if it is
+-- missing or does not load and run (a damaged copy).
+local function run_config_file(path, cfg)
+	local chunk = loadfile(path)
+	return chunk ~= nil and pcall(setfenv(chunk, cfg))
 end
 
 function config_load(name)
@@ -36,21 +51,58 @@ function config_load(name)
 	local path = config_path(name)
 	touch_file(path)
 	setfenv(load_file(path), cfg)()
+	if user_file_path then
+		-- 3DS: the SD card copy over the default; a damaged one is ignored
+		local card_path = user_file_path(path)
+		local card = {}
+		if card_path ~= path and run_config_file(card_path, card) then
+			for key, value in pairs(card) do
+				cfg[key] = value
+			end
+		end
+	end
 	for key, value in pairs(cfg) do
 		config[key] = value
 	end
 end
 
-function config_save(name)
-	local f = io.open(config_path(name), 'wb')
-	if not f then return end
+-- True for a value config_text can write so that it loads back the same:
+-- a string, a boolean or a finite number. A table or a function would be
+-- written as "table: 0x..." and NaN or an infinity as nan / inf, which do
+-- not load back, so the next config_load would reject the whole file.
+local function savable(value)
+	local t = type(value)
+	return t == "string" or t == "boolean"
+		or (t == "number" and value == value and value ~= math.huge and value ~= -math.huge)
+end
+
+-- The config table as a config file: one "key = value" line per entry,
+-- in key order. An entry that would not load back (a key that is not a
+-- Lua name, a value savable refuses) is left out, so the next load gives
+-- that setting its default and keeps the rest.
+local function config_text()
+	local lines = {}
 	for key, value in table.pairsByKeys(config) do
-		if type(value) == "string" then
-			f:write(("%s = %q\r\n"):format(key, value))
-		else
-			f:write(key.." = "..tostring(value).."\r\n")
+		if type(key) == "string" and key:match("^[%a_][%w_]*$") and savable(value) then
+			if type(value) == "string" then
+				lines[#lines + 1] = ("%s = %q\r\n"):format(key, value)
+			else
+				lines[#lines + 1] = key.." = "..tostring(value).."\r\n"
+			end
 		end
 	end
+	return table.concat(lines)
+end
+
+function config_save(name)
+	local path = config_path(name)
+	if user_file_write then
+		user_file_write(path, config_text())
+		return
+	end
+	local f = io.open(path, 'wb')
+	if not f then return end
+	f:write(config_text())
 	f:close()
 end
 

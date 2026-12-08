@@ -77,8 +77,10 @@ int config_get_int(const char *opt, int _default)
 	}
 	if (lua_isboolean(L1, -1))
 		i = lua_toboolean(L1, -1);
+	else if (lua_isnumber(L1, -1))
+		i = (int) lua_tointeger(L1, -1);
 	else
-		i = luaL_checkint(L1, -1);
+		i = _default;	// another type (a damaged config file): the default
 	lua_pop(L1, 2);
 	return i;
 }
@@ -93,7 +95,10 @@ float config_get_float(const char *opt, float _default)
 		lua_pop(L1, 2);
 		return _default;
 	}
-	f = (float) luaL_checknumber(L1, -1);
+	if (lua_isnumber(L1, -1))
+		f = (float) lua_tonumber(L1, -1);
+	else
+		f = _default;	// another type (a damaged config file): the default
 	lua_pop(L1, 2);
 	return f;
 }
@@ -103,10 +108,9 @@ void config_get_strncpy(char* dest, size_t size, const char *opt, const char * _
 	const char * str;
 	lua_getglobal(L1, "config");
 	lua_getfield(L1, -1, opt);
-	if(lua_isnil(L1, -1))
-		str = _default;
-	else
-		str = luaL_checkstring(L1, -1);
+	str = lua_tostring(L1, -1);	// nullptr unless a string or a number
+	if(!str)
+		str = _default;	// missing, or another type (a damaged config file)
 	copy_string( dest, size, str );
 	lua_pop(L1, 2);
 }

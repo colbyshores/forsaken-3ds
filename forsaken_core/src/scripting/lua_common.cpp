@@ -36,6 +36,7 @@
 #include "mime.h"
 #endif
 #include "game/main.h"
+#include "util/platform.h"
 
 lua_State *L1;
 
@@ -81,6 +82,7 @@ static int lua_register_funcs(void)
 	lua_register(L1,"touch_file",lua_touch_file);
 	lua_register(L1,"debug",lua_debug_str);
 	lua_register(L1,"alert",lua_alert);
+	platform_lua_register(L1);	// the 3DS player-file functions (config.lua)
 	return 0;
 }
 

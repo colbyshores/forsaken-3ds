@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
@@ -173,9 +173,28 @@ test_pause: test_pause.cpp $(CORE)/game/gamestep.h $(CORE)/rendering/screenpolys
 	$(CXX) $(CXXFLAGS) -o $@ test_pause.cpp $(CORE)/rendering/screenpolys.cpp $(CORE)/util/timer.cpp $(CORE)/math/new3d.cpp -lm
 	./test_pause
 
+# The 3DS player-file rules: a header of the 3DS platform layer with no
+# libctru in it.
+test_userfiles: test_userfiles.cpp ../forsaken_3ds/src/platform_3ds/userfiles_3ds.h
+	$(CXX) $(CXXFLAGS) -I../forsaken_3ds/src -o $@ test_userfiles.cpp
+	./test_userfiles
+
+# scripts/config.lua under the host's Lua 5.1 (the PC build's library);
+# the cases are in test_config_lua.lua.
+test_config_lua: test_config_lua.cpp test_config_lua.lua config_lua_before.lua ../scripts/config.lua ../scripts/helpers.lua ../scripts/extensions.lua
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags lua5.1) -o $@ test_config_lua.cpp $(shell pkg-config --libs lua5.1)
+	./test_config_lua
+
+# The typed getters of the Lua config (lua_config.cpp) under the host's
+# Lua 5.1: a wrong-typed value gives the default, everything else is read
+# as before.
+test_lua_config: test_lua_config.cpp $(CORE)/scripting/lua_config.cpp
+	$(CXX) $(CXXFLAGS) $(shell pkg-config --cflags lua5.1) -o $@ test_lua_config.cpp $(CORE)/scripting/lua_config.cpp $(shell pkg-config --libs lua5.1)
+	./test_lua_config
+
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config
 	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 	rm -rf amap_fixtures
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config

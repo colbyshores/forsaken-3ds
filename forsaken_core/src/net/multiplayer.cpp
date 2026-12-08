@@ -232,6 +232,7 @@ void StartAHostSession ( MENUITEM * Item )
 	SetBikeMods( 0 );
 
 	MaxKills = MaxKillsSlider.value;
+	GoalScore = GoalScoreSlider.value;	// the host's flag score; a client gets it from the host
 
 	RandomStartPosModify = (u_int16_t) ( ms * 71.42857143 );
 

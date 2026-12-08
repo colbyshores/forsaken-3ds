@@ -42,18 +42,41 @@ bool bIgnoreWM_SIZE = false;	// input.h declares it bool
 #include <dirent.h>
 #include <stdlib.h>
 
+namespace {
+
+/* Whether a directory entry matches the glob stub's pattern (see glob). */
+bool glob_name_matches(const char *name, const char *match, bool star,
+	const char *prefix, const char *suffix)
+{
+	if (!star)
+		return strcasecmp(name, match) == 0;
+	int nlen = strlen(name);
+	int plen = strlen(prefix);
+	int slen = strlen(suffix);
+	return nlen >= plen + slen &&
+		strncmp(name, prefix, plen) == 0 &&
+		(slen == 0 || strcmp(name + nlen - slen, suffix) == 0);
+}
+
+} // namespace
+
 int glob(const char *pattern, int flags,
 	int (*errfunc)(const char *, int), glob_t *pglob)
 {
 	/* Minimal glob: only the first '*' in the last path component is a
 	 * wildcard; no '?' or bracket classes; flags and errfunc ignored. Without a '*' the
 	 * name is compared case-insensitively; the '*' prefix and suffix are
-	 * compared case-sensitively. Results are not sorted. */
+	 * compared case-sensitively. Results are not sorted.
+	 * The folder is read once, growing the list as matches turn up:
+	 * rewinddir does nothing on the SD card (libctru's sdmc devoptab has
+	 * no dirreset_r, so it fails with ENOSYS), so a second pass would find
+	 * no names there. */
 	DIR *dir;
 	struct dirent *entry;
 	char dirpath[256], match[256];
 	char *slash;
-	int count = 0;
+	int count = 0, capacity = 0;
+	char **paths = nullptr;
 
 	(void)flags; (void)errfunc;
 
@@ -84,56 +107,32 @@ int glob(const char *pattern, int flags,
 	dir = opendir(dirpath);
 	if (!dir) return GLOB_NOMATCH;
 
-	/* First pass: count matches */
 	while ((entry = readdir(dir)) != nullptr) {
 		char *name = entry->d_name;
-		if (star) {
-			int nlen = strlen(name);
-			int plen = strlen(prefix);
-			int slen = strlen(suffix);
-			if (nlen >= plen + slen &&
-				strncmp(name, prefix, plen) == 0 &&
-				(slen == 0 || strcmp(name + nlen - slen, suffix) == 0))
-				count++;
-		} else {
-			if (strcasecmp(name, match) == 0)
-				count++;
+		if (!glob_name_matches(name, match, star != nullptr, prefix, suffix))
+			continue;
+		if (count + 1 >= capacity) {	/* room for this one and the closing nullptr */
+			int grown = capacity ? capacity * 2 : 8;
+			char **more = (char **)realloc(paths, grown * sizeof(char *));
+			if (!more) break;
+			paths = more;
+			capacity = grown;
 		}
+		int pathlen = strlen(dirpath) + strlen(name) + 1;
+		paths[count] = (char *)malloc(pathlen);
+		if (!paths[count]) break;
+		snprintf(paths[count], pathlen, "%s%s", dirpath, name);
+		count++;
 	}
-
-	if (count == 0) { closedir(dir); return GLOB_NOMATCH; }
-
-	pglob->gl_pathv = (char **)malloc((count + 1) * sizeof(char *));
-	if (!pglob->gl_pathv) { closedir(dir); return GLOB_NOSPACE; }
-
-	/* Second pass: collect matches */
-	rewinddir(dir);
-	int idx = 0;
-	while ((entry = readdir(dir)) != nullptr && idx < count) {
-		char *name = entry->d_name;
-		int matched = 0;
-		if (star) {
-			int nlen = strlen(name);
-			int plen = strlen(prefix);
-			int slen = strlen(suffix);
-			if (nlen >= plen + slen &&
-				strncmp(name, prefix, plen) == 0 &&
-				(slen == 0 || strcmp(name + nlen - slen, suffix) == 0))
-				matched = 1;
-		} else {
-			if (strcasecmp(name, match) == 0)
-				matched = 1;
-		}
-		if (matched) {
-			int pathlen = strlen(dirpath) + strlen(name) + 1;
-			pglob->gl_pathv[idx] = (char *)malloc(pathlen);
-			snprintf(pglob->gl_pathv[idx], pathlen, "%s%s", dirpath, name);
-			idx++;
-		}
-	}
-	pglob->gl_pathv[idx] = nullptr;
-	pglob->gl_pathc = idx;
 	closedir(dir);
+
+	if (count == 0) {
+		free(paths);
+		return entry ? GLOB_NOSPACE : GLOB_NOMATCH;
+	}
+	paths[count] = nullptr;
+	pglob->gl_pathv = paths;
+	pglob->gl_pathc = count;
 	return 0;
 }
 
