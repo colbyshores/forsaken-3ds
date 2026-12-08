@@ -24,6 +24,7 @@
 #include "rendering/screenpolys.h"
 #ifdef EDITION_REMASTER
 #include "world/node.h"
+#include "game/enemies.h"
 #endif
 
 /* ---- globals triggers.cpp reads ---- */
@@ -35,6 +36,10 @@ CountdownClock Countdown;
 #ifdef EDITION_REMASTER
 /* the Remaster's node events (25, 26) read it; this test's .trg has none */
 NODENETWORKHEADER NodeNetworkHeader;
+/* SetEnemyAnimSeq (27) reads these; this test's .trg has none either */
+ENEMY Enemies[ MAXENEMIES ];
+ENEMY_TYPES EnemyTypes[ MAX_ENEMY_TYPES ];
+void SetCurAnimSeq( int16_t, OBJECT * ) {}
 #endif
 
 /* ---- recorded events ---- */
