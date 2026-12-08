@@ -1168,7 +1168,6 @@ inline void CountdownClock::update()
 	}
 
 	Countdown_Float -= Time_Diff;
-	Number = (int) Countdown_Float;
 
 	if( Countdown_Float < 0.0F )
 	{
@@ -1203,6 +1202,9 @@ inline void CountdownClock::update()
 
 		Countdown_Float = 0.0F;
 	}
+
+	/* cut after the clamp: the digits index their segment table with it */
+	Number = (int) Countdown_Float;
 
 
 	if( Toggle )
