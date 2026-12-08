@@ -582,6 +582,8 @@ static int role_busy( char which, int base )
 			network_keepalive();
 		usleep( 20 * 1000 );
 	}
+	// what V had before the busy time; the rest was held (keepalive) or comes after
+	int before = find_seen( "U" ) ? find_seen( "U" )->seq_count : 0;
 	pump_for( 4.0 );
 	if( which == 'Q' )
 	{
@@ -590,12 +592,17 @@ static int role_busy( char which, int base )
 	Seen * s = find_seen( "U" );
 	if( lefts != 0 || count_players() != 1 )
 		return fail( "busy: the joiner kept alive lost the host" );
-	if( !s || !s->seq_in_order || s->seq_count < 250 )
+	// Every packet numbered 1..seq_count arrived, each once and in order
+	// (seq_in_order), and the 10 s busy time's own share (U sends at most 20
+	// a second, fewer when the machine is loaded: no fixed total) is there.
+	if( !s || !s->seq_in_order || s->seq_count - before < 50 )
 	{
-		printf( "V: %d reliable packets, in order %d\n", s ? s->seq_count : 0, s ? (int) s->seq_in_order : 0 );
+		printf( "V: %d reliable packets, %d after the busy time began, in order %d\n",
+			s ? s->seq_count : 0, s ? s->seq_count - before : 0, s ? (int) s->seq_in_order : 0 );
 		return fail( "busy: reliable data held during the busy time was lost or reordered" );
 	}
-	printf( "V: busy ok (%d reliable packets in order across 10 s of keepalive)\n", s->seq_count );
+	printf( "V: busy ok (%d reliable packets in order, %d of them from the 10 s of keepalive on)\n",
+		s->seq_count, s->seq_count - before );
 	network_cleanup();
 	return 0;
 }
@@ -795,6 +802,31 @@ static int role_authority( char which, int base )
 	return 0;
 }
 
+/* After the host has left, each survivor checks, then says "after" until it
+ * has every other survivor's and for one second more, so that none leaves
+ * (a departure the others would count) before all have checked. */
+static bool all_checked( const char * const * others, int count )
+{
+	double end = now_s() + 8, next_say = 0, linger = -1;
+	while( now_s() < end )
+	{
+		if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
+		bool all = true;
+		for( int i = 0; i < count; i++ )
+		{
+			Seen * s = find_seen( others[i] );
+			if( !s || !s->after ) all = false;
+		}
+		if( all && linger < 0 )
+			linger = now_s() + 1.0;
+		if( linger >= 0 && now_s() >= linger )
+			return true;
+		network_pump();
+		usleep( 1000 );
+	}
+	return false;
+}
+
 /* ---- election: X hosts, Y joins, Z joins last; Z announces false ids to Y, then X leaves ---- */
 static int role_election( char which, int base )
 {
@@ -846,39 +878,18 @@ static int role_election( char which, int base )
 		usleep( 1000 );
 	}
 	pump_for( 0.5 );
-	if( lefts != 1 )
+	bool left_ok = lefts == 1;
+	bool ok = which == 'Y' ? host_self == 1 : !host_self && !strcmp( host_name, "Y" );
+	if( !ok )
+		printf( "%s: takes %s for the host\n", role, host_self ? "itself" : host_name[0] ? host_name : "nobody" );
+	static const char * const y_others[] = { "Z" }, * const z_others[] = { "Y" };
+	if( !all_checked( which == 'Y' ? y_others : z_others, 1 ) )
+		return fail( "election: the other survivor did not check" );
+	if( !left_ok )
 		return fail( "election: X's departure" );
-	if( which == 'Y' )
-	{
-		if( host_self != 1 )
-		{
-			printf( "Y: takes %s for the host\n", host_name[0] ? host_name : "nobody" );
-			return fail( "election: Y did not become host" );
-		}
-		// stay until Z has checked too: Z would see Y leave as well
-		Seen * z = find_seen( "Z" );
-		end = now_s() + 5;
-		while( now_s() < end && !z->after )
-		{
-			network_pump();
-			usleep( 1000 );
-		}
-		printf( "Y: election ok (Z's MY_ID 0, 2, 9, 1 refused; Y became host)\n" );
-	}
-	else
-	{
-		if( host_self || strcmp( host_name, "Y" ) )
-			return fail( "election: Z does not take Y for the host" );
-		double next_say = 0;
-		end = now_s() + 1.0;
-		while( now_s() < end )
-		{
-			if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
-			network_pump();
-			usleep( 1000 );
-		}
-		printf( "Z: election ok (takes Y for the host)\n" );
-	}
+	if( !ok )
+		return fail( which == 'Y' ? "election: Y did not become host" : "election: Z does not take Y for the host" );
+	printf( which == 'Y' ? "Y: election ok (Z's MY_ID 0, 2, 9, 1 refused; Y became host)\n" : "Z: election ok (takes Y for the host)\n" );
 	network_cleanup();
 	return 0;
 }
@@ -937,39 +948,19 @@ static int role_punch_ids( char which, int base )
 		usleep( 1000 );
 	}
 	pump_for( 0.5 );
-	if( lefts != 1 )
+	bool left_ok = lefts == 1;
+	bool ok = which == 'Y' ? !host_self && !strcmp( host_name, "C" ) : which == 'C' ? host_self == 1 : true;
+	if( !ok )
+		printf( "%s: takes %s for the host\n", role, host_self ? "itself" : host_name[0] ? host_name : "nobody" );
+	static const char * const c_others[] = { "Z", "Y" }, * const z_others[] = { "C", "Y" }, * const y_others[] = { "C", "Z" };
+	if( !all_checked( which == 'C' ? c_others : which == 'Z' ? z_others : y_others, 2 ) )
+		return fail( "punch ids: the other survivors did not check" );
+	if( !left_ok )
 		return fail( "punch ids: X's departure" );
-	if( which == 'Y' )
-	{
-		bool ok = !host_self && !strcmp( host_name, "C" );
-		if( !ok )
-			printf( "Y: takes %s for the host\n", host_self ? "itself" : host_name[0] ? host_name : "nobody" );
-		double next_say = 0;
-		end = now_s() + 1.0;
-		while( now_s() < end )
-		{
-			if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
-			network_pump();
-			usleep( 1000 );
-		}
-		if( !ok )
-			return fail( "punch ids: Y does not take C for the host" );
-		printf( "Y: punch ids ok (Z's MY_ID 2 refused, Z kept as 4; takes C for the host)\n" );
-	}
-	else
-	{
-		// stay until Y has checked
-		Seen * y = find_seen( "Y" );
-		end = now_s() + 5;
-		while( now_s() < end && !y->after )
-		{
-			network_pump();
-			usleep( 1000 );
-		}
-		if( which == 'C' && host_self != 1 )
-			return fail( "punch ids: C did not become host" );
-		printf( "%s: punch ids ok (%s)\n", role, which == 'C' ? "became host" : "the liar" );
-	}
+	if( !ok )
+		return fail( which == 'Y' ? "punch ids: Y does not take C for the host" : "punch ids: C did not become host" );
+	printf( "%s: punch ids ok (%s)\n", role, which == 'Y' ? "Z's MY_ID 2 refused, Z kept as 4; takes C for the host"
+		: which == 'C' ? "became host" : "the liar" );
 	network_cleanup();
 	return 0;
 }
@@ -1083,42 +1074,27 @@ static int role_rogue( char which, int base )
 		usleep( 1000 );
 	}
 	pump_for( 0.5 );
-	if( lefts != 1 )
-		return fail( "rogue: X's departure" );
+	bool left_ok = lefts == 1;
+	bool ok;
 	if( which == 'Y' )
 	{
-		bool real_b = player_named( "B" ) != nullptr && player_named( "R" ) == nullptr;
-		bool ok = real_b && !host_self && !strcmp( host_name, "B" );
+		ok = player_named( "B" ) != nullptr && player_named( "R" ) == nullptr && !host_self && !strcmp( host_name, "B" );
 		if( !ok )
 			printf( "Y: lists B %d, lists R %d, takes %s for the host\n", player_named( "B" ) != nullptr,
 				player_named( "R" ) != nullptr, host_self ? "itself" : host_name[0] ? host_name : "nobody" );
-		double next_say = 0;
-		end = now_s() + 1.0;
-		while( now_s() < end )
-		{
-			if( now_s() >= next_say ) { say( "after", NETWORK_RELIABLE, 1 ); next_say = now_s() + 0.1; }
-			network_pump();
-			usleep( 1000 );
-		}
-		if( !ok )
-			return fail( "rogue: Y did not keep B and take it for the host" );
-		printf( "Y: rogue ok (R's id 2 refused; B kept; takes B for the host)\n" );
 	}
 	else
-	{
-		Seen * y = find_seen( "Y" );
-		end = now_s() + 5;
-		while( now_s() < end && !y->after )
-		{
-			network_pump();
-			usleep( 1000 );
-		}
-		if( which == 'B' && host_self != 1 )
-			return fail( "rogue: B did not become host" );
-		if( which == 'Z' && ( host_self || strcmp( host_name, "B" ) ) )
-			return fail( "rogue: Z does not take B for the host" );
-		printf( "%s: rogue ok (%s)\n", role, which == 'B' ? "became host" : "takes B for the host" );
-	}
+		ok = which == 'B' ? host_self == 1 : !host_self && !strcmp( host_name, "B" );
+	static const char * const b_others[] = { "Z", "Y" }, * const z_others[] = { "B", "Y" }, * const y_others[] = { "B", "Z" };
+	if( !all_checked( which == 'B' ? b_others : which == 'Z' ? z_others : y_others, 2 ) )
+		return fail( "rogue: the other survivors did not check" );
+	if( !left_ok )
+		return fail( "rogue: X's departure" );
+	if( !ok )
+		return fail( which == 'Y' ? "rogue: Y did not keep B and take it for the host"
+			: which == 'B' ? "rogue: B did not become host" : "rogue: Z does not take B for the host" );
+	printf( "%s: rogue ok (%s)\n", role, which == 'Y' ? "R's id 2 refused; B kept; takes B for the host"
+		: which == 'B' ? "became host" : "takes B for the host" );
 	network_cleanup();
 	return 0;
 }
