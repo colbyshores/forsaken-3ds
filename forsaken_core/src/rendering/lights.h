@@ -97,3 +97,7 @@ FILE * LoadXLights( FILE * fp );
 extern XLIGHT * FirstLightVisible;
 extern XLIGHT XLights[ MAXXLIGHTS ];
 extern float cral;
+
+/* the slots the saved game just read has in use (loadsave.cpp) */
+class SaveListWalk;
+const SaveListWalk & SavedXLightsInUse( void );

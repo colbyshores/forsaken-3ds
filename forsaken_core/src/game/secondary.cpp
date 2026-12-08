@@ -3,6 +3,7 @@
 #include "game/debugview.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "game/compobjects.h"
@@ -1888,7 +1889,10 @@ void SecondaryWeapons::process()
 		TargetedDelay -= framelag;
 		if( TargetedDelay <= 0.0F )
 		{
-			if( !( SecBulls[ MissileNum ].Flags & SECFLAGS_NoIncoming ) )
+			/* MissileNum is not saved or reset with a level, so after a load
+			 * ImTargeted can name an empty slot, which is in no group */
+			if( ( SecBulls[ MissileNum ].GroupImIn != INDEX_NONE ) &&
+				!( SecBulls[ MissileNum ].Flags & SECFLAGS_NoIncoming ) )
 			{
 				PlayPannedSfx( SFX_Lockon, SecBulls[ MissileNum ].GroupImIn , &SecBulls[ MissileNum ].Pos, 0.0F );
 			}
@@ -8325,6 +8329,30 @@ FILE * SecondaryWeapons::save( FILE * fp )
 	return( fp );
 }
 
+/* A missile reference, saved as its slot number or INDEX_NONE. */
+static bool load_missile_ref( FILE * fp, SECONDARYWEAPONBULLET * & Dst )
+{
+	int		Slot;
+
+	if( !save_read_slot( fp, Slot, MAXSECONDARYWEAPONBULLETS ) )
+		return false;
+	Dst = ( Slot != -1 ) ? &SecBulls[ Slot ] : nullptr;
+	return true;
+}
+
+static int missile_slot( const SECONDARYWEAPONBULLET * Item )
+{
+	return Item ? (int) ( Item - SecBulls ) : -1;
+}
+
+static const SaveChains MissileChains =
+{
+	MAXSECONDARYWEAPONBULLETS, MAXGROUPS,
+	[]( int Slot ) { return missile_slot( SecBulls[ Slot ].NextInGroup ); },
+	[]( int Slot ) { return missile_slot( SecBulls[ Slot ].PrevInGroup ); },
+	[]( int Slot ) { return (int) SecBulls[ Slot ].GroupImIn; },
+};
+
 /*===================================================================
 	Procedure	:	Load SecBulls Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -8333,7 +8361,18 @@ FILE * SecondaryWeapons::save( FILE * fp )
 FILE * SecondaryWeapons::restore( FILE * fp )
 {
 	u_int16_t	i;
-	u_int16_t	TempIndex = INDEX_NONE;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	u_int16_t	OwnerType;
+	u_int16_t	Owner;
+	u_int16_t	TargetType;
+	u_int16_t	Target;
+	u_int16_t	ModelNum;
+	int			Count;
+	bool		Ok = true;
+	SaveListWalk	Used;
+	SaveListWalk	Free;
+	int				Heads[ MAXGROUPS ];
 
 	if( fp )
 	{
@@ -8352,84 +8391,106 @@ FILE * SecondaryWeapons::restore( FILE * fp )
 		for( i = 0; i < MAXGROUPS; i++ )
 		{
 			file_read( &NumSecBullsPerGroup[ i ], sizeof( int16_t ), 1, fp );
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SecBullGroups[ i ] = &SecBulls[ TempIndex ];
-			else SecBullGroups[ i ] = nullptr;
+			Ok &= load_missile_ref( fp, SecBullGroups[ i ] );
 		}
 
 
-		file_read( &FirstSecBullUsed, sizeof( FirstSecBullUsed ), 1, fp );
-		file_read( &FirstSecBullFree, sizeof( FirstSecBullFree ), 1, fp );
+		Ok &= save_read_index( fp, FirstSecBullUsed, MAXSECONDARYWEAPONBULLETS );
+		Ok &= save_read_index( fp, FirstSecBullFree, MAXSECONDARYWEAPONBULLETS );
 		file_read( &SecondaryFireDelay, sizeof( SecondaryFireDelay ), 1, fp );
 		file_read( &TargetComputerOn, sizeof( TargetComputerOn ), 1, fp );
 		file_read( &ImTargeted, sizeof( ImTargeted ), 1, fp );
 		file_read( &TargetedDelay, sizeof( TargetedDelay ), 1, fp );
 		file_read( &GlobalSecBullsID, sizeof( GlobalSecBullsID ), 1, fp );
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		i = FirstSecBullUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &SecBulls[ i ].Used, sizeof( bool ), 1, fp );
-			file_read( &SecBulls[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Prev, sizeof( u_int16_t ), 1, fp );
+			if( !Used.take( i, MAXSECONDARYWEAPONBULLETS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Ok &= save_read_bool( fp, SecBulls[ i ].Used ) && SecBulls[ i ].Used;
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, SecBulls[ i ].Next, MAXSECONDARYWEAPONBULLETS );
+			Ok &= ( Newer == INDEX_NONE ) || ( SecBulls[ i ].Next == Newer );
+			Ok &= save_read_index( fp, SecBulls[ i ].Prev, MAXSECONDARYWEAPONBULLETS );
 
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SecBulls[ i ].NextInGroup = &SecBulls[ TempIndex ];
-			else SecBulls[ i ].NextInGroup = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SecBulls[ i ].PrevInGroup = &SecBulls[ TempIndex ];
-			else SecBulls[ i ].PrevInGroup = nullptr;
+			Ok &= load_missile_ref( fp, SecBulls[ i ].NextInGroup );
+			Ok &= load_missile_ref( fp, SecBulls[ i ].PrevInGroup );
 
 			file_read( &SecBulls[ i ].Flags, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Index, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read( fp, SecBulls[ i ].Index ) && ( SecBulls[ i ].Index == i );
 			file_read( &SecBulls[ i ].SecType, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Type, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_range( fp, SecBulls[ i ].Type, 0, TOTALSECONDARYWEAPONS );
 			file_read( &SecBulls[ i ].MoveType, sizeof( u_int16_t ), 1, fp );
 			file_read( &SecBulls[ i ].State, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].OwnerType, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Owner, sizeof( u_int16_t ), 1, fp );
+			if( !save_read( fp, OwnerType ) || !save_read( fp, Owner ) || !SavedOwnerOk( OwnerType, Owner ) )
+				Ok = false;
+			else
+			{
+				SecBulls[ i ].OwnerType = OwnerType;
+				SecBulls[ i ].Owner = Owner;
+			}
 			file_read( &SecBulls[ i ].ID, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Weapon, sizeof( int8_t ), 1, fp );
-			file_read( &SecBulls[ i ].Lensflare, sizeof( bool ), 1, fp );
+			Ok &= save_read_range( fp, SecBulls[ i ].Weapon, 0, TOTALSECONDARYWEAPONS );
+			Ok &= save_read_bool( fp, SecBulls[ i ].Lensflare );
 			file_read( &SecBulls[ i ].LifeCount, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].LifeSpan, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].SpeedInc, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].SpeedWanted, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].Speed, sizeof( float ), 1, fp );
+			Ok &= save_read_float( fp, SecBulls[ i ].SpeedInc, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
+			Ok &= save_read_float( fp, SecBulls[ i ].SpeedWanted, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
+			Ok &= save_read_float( fp, SecBulls[ i ].Speed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
 			file_read( &SecBulls[ i ].DropCount, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].DropVector, sizeof( VECTOR ), 1, fp );
 			file_read( &SecBulls[ i ].Size, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].Pos, sizeof( VECTOR ), 1, fp );
-			file_read( &SecBulls[ i ].Offset, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, SecBulls[ i ].Pos );
+			Ok &= save_read_coord( fp, SecBulls[ i ].Offset );
 			file_read( &SecBulls[ i ].StartPos, sizeof( VECTOR ), 1, fp );
 			file_read( &SecBulls[ i ].StartDir, sizeof( VECTOR ), 1, fp );
 			file_read( &SecBulls[ i ].StartMat, sizeof( MATRIX ), 1, fp );
-			file_read( &SecBulls[ i ].ColStart, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, SecBulls[ i ].ColStart );
 			file_read( &SecBulls[ i ].ColDist, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].ColFlag, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].ColGroup, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, SecBulls[ i ].ColGroup, MAXGROUPS );
 			file_read( &SecBulls[ i ].ColPoint, sizeof( VECTOR ), 1, fp );
 			file_read( &SecBulls[ i ].ColPointNormal, sizeof( NORMAL ), 1, fp );
-			file_read( &SecBulls[ i ].GroupImIn, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].ModelNum, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].ModelIndex, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, SecBulls[ i ].GroupImIn, Mloadheader.num_groups );
+			if( !save_read( fp, ModelNum ) || ( ( ModelNum != INDEX_NONE ) && !SavedModelOk( ModelNum ) ) )
+				Ok = false;
+			else
+				SecBulls[ i ].ModelNum = ModelNum;
+			Ok &= save_read_index( fp, SecBulls[ i ].ModelIndex, MAXNUMOFMODELS );
 			file_read( &SecBulls[ i ].Mat, sizeof( MATRIX ), 1, fp );
-			file_read( &SecBulls[ i ].fmpoly, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].numfmpolys, sizeof( int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].poly, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].numpolys, sizeof( int16_t ), 1, fp );
+			Ok &= save_read_index( fp, SecBulls[ i ].fmpoly, MAXNUMOF2DPOLYS );
+			Ok &= save_read_range( fp, SecBulls[ i ].numfmpolys, 0, MAXNUMOF2DPOLYS + 1 );
+			Ok &= save_read_index( fp, SecBulls[ i ].poly, MAXPOLYS );
+			Ok &= save_read_range( fp, SecBulls[ i ].numpolys, 0, MAXPOLYS + 1 );
 			file_read( &SecBulls[ i ].xsize, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].ysize, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].light, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, SecBulls[ i ].light, MAXXLIGHTS );
 			file_read( &SecBulls[ i ].lightsize, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].r, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].g, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].b, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].TurnSpeed, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].ViewCone, sizeof( float ), 1, fp );
-			file_read( &SecBulls[ i ].TargetType, sizeof( u_int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].Target, sizeof( u_int16_t ), 1, fp );
+			/* a missile that lost its target keeps the type, with no target */
+			if( !save_read( fp, TargetType ) || !save_read( fp, Target ) ||
+				( ( TargetType != INDEX_NONE ) && ( Target != INDEX_NONE ) && !SavedOwnerOk( TargetType, Target ) ) )
+				Ok = false;
+			else
+			{
+				SecBulls[ i ].TargetType = TargetType;
+				SecBulls[ i ].Target = Target;
+			}
 			file_read( &SecBulls[ i ].DirQuat, sizeof( QUAT ), 1, fp );
 			file_read( &SecBulls[ i ].DirVector, sizeof( VECTOR ), 1, fp );
 			file_read( &SecBulls[ i ].UpVector, sizeof( VECTOR ), 1, fp );
@@ -8437,19 +8498,43 @@ FILE * SecondaryWeapons::restore( FILE * fp )
 			file_read( &SecBulls[ i ].Damage, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].Ammo, sizeof( u_int16_t ), 1, fp );
 			file_read( &SecBulls[ i ].NumBounces, sizeof( int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].NumOldPos, sizeof( int16_t ), 1, fp );
-			file_read( &SecBulls[ i ].RetractPos, sizeof( float ), 1, fp );
+			Ok &= save_read_range( fp, SecBulls[ i ].NumOldPos, 0, MAXTENTOLDPOS + 1 );
+			/* indexes OldPos */
+			Ok &= save_read_float( fp, SecBulls[ i ].RetractPos, 0.0F, (float) ( MAXTENTOLDPOS - 1 ) );
 			file_read( &SecBulls[ i ].ColRadius, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].Interval, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].Time, sizeof( float ), 1, fp );
 			file_read( &SecBulls[ i ].OldPos[ 0 ], sizeof( SecBulls[ i ].OldPos ), 1, fp );
+			/* a retracting tentacle moves back through these */
+			for( Count = 0; Ok && ( Count < SecBulls[ i ].NumOldPos ); Count++ )
+				Ok &= save_coord_ok( SecBulls[ i ].OldPos[ Count ].Pos );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Newer = i;
 			i = SecBulls[ i ].Prev;
+		}
+
+		/* a missile outside every group (INDEX_NONE) is in no chain */
+		for( int Group = 0; Group < MAXGROUPS; Group++ )
+			Heads[ Group ] = missile_slot( SecBullGroups[ Group ] );
+		if( !save_chains_ok( MissileChains, Heads, Used ) )
+		{
+			fclose( fp );
+			return( nullptr );
 		}
 
 		i = FirstSecBullFree;
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXSECONDARYWEAPONBULLETS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			SecBulls[ i ].Used = false;
 			SecBulls[ i ].Prev = INDEX_NONE;
 			SecBulls[ i ].NextInGroup = nullptr;
@@ -8486,8 +8571,32 @@ FILE * SecondaryWeapons::restore( FILE * fp )
 			SecBulls[ i ].DirQuat.From2Vectors(&Forward, &SecBulls[ i ].DirVector);
 			SecBulls[ i ].DirQuat.ToMatrix(&SecBulls[ i ].Mat);
 
-			file_read( &SecBulls[ i ].Next, sizeof( SecBulls[ i ].Next ), 1, fp );
-			i = SecBulls[ i ].Next;
+			if( !save_read_index( fp, Next, MAXSECONDARYWEAPONBULLETS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			SecBulls[ i ].Next = Next;
+			i = Next;
+		}
+
+		/* A missile can be homing on a mine that has gone. In play the free
+		 * slot keeps its group, but a free slot is not saved, and reset it
+		 * has none, which StillGotTarget would index SoundInfo with. The
+		 * missile loses its target, as MissileHoming loses one. */
+		for( i = 0; i < MAXSECONDARYWEAPONBULLETS; i++ )
+		{
+			if( Used.taken( i ) && ( SecBulls[ i ].TargetType == OWNER_MINE ) &&
+				( SecBulls[ i ].Target != INDEX_NONE ) && !Used.taken( SecBulls[ i ].Target ) )
+			{
+				SecBulls[ i ].Target = INDEX_NONE;
+				SecBulls[ i ].TargetType = INDEX_NONE;
+				if( SecBulls[ i ].State == MIS_HOMING )
+				{
+					SecBulls[ i ].State = MIS_STRAIGHT;
+					SecBulls[ i ].ColFlag = 0;
+				}
+			}
 		}
 	}
 

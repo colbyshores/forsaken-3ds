@@ -94,6 +94,9 @@ void Free_All_Off_Files( OFF_FILES * FileInfo );
 int16_t GetTPage( FRAME_INFO * FrameInfo, int16_t Frame );
 int16_t Get_Frm_Info_Index( FRAME_INFO ** Frame_Info );
 FRAME_INFO ** Get_Frm_Info_Address( int16_t Index );
+/* For the saved game: the loaded offset file numbered Index, if Frame is one
+ * of its frames; otherwise nullptr. */
+FRAME_INFO ** SavedFrmInfo( int16_t Index, float Frame );
 void EnableOffFile( OFF_FILES * FileInfo, int8_t * Filename );
 void DisableOffFile( OFF_FILES * FileInfo, int8_t * Filename );
 void EnableRelevantOffFiles( OFF_FILES * FileInfo );

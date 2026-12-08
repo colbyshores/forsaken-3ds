@@ -191,3 +191,7 @@ FILE * LoadFmPolys( FILE * fp );
 /* Defined in 2dpolys.cpp; shared with the modules that use it. */
 extern FMPOLY FmPolys[ MAXNUMOF2DPOLYS ];
 extern u_int32_t TotalFmPolysInUse;
+
+/* the slots the saved game just read has in use (loadsave.cpp) */
+class SaveListWalk;
+const SaveListWalk & SavedFmPolysInUse( void );

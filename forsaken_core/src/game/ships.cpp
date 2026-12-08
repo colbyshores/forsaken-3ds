@@ -3,6 +3,7 @@
 #include "game/debugview.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 
 #include "math/new3d.h"
 #include "math/quat.h"
@@ -92,6 +93,11 @@ float	Start_Hull		=	START_HULL;
 
 namespace {
 
+/* The sizes of the tables Object.Mode indexes (ShipUpdate::ModeControl and
+ * ::RemoteCameraModeControl); LoadShips refuses a mode outside them. */
+constexpr int SHIPMODES = WATCH_MODE + 1;
+constexpr int REMOTECAMERAMODES = 4;
+
 /* The ship update's private state (one instance, g_ship_update):
  * - MoveDecell, TurboDecell and AutoLevel, the movement tunables only this
  *   file reads; SetBikeMods loads them with the exported ones as the local
@@ -135,8 +141,8 @@ class ShipUpdate {
 	bool      HullCritical = false;
 
 	static BIKEMOD BikeMods[MAXBIKETYPES+3];
-	static void (* ModeControl[ ])( GLOBALSHIP * ShipPnt , BYTE i );
-	static void (* RemoteCameraModeControl[ ])( GLOBALSHIP * ShipPnt , BYTE i );
+	static void (* ModeControl[ SHIPMODES ])( GLOBALSHIP * ShipPnt , BYTE i );
+	static void (* RemoteCameraModeControl[ REMOTECAMERAMODES ])( GLOBALSHIP * ShipPnt , BYTE i );
 };
 
 } // namespace
@@ -586,7 +592,7 @@ bool	RearCameraDisable = false;
 /*===================================================================
 	Function		:			Ship Control Mode Jump Table
 ===================================================================*/
-void (* ShipUpdate::ModeControl[ ])( GLOBALSHIP * ShipPnt , BYTE i ) = {
+void (* ShipUpdate::ModeControl[ SHIPMODES ])( GLOBALSHIP * ShipPnt , BYTE i ) = {
 		ShipMode0,
 		ShipMode1,
 		ShipMode2,
@@ -597,7 +603,7 @@ void (* ShipUpdate::ModeControl[ ])( GLOBALSHIP * ShipPnt , BYTE i ) = {
 /*===================================================================
 	Function		:			RemoteCamera Control Mode Jump Table
 ===================================================================*/
-void (* ShipUpdate::RemoteCameraModeControl[ ])( GLOBALSHIP * ShipPnt , BYTE i ) = {
+void (* ShipUpdate::RemoteCameraModeControl[ REMOTECAMERAMODES ])( GLOBALSHIP * ShipPnt , BYTE i ) = {
 		RemoteCameraMode0,
 		RemoteCameraMode1,
 		RemoteCameraMode1,		// there is no remote camera mode 2 so just use mode 1...
@@ -3002,6 +3008,64 @@ FILE * SaveShips( FILE * fp )
 	return( fp );
 }
 
+/* One ship's part of the section: its object and the fields SaveShips
+ * writes after it. Modes is the size of the table Object.Mode indexes. */
+static bool load_ship( FILE * fp, u_int16_t i, int Modes )
+{
+	BYTE	Weapon;
+	int		Orb;
+	bool	Ok = true;
+
+	if( !Object_Load( fp , &Ships[ i ].Object ) )
+		return false;
+	if( Ships[ i ].Object.Mode >= Modes )
+	{
+		Ships[ i ].Object.Mode = NORMAL_MODE;
+		return false;
+	}
+
+	file_read( &Ships[ i ].enable, sizeof( Ships[ i ].enable ), 1, fp );
+	Ok &= save_read_range( fp, Ships[ i ].ShipThatLastKilledMe, 0, MAX_PLAYERS + 1 );
+	Ok &= save_read_range( fp, Ships[ i ].ShipThatLastHitMe, 0, MAX_PLAYERS + 1 );
+	Ok &= save_read_range( fp, Ships[ i ].NumMultiples, 0, MAXMULTIPLES + 1 );
+	file_read( &Ships[ i ].StealthTime, sizeof( Ships[ i ].StealthTime ), 1, fp );
+	file_read( &Ships[ i ].Timer, sizeof( Ships[ i ].Timer ), 1, fp );
+	file_read( &Ships[ i ].InvulTimer, sizeof( Ships[ i ].InvulTimer ), 1, fp );
+	file_read( &Ships[ i ].Invul, sizeof( Ships[ i ].Invul ), 1, fp );
+	file_read( &Ships[ i ].LastAngle, sizeof( Ships[ i ].LastAngle ), 1, fp );
+	file_read( &Ships[ i ].PrimBullIdCount, sizeof( Ships[ i ].PrimBullIdCount ), 1, fp );
+	file_read( &Ships[ i ].SecBullIdCount, sizeof( Ships[ i ].SecBullIdCount ), 1, fp );
+	file_read( &Ships[ i ].PickupIdCount, sizeof( Ships[ i ].PickupIdCount ), 1, fp );
+	file_read( &Ships[ i ].Damage, sizeof( Ships[ i ].Damage ), 1, fp );
+	if( !save_read( fp, Weapon ) || ( ( Weapon >= MAXPRIMARYWEAPONS ) && ( Weapon != NO_PRIMARY ) ) )
+		Ok = false;
+	else
+		Ships[ i ].Primary = Weapon;
+	if( !save_read( fp, Weapon ) || ( ( Weapon >= MAXSECONDARYWEAPONS ) && ( Weapon != NO_SECONDARY ) ) )
+		Ok = false;
+	else
+		Ships[ i ].Secondary = Weapon;
+	Ok &= save_read_index( fp, Ships[ i ].ModelNum, MAXNUMOFMODELS );
+	Ok &= save_read_range( fp, Ships[ i ].BikeNum, 0, MAXBIKETYPES );
+	file_read( &Ships[ i ].Pickups, sizeof( Ships[ i ].Pickups ), 1, fp );
+	file_read( &Ships[ i ].RegenSlots, sizeof( Ships[ i ].RegenSlots ), 1, fp );
+	file_read( &Ships[ i ].LastMove, sizeof( Ships[ i ].LastMove ), 1, fp );
+	file_read( &Ships[ i ].Move_Off, sizeof( Ships[ i ].Move_Off ), 1, fp );
+	for( Orb = 0; Orb < MAXMULTIPLES; Orb++ )
+		Ok &= save_read_index( fp, Ships[ i ].OrbModels[ Orb ], MAXNUMOFMODELS );
+	file_read( &Ships[ i ].OrbAmmo, sizeof( Ships[ i ].OrbAmmo ), 1, fp );
+	file_read( &Ships[ i ].PrimPowerLevel, sizeof( Ships[ i ].PrimPowerLevel ), 1, fp );
+	file_read( &Ships[ i ].PrimID, sizeof( Ships[ i ].PrimID ), 1, fp );
+	file_read( &Ships[ i ].SecID, sizeof( Ships[ i ].SecID ), 1, fp );
+	file_read( &Ships[ i ].SecWeapon, sizeof( Ships[ i ].SecWeapon ), 1, fp );
+	file_read( &Ships[ i ].SuperNashramTimer, sizeof( Ships[ i ].SuperNashramTimer ), 1, fp );
+	file_read( &Ships[ i ].ShakeTimer, sizeof( Ships[ i ].ShakeTimer ), 1, fp );
+	file_read( &Ships[ i ].ShakeDirTimer, sizeof( Ships[ i ].ShakeDirTimer ), 1, fp );
+	file_read( &Ships[ i ].ShakeForce, sizeof( Ships[ i ].ShakeForce ), 1, fp );
+
+	return Ok && file_read_ok( fp );
+}
+
 /*===================================================================
 	Procedure	:	Load Ship Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -3009,89 +3073,14 @@ FILE * SaveShips( FILE * fp )
 ===================================================================*/
 FILE * LoadShips( FILE * fp )
 {
-	u_int16_t	i;
-
 	if( fp )
 	{
-		i = WhoIAm;
-
-		if( !Object_Load( fp , &Ships[ i ].Object ) )
+		if( !load_ship( fp, WhoIAm, SHIPMODES ) ||
+			!load_ship( fp, MAX_PLAYERS, REMOTECAMERAMODES ) )
 		{
 			fclose( fp );
 			return( nullptr );
 		}
-
-		file_read( &Ships[ i ].enable, sizeof( Ships[ i ].enable ), 1, fp );
-		file_read( &Ships[ i ].ShipThatLastKilledMe, sizeof( Ships[ i ].ShipThatLastKilledMe ), 1, fp );
-		file_read( &Ships[ i ].ShipThatLastHitMe, sizeof( Ships[ i ].ShipThatLastHitMe ), 1, fp );
-		file_read( &Ships[ i ].NumMultiples, sizeof( Ships[ i ].NumMultiples ), 1, fp );
-		file_read( &Ships[ i ].StealthTime, sizeof( Ships[ i ].StealthTime ), 1, fp );
-		file_read( &Ships[ i ].Timer, sizeof( Ships[ i ].Timer ), 1, fp );
-		file_read( &Ships[ i ].InvulTimer, sizeof( Ships[ i ].InvulTimer ), 1, fp );
-		file_read( &Ships[ i ].Invul, sizeof( Ships[ i ].Invul ), 1, fp );
-		file_read( &Ships[ i ].LastAngle, sizeof( Ships[ i ].LastAngle ), 1, fp );
-		file_read( &Ships[ i ].PrimBullIdCount, sizeof( Ships[ i ].PrimBullIdCount ), 1, fp );
-		file_read( &Ships[ i ].SecBullIdCount, sizeof( Ships[ i ].SecBullIdCount ), 1, fp );
-		file_read( &Ships[ i ].PickupIdCount, sizeof( Ships[ i ].PickupIdCount ), 1, fp );
-		file_read( &Ships[ i ].Damage, sizeof( Ships[ i ].Damage ), 1, fp );
-		file_read( &Ships[ i ].Primary, sizeof( Ships[ i ].Primary ), 1, fp );
-		file_read( &Ships[ i ].Secondary, sizeof( Ships[ i ].Secondary ), 1, fp );
-		file_read( &Ships[ i ].ModelNum, sizeof( Ships[ i ].ModelNum ), 1, fp );
-		file_read( &Ships[ i ].BikeNum, sizeof( Ships[ i ].BikeNum ), 1, fp );
-		file_read( &Ships[ i ].Pickups, sizeof( Ships[ i ].Pickups ), 1, fp );
-		file_read( &Ships[ i ].RegenSlots, sizeof( Ships[ i ].RegenSlots ), 1, fp );
-		file_read( &Ships[ i ].LastMove, sizeof( Ships[ i ].LastMove ), 1, fp );
-		file_read( &Ships[ i ].Move_Off, sizeof( Ships[ i ].Move_Off ), 1, fp );
-		file_read( &Ships[ i ].OrbModels, sizeof( Ships[ i ].OrbModels ), 1, fp );
-		file_read( &Ships[ i ].OrbAmmo, sizeof( Ships[ i ].OrbAmmo ), 1, fp );
-		file_read( &Ships[ i ].PrimPowerLevel, sizeof( Ships[ i ].PrimPowerLevel ), 1, fp );
-		file_read( &Ships[ i ].PrimID, sizeof( Ships[ i ].PrimID ), 1, fp );
-		file_read( &Ships[ i ].SecID, sizeof( Ships[ i ].SecID ), 1, fp );
-		file_read( &Ships[ i ].SecWeapon, sizeof( Ships[ i ].SecWeapon ), 1, fp );
-		file_read( &Ships[ i ].SuperNashramTimer, sizeof( Ships[ i ].SuperNashramTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeTimer, sizeof( Ships[ i ].ShakeTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeDirTimer, sizeof( Ships[ i ].ShakeDirTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeForce, sizeof( Ships[ i ].ShakeForce ), 1, fp );
-
-		i = MAX_PLAYERS;
-
-		if( !Object_Load( fp , &Ships[ i ].Object ) )
-		{
-			fclose( fp );
-			return( nullptr );
-		}
-
-		file_read( &Ships[ i ].enable, sizeof( Ships[ i ].enable ), 1, fp );
-		file_read( &Ships[ i ].ShipThatLastKilledMe, sizeof( Ships[ i ].ShipThatLastKilledMe ), 1, fp );
-		file_read( &Ships[ i ].ShipThatLastHitMe, sizeof( Ships[ i ].ShipThatLastHitMe ), 1, fp );
-		file_read( &Ships[ i ].NumMultiples, sizeof( Ships[ i ].NumMultiples ), 1, fp );
-		file_read( &Ships[ i ].StealthTime, sizeof( Ships[ i ].StealthTime ), 1, fp );
-		file_read( &Ships[ i ].Timer, sizeof( Ships[ i ].Timer ), 1, fp );
-		file_read( &Ships[ i ].InvulTimer, sizeof( Ships[ i ].InvulTimer ), 1, fp );
-		file_read( &Ships[ i ].Invul, sizeof( Ships[ i ].Invul ), 1, fp );
-		file_read( &Ships[ i ].LastAngle, sizeof( Ships[ i ].LastAngle ), 1, fp );
-		file_read( &Ships[ i ].PrimBullIdCount, sizeof( Ships[ i ].PrimBullIdCount ), 1, fp );
-		file_read( &Ships[ i ].SecBullIdCount, sizeof( Ships[ i ].SecBullIdCount ), 1, fp );
-		file_read( &Ships[ i ].PickupIdCount, sizeof( Ships[ i ].PickupIdCount ), 1, fp );
-		file_read( &Ships[ i ].Damage, sizeof( Ships[ i ].Damage ), 1, fp );
-		file_read( &Ships[ i ].Primary, sizeof( Ships[ i ].Primary ), 1, fp );
-		file_read( &Ships[ i ].Secondary, sizeof( Ships[ i ].Secondary ), 1, fp );
-		file_read( &Ships[ i ].ModelNum, sizeof( Ships[ i ].ModelNum ), 1, fp );
-		file_read( &Ships[ i ].BikeNum, sizeof( Ships[ i ].BikeNum ), 1, fp );
-		file_read( &Ships[ i ].Pickups, sizeof( Ships[ i ].Pickups ), 1, fp );
-		file_read( &Ships[ i ].RegenSlots, sizeof( Ships[ i ].RegenSlots ), 1, fp );
-		file_read( &Ships[ i ].LastMove, sizeof( Ships[ i ].LastMove ), 1, fp );
-		file_read( &Ships[ i ].Move_Off, sizeof( Ships[ i ].Move_Off ), 1, fp );
-		file_read( &Ships[ i ].OrbModels, sizeof( Ships[ i ].OrbModels ), 1, fp );
-		file_read( &Ships[ i ].OrbAmmo, sizeof( Ships[ i ].OrbAmmo ), 1, fp );
-		file_read( &Ships[ i ].PrimPowerLevel, sizeof( Ships[ i ].PrimPowerLevel ), 1, fp );
-		file_read( &Ships[ i ].PrimID, sizeof( Ships[ i ].PrimID ), 1, fp );
-		file_read( &Ships[ i ].SecID, sizeof( Ships[ i ].SecID ), 1, fp );
-		file_read( &Ships[ i ].SecWeapon, sizeof( Ships[ i ].SecWeapon ), 1, fp );
-		file_read( &Ships[ i ].SuperNashramTimer, sizeof( Ships[ i ].SuperNashramTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeTimer, sizeof( Ships[ i ].ShakeTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeDirTimer, sizeof( Ships[ i ].ShakeDirTimer ), 1, fp );
-		file_read( &Ships[ i ].ShakeForce, sizeof( Ships[ i ].ShakeForce ), 1, fp );
 
 		file_read( &LevelTimeTaken, sizeof( float ), 1, fp );
 	}

@@ -10,6 +10,7 @@
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "data/mload.h"
 #include "game/compobjects.h"
 #include "game/bgobjects.h"
@@ -2670,6 +2671,9 @@ FILE * BGObjectState::restore( FILE * fp )
 	int		i;
 	int		l;
 	u_int16_t	Heads[ 2 ];
+	u_int16_t	Group;
+	int16_t	DoorSfxType;
+	u_int16_t	Index;
 	static u_int16_t	Links[ MAXBGOBJECTS ][ 4 ];	// PrevUsed, NextUsed, PrevFree, NextFree
 	int16_t	NumChildren = 0;
 
@@ -2692,8 +2696,19 @@ FILE * BGObjectState::restore( FILE * fp )
 		{
 			file_read( &BGObjects[ i ].State, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].Type, sizeof( u_int16_t ), 1, fp );
-			file_read( &BGObjects[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &BGObjects[ i ].ModelIndex, sizeof( u_int16_t ), 1, fp );
+			if( !save_read( fp, Group ) || ( ( Group != BGObjects[ i ].Group ) && ( Group >= Mloadheader.num_groups ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			BGObjects[ i ].Group = Group;
+			/* checked before it is stored: after a refusal the level's teardown
+			 * kills the object's model */
+			if( !save_read_index( fp, BGObjects[ i ].ModelIndex, MAXNUMOFMODELS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			file_read( &BGObjects[ i ].StartPos, sizeof( VECTOR ), 1, fp );
 			file_read( &BGObjects[ i ].Pos, sizeof( VECTOR ), 1, fp );
 			file_read( &BGObjects[ i ].DirVector, sizeof( VECTOR ), 1, fp );
@@ -2724,7 +2739,11 @@ FILE * BGObjectState::restore( FILE * fp )
 
 			if( NumChildren )
 			{
-				fp = LoadAllCompObj( fp, BGObjects[ i ].Children, BGObjects[ i ].NumChildren );
+				if( !LoadAllCompObj( fp, BGObjects[ i ].Children, BGObjects[ i ].NumChildren ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
 			}
 			else
 			{
@@ -2768,9 +2787,19 @@ FILE * BGObjectState::restore( FILE * fp )
 			file_read( &BGObjects[ i ].ColTopLeft, sizeof( VECTOR ), 1, fp );
 			file_read( &BGObjects[ i ].ColBottomRight, sizeof( VECTOR ), 1, fp );
 			file_read( &BGObjects[ i ].ColRadius, sizeof( float ), 1, fp );
-			file_read( &BGObjects[ i ].Index, sizeof( u_int16_t ), 1, fp );
+			/* its own slot, which the level set */
+			if( !save_read( fp, Index ) || ( Index != i ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			file_read( &BGObjects[ i ].UpdateCount, sizeof( int16_t ), 1, fp );
-			file_read( &BGObjects[ i ].DoorSfxType, sizeof( int16_t ), 1, fp );
+			/* picks the door's sounds: the level's */
+			if( !save_read( fp, DoorSfxType ) || ( DoorSfxType != BGObjects[ i ].DoorSfxType ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			file_read( &BGObjects[ i ].SoundFX_ID, sizeof( u_int32_t ), 1, fp );
 
 			for( l = 0; l < 4; l++ )
@@ -2779,9 +2808,7 @@ FILE * BGObjectState::restore( FILE * fp )
 				!index_ok( Links[ i ][ 2 ] ) || !index_ok( Links[ i ][ 3 ] ) ||
 				!trigmod_ok( BGObjects[ i ].OpenTrigMod ) || !trigmod_ok( BGObjects[ i ].CloseTrigMod ) ||
 				!trigmod_ok( BGObjects[ i ].ShotTrigMod ) || !trigmod_ok( BGObjects[ i ].BumpTrigMod ) ||
-				!trigmod_ok( BGObjects[ i ].EndTrigMod ) ||
-				( BGObjects[ i ].Index != i ) ||
-				( ( BGObjects[ i ].ModelIndex != INDEX_NONE ) && ( BGObjects[ i ].ModelIndex >= MAXNUMOFMODELS ) ) )
+				!trigmod_ok( BGObjects[ i ].EndTrigMod ) )
 			{
 				fclose( fp );
 				return( nullptr );
@@ -2791,6 +2818,22 @@ FILE * BGObjectState::restore( FILE * fp )
 			BGObjects[ i ].ShotTrigModPtr = trigmod_at( BGObjects[ i ].ShotTrigMod );
 			BGObjects[ i ].BumpTrigModPtr = trigmod_at( BGObjects[ i ].BumpTrigMod );
 			BGObjects[ i ].EndTrigModPtr = trigmod_at( BGObjects[ i ].EndTrigMod );
+		}
+
+		/* the used list must end, and link back as it links forward */
+		{
+			SaveListWalk	Walk;
+			u_int16_t					Newer = INDEX_NONE;
+
+			for( u_int16_t Next = Heads[ 0 ]; Next != INDEX_NONE; Next = Links[ Next ][ 1 ] )
+			{
+				if( !Walk.take( Next, MAXBGOBJECTS ) || ( Links[ Next ][ 0 ] != Newer ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				Newer = Next;
+			}
 		}
 
 		FirstBGObjectUsed = object_at( Heads[ 0 ] );

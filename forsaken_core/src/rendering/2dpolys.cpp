@@ -1,6 +1,7 @@
 /* 2dpolys.cpp -- FmPoly camera-facing sprites: sequences and batches; see 2dpolys.h. */
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include <stdio.h>
 #include "math/new3d.h"
 #include "math/quat.h"
@@ -2519,6 +2520,10 @@ FILE * FmPolyPool::save( FILE * fp )
 	return( fp );
 }
 
+/* the slots in use in the last saved game read */
+static SaveListWalk SlotsInUse;
+const SaveListWalk & SavedFmPolysInUse( void ) { return SlotsInUse; }
+
 /*===================================================================
 	Procedure	:	Load FmPolys Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -2526,30 +2531,51 @@ FILE * FmPolyPool::save( FILE * fp )
 ===================================================================*/
 FILE * FmPolyPool::restore( FILE * fp )
 {
+	SaveListWalk &	Used = SlotsInUse = SaveListWalk();
 	u_int16_t i;
 	int16_t	Frm_Info_Index;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	int16_t	TPage;
+	float		Frame = -1.0F;	// refused unless read
+	bool		Ok = true;
+	SaveListWalk	Free;
+	SaveListWalk	Chained;
 
 	if( fp )
 	{
 		file_read( &TotalFmPolysInUse, sizeof( u_int32_t ),1 ,fp );
-		file_read( &FirstFmPolyUsed, sizeof( FirstFmPolyUsed ), 1, fp );
-		file_read( &FirstFmPolyFree, sizeof( FirstFmPolyFree ), 1, fp );
+		Ok &= save_read_index( fp, FirstFmPolyUsed, MAXNUMOF2DPOLYS );
+		Ok &= save_read_index( fp, FirstFmPolyFree, MAXNUMOF2DPOLYS );
 
 		for( i = 0; i < ( MAXTPAGESPERTLOAD + 1 ); i++ )
 		{
-			file_read( &FmPolyTPages[ i ].FirstPoly, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, FmPolyTPages[ i ].FirstPoly, MAXNUMOF2DPOLYS );
+		}
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
 		}
 
 		i = FirstFmPolyUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &FmPolys[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &FmPolys[ i ].Prev, sizeof( u_int16_t ), 1, fp );
-			file_read( &FmPolys[ i ].NextInTPage, sizeof( u_int16_t ), 1, fp );
-			file_read( &FmPolys[ i ].PrevInTPage, sizeof( u_int16_t ), 1, fp );
+			if( !Used.take( i, MAXNUMOF2DPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, FmPolys[ i ].Next, MAXNUMOF2DPOLYS );
+			Ok &= ( Newer == INDEX_NONE ) || ( FmPolys[ i ].Next == Newer );
+			Ok &= save_read_index( fp, FmPolys[ i ].Prev, MAXNUMOF2DPOLYS );
+			Ok &= save_read_index( fp, FmPolys[ i ].NextInTPage, MAXNUMOF2DPOLYS );
+			Ok &= save_read_index( fp, FmPolys[ i ].PrevInTPage, MAXNUMOF2DPOLYS );
 			file_read( &FmPolys[ i ].LifeCount, sizeof( float ), 1, fp );
-			file_read( &FmPolys[ i ].Pos, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, FmPolys[ i ].Pos );
 			file_read( &FmPolys[ i ].Start_R, sizeof( u_int8_t ), 1, fp );
 			file_read( &FmPolys[ i ].Start_G, sizeof( u_int8_t ), 1, fp );
 			file_read( &FmPolys[ i ].Start_B, sizeof( u_int8_t ), 1, fp );
@@ -2560,28 +2586,84 @@ FILE * FmPolyPool::restore( FILE * fp )
 			file_read( &FmPolys[ i ].OnceOnly, sizeof( u_int8_t ), 1, fp );
 			file_read( &FmPolys[ i ].Rot, sizeof( float ), 1, fp );
 			file_read( &FmPolys[ i ].RotSpeed, sizeof( float ), 1, fp );
-			file_read( &FmPolys[ i ].Frame, sizeof( float ), 1, fp );
+			Ok &= save_read( fp, Frame );
 			file_read( &FmPolys[ i ].AnimSpeed, sizeof( float ), 1, fp );
 			file_read( &FmPolys[ i ].Flags, sizeof( int16_t ), 1, fp );
-			file_read( &Frm_Info_Index, sizeof( int16_t ), 1, fp );
-			FmPolys[ i ].Frm_Info = Get_Frm_Info_Address( Frm_Info_Index );
+			/* every poly in use has one: killing it reads its texture page */
+			if( !save_read( fp, Frm_Info_Index ) || !( FmPolys[ i ].Frm_Info = SavedFrmInfo( Frm_Info_Index, Frame ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			FmPolys[ i ].Frame = Frame;
 			file_read( &FmPolys[ i ].SeqNum, sizeof( int16_t ), 1, fp );
 			file_read( &FmPolys[ i ].Dir, sizeof( VECTOR ), 1, fp );
 			file_read( &FmPolys[ i ].DirVector, sizeof( VECTOR ), 1, fp );
 			file_read( &FmPolys[ i ].UpVector, sizeof( VECTOR ), 1, fp );
 			file_read( &FmPolys[ i ].Mat, sizeof( MATRIX ), 1, fp );
-			file_read( &FmPolys[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &FmPolys[ i ].Speed, sizeof( float ), 1, fp );
-			file_read( &FmPolys[ i ].UpSpeed, sizeof( float ), 1, fp );
+			Ok &= save_read_range( fp, FmPolys[ i ].Group, 0, Mloadheader.num_groups );
+			Ok &= save_read_float( fp, FmPolys[ i ].Speed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
+			Ok &= save_read_float( fp, FmPolys[ i ].UpSpeed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
 			file_read( &FmPolys[ i ].xsize, sizeof( float ), 1, fp );
 			file_read( &FmPolys[ i ].ysize, sizeof( float ), 1, fp );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Newer = i;
 			i = FmPolys[ i ].Prev;
 		}
 
+		/* The texture page chains are walked to draw. Each page's holds polys
+		 * in use of that page, once each, linked back as they link forward,
+		 * and a poly in use in no chain has no links. The extra list for
+		 * polys without a page is never reset (init_tpages), so its head can
+		 * point anywhere; its walk only has to end. */
+		for( TPage = 0; TPage < MAXTPAGESPERTLOAD; TPage++ )
+		{
+			Newer = INDEX_NONE;
+			for( i = FmPolyTPages[ TPage ].FirstPoly; i != INDEX_NONE; i = FmPolys[ i ].NextInTPage )
+			{
+				if( !Used.taken( i ) || !Chained.take( i, MAXNUMOF2DPOLYS ) || ( FmPolys[ i ].PrevInTPage != Newer ) ||
+					( GetTPage( *FmPolys[ i ].Frm_Info, 0 ) != TPage ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				Newer = i;
+			}
+		}
+		for( i = 0; i < MAXNUMOF2DPOLYS; i++ )
+		{
+			if( Used.taken( i ) && !Chained.taken( i ) && ( GetTPage( *FmPolys[ i ].Frm_Info, 0 ) != -1 ) &&
+				( ( FmPolys[ i ].NextInTPage != INDEX_NONE ) || ( FmPolys[ i ].PrevInTPage != INDEX_NONE ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+		}
+		{
+			SaveListWalk	Walk;
+
+			for( i = FmPolyTPages[ MAXTPAGESPERTLOAD ].FirstPoly; i != INDEX_NONE; i = FmPolys[ i ].NextInTPage )
+			{
+				if( !Walk.take( i, MAXNUMOF2DPOLYS ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+			}
+		}
 		i = FirstFmPolyFree;
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXNUMOF2DPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			memset( &FmPolys[i], 0, sizeof( FMPOLY ) );
 			FmPolys[i].xsize = ( 16.0F * GLOBAL_SCALE );
 			FmPolys[i].ysize = ( 16.0F * GLOBAL_SCALE );
@@ -2599,8 +2681,13 @@ FILE * FmPolyPool::restore( FILE * fp )
 			FmPolys[i].PrevInTPage = INDEX_NONE;
 			FmPolys[i].Prev = INDEX_NONE;
 
-			file_read( &FmPolys[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			i = FmPolys[ i ].Next;
+			if( !save_read_index( fp, Next, MAXNUMOF2DPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			FmPolys[ i ].Next = Next;
+			i = Next;
 		}
 	}
 

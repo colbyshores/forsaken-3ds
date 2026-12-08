@@ -225,7 +225,7 @@ class CountdownClock {
 	void reset_bomb_tag( float Amount );
 	void load_for_level();
 	void save( FILE * fp );
-	void restore( FILE * fp );
+	bool restore( FILE * fp );
 
 	// the game loop and level set-up: does this game run against the clock?
 	bool on() const { return CountDownOn; }

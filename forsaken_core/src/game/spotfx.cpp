@@ -9,6 +9,7 @@
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "data/mload.h"
 #include "game/compobjects.h"
 #include "game/bgobjects.h"
@@ -2337,6 +2338,30 @@ FILE * SpotFXPool::save( FILE * fp )
 	return( fp );
 }
 
+/* A spot effect reference, saved as its slot number or INDEX_NONE. */
+static bool load_spotfx_ref( FILE * fp, SPOTFX * & Dst )
+{
+	int		Slot;
+
+	if( !save_read_slot( fp, Slot, MAXSPOTFX ) )
+		return false;
+	Dst = ( Slot != -1 ) ? &SpotFX[ Slot ] : nullptr;
+	return true;
+}
+
+static int spotfx_slot( const SPOTFX * Item )
+{
+	return Item ? (int) ( Item - SpotFX ) : -1;
+}
+
+static const SaveChains SpotFXChains =
+{
+	MAXSPOTFX, MAXGROUPS,
+	[]( int Slot ) { return spotfx_slot( SpotFX[ Slot ].NextInGroup ); },
+	[]( int Slot ) { return spotfx_slot( SpotFX[ Slot ].PrevInGroup ); },
+	[]( int Slot ) { return (int) SpotFX[ Slot ].Group; },
+};
+
 /*===================================================================
 	Procedure	:	Load SpotFX pool, list links and group lists
 	Input		:	FILE	*	File Pointer
@@ -2346,14 +2371,16 @@ FILE * SpotFXPool::save( FILE * fp )
 FILE * SpotFXPool::restore( FILE * fp )
 {
 	int		i;
-	u_int16_t	TempIndex;
+	u_int16_t	Group;
+	int16_t	SoundFX;
+	int8_t	Primary;
+	int8_t	Secondary;
 	int32_t	TempNumSpotFX;
+	bool		Ok = true;
 
 	if( fp )
 	{
-		file_read( &TempNumSpotFX, sizeof( TempNumSpotFX ), 1, fp );
-
-		if( TempNumSpotFX != NumSpotFX )
+		if( !save_read( fp, TempNumSpotFX ) || ( TempNumSpotFX != NumSpotFX ) )
 		{
 			fclose( fp );
 			return( nullptr );
@@ -2361,38 +2388,39 @@ FILE * SpotFXPool::restore( FILE * fp )
 
 		for( i = 0; i < MAXGROUPS; i++ )
 		{
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFXGroups[ i ] = &SpotFX[ TempIndex ];
-			else SpotFXGroups[ i ] = nullptr;
+			Ok &= load_spotfx_ref( fp, SpotFXGroups[ i ] );
 			file_read( &NumSpotFXPerGroup[ i ], sizeof( u_int16_t ), 1, fp );
 		}
 
-		file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-		if( TempIndex != INDEX_NONE ) FirstSpotFXUsed = &SpotFX[ TempIndex ];
-		else FirstSpotFXUsed = nullptr;
-		file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-		if( TempIndex != INDEX_NONE ) FirstSpotFXFree = &SpotFX[ TempIndex ];
-		else FirstSpotFXFree = nullptr;
+		Ok &= load_spotfx_ref( fp, FirstSpotFXUsed );
+		Ok &= load_spotfx_ref( fp, FirstSpotFXFree );
 
 		for( i = 0; i < NumSpotFX; i++ )
 		{
 			file_read( &SpotFX[ i ].Type, sizeof( u_int16_t ), 1, fp );
 			file_read( &SpotFX[ i ].Flags, sizeof( u_int16_t ), 1, fp );
 			file_read( &SpotFX[ i ].State, sizeof( u_int16_t ), 1, fp );
-			file_read( &SpotFX[ i ].Index, sizeof( u_int16_t ), 1, fp );
-			file_read( &SpotFX[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &SpotFX[ i ].Light, sizeof( u_int16_t ), 1, fp );
-			file_read( &SpotFX[ i ].SoundFX, sizeof( int16_t ), 1, fp );
+			Ok &= save_read( fp, SpotFX[ i ].Index ) && ( SpotFX[ i ].Index == i );
+			if( !save_read( fp, Group ) || ( ( Group != SpotFX[ i ].Group ) && ( Group >= Mloadheader.num_groups ) ) )
+				Ok = false;
+			else
+				SpotFX[ i ].Group = Group;
+			Ok &= save_read_index( fp, SpotFX[ i ].Light, MAXXLIGHTS );
+			/* what it plays and fires is the level's */
+			if( !save_read( fp, SoundFX ) || ( SoundFX != SpotFX[ i ].SoundFX ) )
+				Ok = false;
 			file_read( &SpotFX[ i ].SoundFXVolume, sizeof( float ), 1, fp );
 			file_read( &SpotFX[ i ].SoundFXSpeed, sizeof( float ), 1, fp );
 			file_read( &SpotFX[ i ].SoundFXType, sizeof( int16_t ), 1, fp );
 			file_read( &SpotFX[ i ].SoundFX_ID, sizeof( u_int32_t ), 1, fp );
-			file_read( &SpotFX[ i ].Primary, sizeof( int8_t ), 1, fp );
-			file_read( &SpotFX[ i ].Secondary, sizeof( int8_t ), 1, fp );
+			if( !save_read( fp, Primary ) || ( Primary != SpotFX[ i ].Primary ) )
+				Ok = false;
+			if( !save_read( fp, Secondary ) || ( Secondary != SpotFX[ i ].Secondary ) )
+				Ok = false;
 			file_read( &SpotFX[ i ].Red, sizeof( u_int8_t ), 1, fp );
 			file_read( &SpotFX[ i ].Green, sizeof( u_int8_t ), 1, fp );
 			file_read( &SpotFX[ i ].Blue, sizeof( u_int8_t ), 1, fp );
-			file_read( &SpotFX[ i ].Pos, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, SpotFX[ i ].Pos );
 			file_read( &SpotFX[ i ].DirVector, sizeof( VECTOR ), 1, fp );
 			file_read( &SpotFX[ i ].UpVector, sizeof( VECTOR ), 1, fp );
 			file_read( &SpotFX[ i ].Delay, sizeof( float ), 1, fp );
@@ -2402,24 +2430,45 @@ FILE * SpotFXPool::restore( FILE * fp )
 			file_read( &SpotFX[ i ].TimeInterval, sizeof( float ), 1, fp );
 			file_read( &SpotFX[ i ].GenDelay, sizeof( float ), 1, fp );
 			file_read( &SpotFX[ i ].MaxHeight, sizeof( float ), 1, fp );
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].PrevUsed = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].PrevUsed = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].NextUsed = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].NextUsed = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].PrevFree = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].PrevFree = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].NextFree = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].NextFree = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].PrevInGroup = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].PrevInGroup = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) SpotFX[ i ].NextInGroup = &SpotFX[ TempIndex ];
-			else SpotFX[ i ].NextInGroup = nullptr;
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].PrevUsed );
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].NextUsed );
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].PrevFree );
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].NextFree );
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].PrevInGroup );
+			Ok &= load_spotfx_ref( fp, SpotFX[ i ].NextInGroup );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+		}
+
+		/* The used list and the group chains are walked: they hold the
+		 * level's spot effects, once each, linked both ways. */
+		{
+			SaveListWalk	Used;
+			const SPOTFX *			Newer = nullptr;
+
+			for( const SPOTFX * Item = FirstSpotFXUsed; Item; Item = Item->NextUsed )
+			{
+				int		Index = (int) ( Item - SpotFX );
+
+				if( ( Index >= NumSpotFX ) || !Used.take( Index, MAXSPOTFX ) || ( Item->PrevUsed != Newer ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				Newer = Item;
+			}
+			int		Heads[ MAXGROUPS ];
+
+			for( i = 0; i < MAXGROUPS; i++ )
+				Heads[ i ] = spotfx_slot( SpotFXGroups[ i ] );
+			if( !Ok || !file_read_ok( fp ) || !save_chains_ok( SpotFXChains, Heads, Used ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 		}
 	}
 

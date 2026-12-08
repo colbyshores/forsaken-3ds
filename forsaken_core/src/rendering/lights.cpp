@@ -16,6 +16,7 @@
 #include "rendering/text.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "util/util.h"
 #include "data/mload.h"
 #include "game/camera.h"
@@ -50,6 +51,7 @@ class XLightPool {
 	void      build_visible_list( u_int16_t Group );
 	FILE     *save( FILE * fp );
 	FILE     *restore( FILE * fp );
+	bool      lists_ok() const;
 
 	private:
 	u_int16_t FirstXLightUsed = 0;
@@ -1415,37 +1417,76 @@ FILE * XLightPool::save( FILE * fp )
 	Input		:	FILE	*	File Pointer
 	Output		:	FILE	*	Updated File Pointer
 ===================================================================*/
+/* the slots in use in the last saved game read */
+static SaveListWalk SlotsInUse;
+const SaveListWalk & SavedXLightsInUse( void ) { return SlotsInUse; }
+
+/* A light reference, saved as its slot number or INDEX_NONE. */
+static bool load_light_ref( FILE * fp, XLIGHT * & Dst )
+{
+	int		Slot;
+
+	if( !save_read_slot( fp, Slot, MAXXLIGHTS ) )
+		return false;
+	Dst = ( Slot != -1 ) ? &XLights[ Slot ] : nullptr;
+	return true;
+}
+
+/* The used list (walked by the light update, with the head's back link left
+ * over from the free list) and the visible chain must both end. */
+bool XLightPool::lists_ok() const
+{
+	SaveListWalk &	Used = SlotsInUse = SaveListWalk();
+	SaveListWalk	Visible;
+	u_int16_t					Newer = INDEX_NONE;
+
+	for( u_int16_t i = FirstXLightUsed; i != INDEX_NONE; i = XLights[ i ].Prev )
+	{
+		if( !Used.take( i, MAXXLIGHTS ) || ( ( Newer != INDEX_NONE ) && ( XLights[ i ].Next != Newer ) ) )
+			return false;
+		Newer = i;
+	}
+	for( const XLIGHT * Light = FirstLightVisible; Light; Light = Light->NextVisible )
+	{
+		if( !Visible.take( (int) ( Light - XLights ), MAXXLIGHTS ) )
+			return false;
+	}
+	return true;
+}
+
 FILE * XLightPool::restore( FILE * fp )
 {
 	int		i;
-	u_int16_t	TempIndex;
+	bool	Ok = true;
 
 	if( fp )
 	{
-		file_read( &FirstXLightUsed, sizeof( u_int16_t ), 1, fp );
-		file_read( &FirstXLightFree, sizeof( u_int16_t ), 1, fp );
-		file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-		if( TempIndex != INDEX_NONE ) FirstLightVisible = &XLights[ TempIndex ];
-		else FirstLightVisible = nullptr;
+		Ok &= save_read_index( fp, FirstXLightUsed, MAXXLIGHTS );
+		Ok &= save_read_index( fp, FirstXLightFree, MAXXLIGHTS );
+		Ok &= load_light_ref( fp, FirstLightVisible );
 
 		for( i = 0; i < MAXXLIGHTS; i++ )
 		{
 			file_read( &XLights[ i ].Type, sizeof( int ), 1, fp );
-			file_read( &XLights[ i ].Visible, sizeof( bool ), 1, fp );
+			Ok &= save_read_bool( fp, XLights[ i ].Visible );
 			file_read( &XLights[ i ].r, sizeof( float ), 1, fp );
 			file_read( &XLights[ i ].g, sizeof( float ), 1, fp );
 			file_read( &XLights[ i ].b, sizeof( float ), 1, fp );
 			file_read( &XLights[ i ].Size, sizeof( float ), 1, fp );
 			file_read( &XLights[ i ].SizeCount, sizeof( float ), 1, fp );
 			file_read( &XLights[ i ].CosArc, sizeof( float ), 1, fp );
-			file_read( &XLights[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &XLights[ i ].Prev, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, XLights[ i ].Next, MAXXLIGHTS );
+			Ok &= save_read_index( fp, XLights[ i ].Prev, MAXXLIGHTS );
 			file_read( &XLights[ i ].Pos, sizeof( VECTOR ), 1, fp );
 			file_read( &XLights[ i ].Dir, sizeof( VECTOR ), 1, fp );
-			file_read( &XLights[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) XLights[ i ].NextVisible = &XLights[ TempIndex ];
-			else XLights[ i ].NextVisible = nullptr;
+			Ok &= save_read_index( fp, XLights[ i ].Group, MAXGROUPS );
+			Ok &= load_light_ref( fp, XLights[ i ].NextVisible );
+		}
+
+		if( !Ok || !file_read_ok( fp ) || !lists_ok() )
+		{
+			fclose( fp );
+			return( nullptr );
 		}
 	}
 

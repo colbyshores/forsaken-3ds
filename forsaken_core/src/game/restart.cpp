@@ -3,6 +3,7 @@
 ===================================================================*/
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include <stdio.h>
 
 #include "math/new3d.h"
@@ -135,7 +136,12 @@ FILE * LoadStartRestartPoints( FILE * fp )
 {
 	if( fp )
 	{
-		file_read( &last_start_position, sizeof( u_int16_t ), 1, fp );
+		/* a level without start points keeps 0 */
+		if( !save_read_range( fp, last_start_position, 0, ( num_start_positions ? num_start_positions : 1 ) ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 	}
 
 	return( fp );

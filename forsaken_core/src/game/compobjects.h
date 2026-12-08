@@ -244,6 +244,10 @@ bool CompObjStateSet( COMP_OBJ * Children, int16_t NumChildren, float Time, int1
 void UpdateCompObjFlags( COMP_OBJ * Children, int16_t NumChildren, u_int16_t Flags );
 FILE * SaveAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren );
 FILE * LoadAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren );
+/* For the saved game: drops the components' models that are not theirs
+ * (save_claim). */
+class SaveListWalk;
+void ClaimSavedCompModels( COMP_OBJ * Children, int16_t NumChildren, const SaveListWalk & InUse, SaveListWalk & Claimed );
 
 void GetCompObjColBoundingBox( MATRIX * ParentMatrix, VECTOR * ParentPos,
 						   COMP_OBJ * Children, int16_t NumChildren, float OverallTime, VECTOR * TopLeft,

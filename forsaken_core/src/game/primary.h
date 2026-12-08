@@ -178,6 +178,8 @@ constexpr int OWNER_ENEMY = 2;
 constexpr int OWNER_BGOBJECT = 3;
 constexpr int OWNER_MINE = 4;
 constexpr int OWNER_MODELSPOTFX = 5;
+/* For the saved game: Owner is a slot of the pool OwnerType names. */
+bool SavedOwnerOk( u_int16_t OwnerType, u_int16_t Owner );
 
 constexpr int COLPERS_Forsaken = 0; // Forsaken Collision ( shooter Perspective )
 constexpr int COLPERS_Descent = 1; // Descent Collision ( target Perspective )

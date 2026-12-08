@@ -18,6 +18,7 @@
 #include "game/ships.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "ui/title.h"
 #include "rendering/text.h"
 #include "rendering/screenpolys.h"
@@ -1094,9 +1095,11 @@ FILE *	HudText::restore( FILE * fp )
 	u_int16_t TempNumOfTextMessages = 0;
 
 
-	file_read( &TempNumOfTextMessages, sizeof( NumOfTextMessages ), 1, fp );
-	if( TempNumOfTextMessages != NumOfTextMessages )
+	if( !save_read( fp, TempNumOfTextMessages ) || ( TempNumOfTextMessages != NumOfTextMessages ) )
+	{
+		fclose( fp );
 		return nullptr;
+	}
 
 	file_read( &TextActivatedOrder, sizeof( TextActivatedOrder ), 1, fp );
 	file_read( &CurrentTextActivated, sizeof( CurrentTextActivated ), 1, fp );

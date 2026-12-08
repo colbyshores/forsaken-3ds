@@ -27,6 +27,18 @@
  * InGameLoad returns false when a read runs past the end of the file (it
  * checks between modules) or a module's loader fails; the level has then
  * been partly restored, and oct2.cpp starts it again from the beginning.
+ *
+ * A save can be cut short or damaged anywhere, so every Load* routine reads
+ * each index, count and list link through data/save_check.h: nothing out of
+ * range reaches the game, every list it will walk is checked to end, and the
+ * enemy and background object lists, which the restart's teardown walks, are
+ * linked only once their section has passed. Positions and speeds must be
+ * within SAVE_COORD_LIMIT. Once all sections are read, the effects holders
+ * kill (polys, face-me polys, lights, models) are checked against the slots
+ * in use (claim_saved_effects). Other references that are in range but name
+ * the wrong slot, such as a missile's target, are taken as they are. New
+ * saved fields that are used as an index or drive a loop need the same
+ * treatment.
  * InGameSave writes saveNN.TMP and renames it over saveNN.SAV when complete.
  */
 
@@ -46,6 +58,7 @@
 #include "game/object.h"
 #include "net/networking.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "game/triggers.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
@@ -125,6 +138,126 @@ static bool load_ok( FILE * fp )
    level was restarted, so the restarted level can say so (oct2.cpp
    STATUS_PostStartingSinglePlayer). */
 SavedGames SaveGames;
+
+/* Bullets, pickups and the objects of the level hold face-me polys, polys,
+ * dynamic lights and models by number, and kill them when they go. The
+ * numbers come from other sections than the slots they name, so once all are
+ * read each is checked: killing a slot that is not in use breaks its pool
+ * (a free face-me poly has no texture; a free model or light is put on its
+ * free list twice). save_claim drops such a number, and one that an earlier
+ * holder has; a good save has neither. */
+struct SaveClaims
+{
+	SaveListWalk	Polys;
+	SaveListWalk	FmPolys;
+	SaveListWalk	XLights;
+	SaveListWalk	Models;
+};
+
+/* A bullet walks Num links of the used list from First, reading each link
+ * before testing it: the count is cut to the links that are the bullet's. */
+static void claim_poly_chain( u_int16_t & First, int16_t & Num, SaveClaims & Claims )
+{
+	int16_t		Links = 0;
+
+	if( !Num )
+	{
+		save_claim( First, SavedPolysInUse(), Claims.Polys, MAXPOLYS );
+		return;
+	}
+	for( u_int16_t i = First; ( Links < Num ) && SavedPolysInUse().taken( i ) && Claims.Polys.take( i, MAXPOLYS ); i = Polys[ i ].Prev )
+		Links++;
+	Num = Links;
+	if( !Links )
+		First = INDEX_NONE;
+}
+
+static void claim_fmpoly_chain( u_int16_t & First, int16_t & Num, SaveClaims & Claims )
+{
+	int16_t		Links = 0;
+
+	if( !Num )
+	{
+		save_claim( First, SavedFmPolysInUse(), Claims.FmPolys, MAXNUMOF2DPOLYS );
+		return;
+	}
+	for( u_int16_t i = First; ( Links < Num ) && SavedFmPolysInUse().taken( i ) && Claims.FmPolys.take( i, MAXNUMOF2DPOLYS ); i = FmPolys[ i ].Prev )
+		Links++;
+	Num = Links;
+	if( !Links )
+		First = INDEX_NONE;
+}
+
+static void claim_model( u_int16_t & Model, SaveClaims & Claims )
+{
+	save_claim( Model, SavedModelsInUse(), Claims.Models, MAXNUMOFMODELS );
+}
+
+static void claim_light( u_int16_t & Light, SaveClaims & Claims )
+{
+	save_claim( Light, SavedXLightsInUse(), Claims.XLights, MAXXLIGHTS );
+}
+
+static void claim_saved_effects( void )
+{
+	static SaveClaims	Claims;
+	int					i;
+	int					Orb;
+
+	Claims = SaveClaims();
+
+	for( i = 0; i < MAXPRIMARYWEAPONBULLETS; i++ )
+	{
+		if( PrimBulls[ i ].Used )
+		{
+			claim_poly_chain( PrimBulls[ i ].poly, PrimBulls[ i ].numpolys, Claims );
+			claim_fmpoly_chain( PrimBulls[ i ].fmpoly, PrimBulls[ i ].numfmpolys, Claims );
+			claim_light( PrimBulls[ i ].light, Claims );
+			PrimBulls[ i ].line = INDEX_NONE;	// lines are not saved
+		}
+	}
+	for( i = 0; i < MAXSECONDARYWEAPONBULLETS; i++ )
+	{
+		if( SecBulls[ i ].Used )
+		{
+			claim_poly_chain( SecBulls[ i ].poly, SecBulls[ i ].numpolys, Claims );
+			claim_fmpoly_chain( SecBulls[ i ].fmpoly, SecBulls[ i ].numfmpolys, Claims );
+			claim_light( SecBulls[ i ].light, Claims );
+			claim_model( SecBulls[ i ].ModelIndex, Claims );
+		}
+	}
+	for( i = 0; i < MAXPICKUPS; i++ )
+	{
+		if( Pickups[ i ].Type != INDEX_NONE )
+		{
+			save_claim( Pickups[ i ].Fmpoly, SavedFmPolysInUse(), Claims.FmPolys, MAXNUMOF2DPOLYS );
+			claim_light( Pickups[ i ].Light, Claims );
+			claim_model( Pickups[ i ].ModelNum, Claims );
+		}
+	}
+	/* only the living: a dead enemy kills nothing */
+	for( ENEMY * Enemy = FirstEnemyUsed; Enemy; Enemy = Enemy->NextUsed )
+	{
+		claim_model( Enemy->ModelIndex, Claims );
+		ClaimSavedCompModels( Enemy->Object.Components, 1, SavedModelsInUse(), Claims.Models );
+	}
+	for( BGOBJECT * Object = FirstBGObjectUsed; Object; Object = Object->NextUsed )
+	{
+		claim_model( Object->ModelIndex, Claims );
+		ClaimSavedCompModels( Object->Children, Object->NumChildren, SavedModelsInUse(), Claims.Models );
+	}
+	for( i = 0; i <= MAX_PLAYERS; i++ )
+	{
+		if( ( i != WhoIAm ) && ( i != MAX_PLAYERS ) )
+			continue;
+		claim_model( Ships[ i ].ModelNum, Claims );
+		for( Orb = 0; Orb < MAXMULTIPLES; Orb++ )
+			claim_model( Ships[ i ].OrbModels[ Orb ], Claims );
+		ClaimSavedCompModels( Ships[ i ].Object.Components, 1, SavedModelsInUse(), Claims.Models );
+		claim_light( Ships[ i ].Object.light, Claims );
+	}
+	ClaimSavedRTLights( SavedXLightsInUse(), Claims.XLights );
+}
 
 bool PreInGameLoad( MENUITEM * /*MenuItem*/ )
 {
@@ -314,6 +447,7 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 		fp = LoadFmPolys( fp );
 		if( !load_ok( fp ) ) return false;
 
+
 		DebugPrintf( "Loading SpotFX\n" );
 
 		fp = LoadAllSpotFX( fp );
@@ -324,8 +458,10 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 		fp = LoadAllText( fp );
 		if( !load_ok( fp ) ) return false;
 
-		file_read( &CheatFlags.Cheated, sizeof( bool ), 1, fp );
+		save_read_bool( fp, CheatFlags.Cheated );
 		if( !load_ok( fp ) ) return false;
+
+		claim_saved_effects();
 
 		DebugPrintf( "Loaded OK\n" );
 		fclose( fp );

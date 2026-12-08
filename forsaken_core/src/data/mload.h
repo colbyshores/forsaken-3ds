@@ -153,6 +153,7 @@ struct ANIMDATA {
 	TEXTUREANIMINFOINDEX * TAnimInfoIndex;
 	u_int16_t	num_animations;
 	u_int16_t * AnimSeq[MAXANIMSEQS];
+	u_int16_t	AnimSeqLen[MAXANIMSEQS];	// words in each AnimSeq
 };
 
 

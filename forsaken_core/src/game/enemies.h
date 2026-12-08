@@ -41,10 +41,13 @@ constexpr int MAXGUNSPERENEMY = 5;
 /*===================================================================
 	Structures
 ===================================================================*/
+/* a gun's muzzles; FirePosCount and a bullet's FirePoint number them */
+constexpr int MAXFIREPOINTS = 6;
+
 struct FIREPOS {
 	int16_t	NumPoints;
-	VECTOR	Points[ 6 ];
-	VECTOR	Dir[ 6 ];
+	VECTOR	Points[ MAXFIREPOINTS ];
+	VECTOR	Dir[ MAXFIREPOINTS ];
 };
 
 constexpr auto ENEMY_TAUNT_PAUSE = 600.0F;
