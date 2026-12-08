@@ -10,6 +10,7 @@
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "data/mload.h"
 #include "game/compobjects.h"
 #include "game/bgobjects.h"
@@ -2026,11 +2027,15 @@ FILE * SaveAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren )
 FILE * LoadAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren )
 {
 	int16_t	Count;
+	u_int16_t	Model;
+	bool		Ok = true;
 
 	if( Children )
 	{
 		for( Count = 0; Count < NumChildren; Count++ )
 		{
+			Model = Children->ModelIndex;	// the level's: its frames are checked below
+
 			file_read( &Children->Flags, sizeof( int16_t ), 1, fp );
 			file_read( &Children->ID, sizeof( int16_t ), 1, fp );
 			file_read( &Children->DisplayPos, sizeof( VECTOR ), 1, fp );
@@ -2055,15 +2060,28 @@ FILE * LoadAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren )
 			file_read( &Children->OldDisplayPos, sizeof( VECTOR ), 1, fp );
 			file_read( &Children->OldDisplayMatrix, sizeof( MATRIX ), 1, fp );
 			file_read( &Children->OldInvDisplayMatrix, sizeof( MATRIX ), 1, fp );
-			file_read( &Children->UserControl, sizeof( bool ), 1, fp );
+			Ok &= save_read_bool( fp, Children->UserControl );
 			file_read( &Children->UserAxis, sizeof( VECTOR ), 1, fp );
 			file_read( &Children->UserAxisPoint, sizeof( VECTOR ), 1, fp );
 			file_read( &Children->UserAngle, sizeof( float ), 1, fp );
-			file_read( &Children->ModelIndex, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, Children->ModelIndex, MAXNUMOFMODELS );
+
+			/* the frames are copied into the component's model */
+			if( ( Model < MAXNUMOFMODELS ) &&
+				!( SavedModelFrameOk( Models[ Model ].ModelNum, Children->Frame ) &&
+				   SavedModelFrameOk( Models[ Model ].ModelNum, Children->InterpFrame ) ) )
+			{
+				Children->Frame = 0;
+				Children->InterpFrame = 0;
+				Ok = false;
+			}
+			if( !Ok || !file_read_ok( fp ) )
+				return( nullptr );
 
 			if( Children->NumChildren )
 			{
-				fp = LoadAllCompObj( fp, Children->Children, Children->NumChildren );
+				if( !LoadAllCompObj( fp, Children->Children, Children->NumChildren ) )
+					return( nullptr );
 			}
 
 			Children++;

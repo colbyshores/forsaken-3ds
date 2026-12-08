@@ -10,6 +10,7 @@
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "data/mload.h"
 #include "game/compobjects.h"
 #include "game/bgobjects.h"
@@ -2724,7 +2725,11 @@ FILE * BGObjectState::restore( FILE * fp )
 
 			if( NumChildren )
 			{
-				fp = LoadAllCompObj( fp, BGObjects[ i ].Children, BGObjects[ i ].NumChildren );
+				if( !LoadAllCompObj( fp, BGObjects[ i ].Children, BGObjects[ i ].NumChildren ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
 			}
 			else
 			{

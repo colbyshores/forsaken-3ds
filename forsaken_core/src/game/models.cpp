@@ -61,6 +61,7 @@ int16_t	NextNewModel = -1;
  * outlives ReleaseView: level teardown still reads it). It replaced a
  * MAXMODELHEADERS-sized static array to give back ~6 MB of BSS. */
 MXLOADHEADER *ModelHeaders = nullptr;
+static int NumModelHeaders = 0;
 
 constexpr auto RETAIN_POLYS = true;
 constexpr auto DISCARD_POLYS = false;
@@ -586,6 +587,18 @@ void ModelPool::once_only_init()
 	Input		:	MODELNAME	*		Current Model Name
 	Output		:	bool				true/false
 ===================================================================*/
+bool SavedModelOk( u_int16_t ModelNum )
+{
+	return ModelNum < NumModelHeaders;
+}
+
+bool SavedModelFrameOk( u_int16_t ModelNum, int16_t Frame )
+{
+	if( !SavedModelOk( ModelNum ) || !ModelNames[ ModelNum ].DoIMorph || ( MxaModelHeaders[ ModelNum ].num_frames <= 1 ) )
+		return true;
+	return ( Frame >= 0 ) && ( Frame < MxaModelHeaders[ ModelNum ].num_frames );
+}
+
 bool PreInitModel( MODELNAME *NamePnt )
 {
 	int			i;
@@ -626,6 +639,7 @@ bool PreInitModel( MODELNAME *NamePnt )
 		}
 		count = max_idx + 1;
 		if (count == 0) count = 1; /* defensive: never alloc 0 */
+		NumModelHeaders = 0;
 		ModelHeaders    = (MXLOADHEADER *)  calloc(count, sizeof(MXLOADHEADER));
 		MxaModelHeaders = (MXALOADHEADER *) calloc(count, sizeof(MXALOADHEADER));
 		if (!ModelHeaders || !MxaModelHeaders)
@@ -634,6 +648,7 @@ bool PreInitModel( MODELNAME *NamePnt )
 			free(MxaModelHeaders); MxaModelHeaders = nullptr;
 			return false;
 		}
+		NumModelHeaders = count;
 	}
 
 	for( i = 0 ; i < MAXMODELHEADERS ; i++ )

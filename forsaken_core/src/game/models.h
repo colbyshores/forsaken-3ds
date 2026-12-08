@@ -571,6 +571,10 @@ struct MODELNAME{
 
 void OnceOnlyInitModel( void );
 bool PreInitModel( MODELNAME * ModelNames );
+/* For the saved game: ModelNum has a header in this level, and Frame is one
+ * of that model's frames (true for a model that does not morph). */
+bool SavedModelOk( u_int16_t ModelNum );
+bool SavedModelFrameOk( u_int16_t ModelNum, int16_t Frame );
 bool InitModel( MODELNAME * ModelNames);
 bool ModelDisp( u_int16_t group, MODELNAME * NamePnt  );
 void ProcessModels( void );

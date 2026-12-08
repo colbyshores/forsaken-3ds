@@ -1,10 +1,12 @@
 /* enemies.cpp -- enemy types, spawning, AI dispatch and movement; see enemies.h. */
 #include <stdio.h>
+#include <stddef.h>
 #include "game/debugview.h"
 #include <math.h>
 
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/mload.h"
@@ -9468,6 +9470,55 @@ bool EnemyPool::save( FILE * fp )
 
 	return true;
 }
+/* The longest animation sequence table (the turrets', Boss_Ramqan's):
+ * Object.CurAnimSeq indexes the object's, and -1 is none. */
+constexpr int MAXSAVEDANIMSEQS = 5;
+
+/* A reference saved as an int slot number or -1, restored as a pointer. */
+static bool load_enemy_ref( FILE * fp, ENEMY * & Dst )
+{
+	int		e;
+
+	if( !save_read_int_slot( fp, e, MAXENEMIES ) )
+		return false;
+	Dst = ( e != -1 ) ? &Enemies[ e ] : nullptr;
+	return true;
+}
+
+static bool load_ship_ref( FILE * fp, void * & Dst )
+{
+	int		e;
+
+	if( !save_read_int_slot( fp, e, MAX_PLAYERS + 1 ) )
+		return false;
+	Dst = ( e != -1 ) ? &Ships[ e ] : nullptr;
+	return true;
+}
+
+static int level_nodes( void )
+{
+	return NodeNetworkHeader.State ? NodeNetworkHeader.NumOfNodes : 0;
+}
+
+/* A node of the level's network by number, or -1 for none. A ship can still
+ * point at a node of an earlier level, which Object_Save writes as whatever
+ * that memory holds, so for a ship a number the level has not got means no
+ * node; an enemy is made with its level, so its save is refused. */
+static bool load_object_node( FILE * fp, void * & Node, bool Ship )
+{
+	int		e;
+
+	if( !save_read( fp, e ) )
+		return false;
+	if( ( e >= 0 ) && ( e < level_nodes() ) )
+		Node = NodeNetworkHeader.FirstNode + e;
+	else if( ( e == -1 ) || Ship )
+		Node = nullptr;
+	else
+		return false;
+	return true;
+}
+
 /*===================================================================
 	Procedure	:		Enemy Load...
 	Input		:		FILE * fp
@@ -9921,32 +9972,45 @@ bool Gun_Save( BYTE HowManyGuns , GUNOBJECT * GO , FILE * fp )
 	Procedure	:		Object Load...
 	Input		:		FILE * fp , OBJECT * Obj
 	Output		:		bool true/false
+	Notes		:		Obj is the object the level made, which the save is
+						read over: its type and guns are the level's, and the
+						file may only differ from them as play can.
 ===================================================================*/
 bool Object_Load( FILE * fp , OBJECT * Obj )
 {
-	int e;
+	u_int16_t	Type;
+	u_int16_t	Group;
 	int16_t	NumChildren;
+	BYTE		HowManyGuns;
+	bool		Ship;
+	bool		Ok = true;
 
 	file_read( &Obj->Flags, sizeof( Obj->Flags ), 1, fp );
-	file_read( &Obj->Type, sizeof( Obj->Type ), 1, fp );
 
-	file_read( &e, sizeof( e ), 1, fp );
-	if( Obj->Type == OBJECT_TYPE_ENEMY )
+	if( !save_read( fp, Type ) || ( Type != Obj->Type ) )
 	{
-		Obj->ID = &Enemies[e];
-	}else if( Obj->Type == OBJECT_TYPE_SHIP ){
-
-		Obj->ID = &Ships[e];
-	}else
-	{
-		DebugPrintf( "LoadShips() Unknown Type %d, ID %d\n", Obj->Type, e );
+		DebugPrintf( "Object_Load() Wrong object type\n" );
 		return false;
 	}
+	Ship = ( Type == OBJECT_TYPE_SHIP );
+
+	/* -1: an object Object_Save found no owner for (an enemy slot the
+	 * level never used, the death camera's ship) */
+	if( Ship )
+		Ok &= load_ship_ref( fp, Obj->ID );
+	else
+	{
+		ENEMY *	Owner = nullptr;
+
+		Ok &= load_enemy_ref( fp, Owner );
+		Obj->ID = Owner;
+	}
+
 	file_read( &Obj->AI_Mode, sizeof( Obj->AI_Mode ), 1, fp );
 	file_read( &Obj->Mode, sizeof( Obj->Mode ), 1, fp );
 	file_read( &Obj->ControlType, sizeof( Obj->ControlType ), 1, fp );
 
-	file_read( &Obj->Pos, sizeof( Obj->Pos ), 1, fp );
+	Ok &= save_read_coord( fp, Obj->Pos );
 	file_read( &Obj->Quat, sizeof( Obj->Quat ), 1, fp );
 	file_read( &Obj->Bank, sizeof( Obj->Bank ), 1, fp );
 	file_read( &Obj->Mat, sizeof( Obj->Mat ), 1, fp );
@@ -9956,41 +10020,38 @@ bool Object_Load( FILE * fp , OBJECT * Obj )
 	MatrixTranspose( &Obj->Mat, &Obj->InvMat );
 	MatrixTranspose( &Obj->FinalMat, &Obj->FinalInvMat );
 
-	file_read( &Obj->Group, sizeof( Obj->Group ), 1, fp );
-	file_read( &Obj->Speed, sizeof( Obj->Speed ), 1, fp );
+	/* The death camera's ship is not set up by a level, so it can still
+	 * hold a group of an earlier one. */
+	if( !save_read( fp, Group ) ||
+		( ( Group != Obj->Group ) && ( Group >= ( ( Obj == &Ships[ MAX_PLAYERS ].Object ) ? MAXGROUPS : Mloadheader.num_groups ) ) ) )
+		return false;
+	Obj->Group = Group;
+	Ok &= save_read_coord( fp, Obj->Speed );
 	file_read( &Obj->Angle, sizeof( Obj->Angle ), 1, fp );
 	file_read( &Obj->CruiseControl, sizeof( Obj->CruiseControl ), 1, fp );
 	file_read( &Obj->Shield, sizeof( Obj->Shield ), 1, fp );
 	file_read( &Obj->Hull, sizeof( Obj->Hull ), 1, fp );
 	file_read( &Obj->Energy, sizeof( Obj->Energy ), 1, fp );
-	file_read( &Obj->PowerLevel, sizeof( Obj->PowerLevel ), 1, fp );
-	file_read( &Obj->ExternalForce, sizeof( Obj->ExternalForce ), 1, fp );
-	file_read( &Obj->InternalForce, sizeof( Obj->InternalForce ), 1, fp );
+	Ok &= save_read_range( fp, Obj->PowerLevel, 0, MAXPOWERLEVELS );
+	Ok &= save_read_coord( fp, Obj->ExternalForce );
+	Ok &= save_read_coord( fp, Obj->InternalForce );
 	file_read( &Obj->RotationForce, sizeof( Obj->RotationForce ), 1, fp );
 	file_read( &Obj->Autolevel, sizeof( Obj->Autolevel ), 1, fp );
 	file_read( &Obj->BobCount, sizeof( Obj->BobCount ), 1, fp );
 	file_read( &Obj->LastBob, sizeof( Obj->LastBob ), 1, fp );
-	file_read( &Obj->light, sizeof( Obj->light ), 1, fp );
+	Ok &= save_read_index( fp, Obj->light, MAXXLIGHTS );
 	file_read( &Obj->Noise, sizeof( Obj->Noise ), 1, fp );
 	file_read( &Obj->NodeNetwork, sizeof( Obj->NodeNetwork ), 1, fp );
 
 
-	file_read( &e, sizeof( e ), 1, fp );
-	if( e == -1 )
-	{
-		Obj->NearestNode = nullptr;
-	}else{
-		Obj->NearestNode = NodeNetworkHeader.FirstNode + e;
-	}
-	file_read( &e, sizeof( e ), 1, fp );
-	if( e == -1 )
-	{
-		Obj->LastNearestNode = nullptr;
-	}else{
-		Obj->LastNearestNode = NodeNetworkHeader.FirstNode + e;
-	}
+	Ok &= load_object_node( fp, Obj->NearestNode, Ship );
+	Ok &= load_object_node( fp, Obj->LastNearestNode, Ship );
 
-	file_read( &Obj->HowManyGuns, sizeof( Obj->HowManyGuns ), 1, fp );
+	/* none (the object died), or as many as the level gave it */
+	if( !save_read( fp, HowManyGuns ) ||
+		( HowManyGuns && ( ( HowManyGuns != Obj->HowManyGuns ) || !Obj->FirstGun ) ) )
+		return false;
+	Obj->HowManyGuns = HowManyGuns;
 
 	if( Obj->HowManyGuns )
 	{
@@ -10008,29 +10069,24 @@ bool Object_Load( FILE * fp , OBJECT * Obj )
 	file_read( &Obj->TopLeft, sizeof( Obj->TopLeft ), 1, fp );
 	file_read( &Obj->BottomRight, sizeof( Obj->BottomRight ), 1, fp );
 
-	file_read( &Obj->CurAnimSeq, sizeof( Obj->CurAnimSeq ), 1, fp );
-	file_read( &Obj->Animating, sizeof( Obj->Animating ), 1, fp );
+	Ok &= save_read_range( fp, Obj->CurAnimSeq, -1, MAXSAVEDANIMSEQS );
+	Ok &= save_read_bool( fp, Obj->Animating );
 
-	file_read( &NumChildren, sizeof( NumChildren ), 1, fp );
+	/* The components are the level's: a save has them or, for an object
+	 * that died, has none. */
+	if( !save_read( fp, NumChildren ) || ( NumChildren && ( ( NumChildren != 1 ) || !Obj->Components ) ) )
+		return false;
 
 	if( NumChildren )
 	{
-		fp = LoadAllCompObj( fp, Obj->Components, 1 );
-	}
-	else
-	{
-		if( Obj->Components && NumChildren )
-		{
-			FreeCompObjChildren( Obj->Components, 1 );
-			free( Obj->Components );
-			Obj->Components = nullptr;
-		}
+		if( !LoadAllCompObj( fp, Obj->Components, 1 ) )
+			return false;
 	}
 
 	file_read( &Obj->Red, sizeof( Obj->Red ), 1, fp );
 	file_read( &Obj->Green, sizeof( Obj->Green ), 1, fp );
 	file_read( &Obj->Blue, sizeof( Obj->Blue ), 1, fp );
-	return true;
+	return Ok && file_read_ok( fp );
 }
 
 /*===================================================================
@@ -10041,6 +10097,8 @@ bool Object_Load( FILE * fp , OBJECT * Obj )
 bool Gun_Load( BYTE HowManyGuns , GUNOBJECT * GO , FILE * fp )
 {
 	int i;
+	int16_t	GunNum;
+	bool	Ok = true;
 
 	for( i = 0 ; i < HowManyGuns ; i++ )
 	{
@@ -10049,18 +10107,20 @@ bool Gun_Load( BYTE HowManyGuns , GUNOBJECT * GO , FILE * fp )
 		file_read( &GO->AI_Angle, sizeof( GO->AI_Angle ), 1, fp );
 		file_read( &GO->Mat, sizeof( GO->Mat ), 1, fp );
 		MatrixTranspose( &GO->Mat, &GO->InvMat );
-		file_read( &GO->Dir, sizeof( GO->Dir ), 1, fp );
+		/* GunRotation steps a free gun's angles back into -180..180 */
+		Ok &= save_read_coord( fp, GO->Dir );
 		file_read( &GO->FirePos, sizeof( GO->FirePos ), 1, fp );
-		file_read( &GO->FirePosCount, sizeof( GO->FirePosCount ), 1, fp );
-		file_read( &GO->Angle, sizeof( GO->Angle ), 1, fp );
+		Ok &= save_read_range( fp, GO->FirePosCount, 0, MAXFIREPOINTS );
+		Ok &= save_read_coord( fp, GO->Angle );
 		file_read( &GO->BurstTime, sizeof( GO->BurstTime ), 1, fp );
 		file_read( &GO->BurstCount, sizeof( GO->BurstCount ), 1, fp );
 		file_read( &GO->ReloadTime, sizeof( GO->ReloadTime ), 1, fp );
 		file_read( &GO->BurstStartSign, sizeof( GO->BurstStartSign ), 1, fp );
-		file_read( &GO->GunNum, sizeof( GO->GunNum ), 1, fp );
+		/* which turret components the gun turns: the level's */
+		Ok &= save_read( fp, GunNum ) && ( GunNum == GO->GunNum );
 		GO++;
 	}
-	return true;
+	return Ok && file_read_ok( fp );
 }
 
 int EnemyPool::Exogenon_Num_StartPos = 0;
