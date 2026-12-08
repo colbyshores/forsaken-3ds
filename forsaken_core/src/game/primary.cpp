@@ -3,6 +3,7 @@
 #include "game/debugview.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 
 #include "math/new3d.h"
 #include "math/quat.h"
@@ -9195,6 +9196,26 @@ FILE * PrimaryWeapons::save( FILE * fp )
 	return( fp );
 }
 
+bool SavedOwnerOk( u_int16_t OwnerType, u_int16_t Owner )
+{
+	switch( OwnerType )
+	{
+	case OWNER_NOBODY:
+	case OWNER_SHIP:
+		return Owner <= MAX_PLAYERS;
+	case OWNER_ENEMY:
+		return Owner < MAXENEMIES;
+	case OWNER_BGOBJECT:
+		return Owner < MAXBGOBJECTS;
+	case OWNER_MINE:
+		return Owner < MAXSECONDARYWEAPONBULLETS;
+	case OWNER_MODELSPOTFX:
+		return Owner < MAXNUMOFMODELS;
+	default:
+		return false;
+	}
+}
+
 /*===================================================================
 	Procedure	:	Load PrimBulls Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -9204,6 +9225,13 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 {
 	u_int16_t	i;
 	u_int16_t	TempIndex;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	u_int16_t	OwnerType;
+	u_int16_t	Owner;
+	bool		Ok = true;
+	SaveListWalk	Used;
+	SaveListWalk	Free;
 
 	if( fp )
 	{
@@ -9212,8 +9240,8 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 			file_read( &PrimaryWeaponsGot[ i ], sizeof( int16_t ), 1, fp );
 		}
 
-		file_read( &FirstPrimBullUsed, sizeof( FirstPrimBullUsed ), 1, fp );
-		file_read( &FirstPrimBullFree, sizeof( FirstPrimBullFree ), 1, fp );
+		Ok &= save_read_index( fp, FirstPrimBullUsed, MAXPRIMARYWEAPONBULLETS );
+		Ok &= save_read_index( fp, FirstPrimBullFree, MAXPRIMARYWEAPONBULLETS );
 		file_read( &PrimaryFireDelay, sizeof( PrimaryFireDelay ), 1, fp );
 		file_read( &OrbitFireDelay, sizeof( OrbitFireDelay ), 1, fp );
 		file_read( &GeneralAmmo, sizeof( GeneralAmmo ), 1, fp );
@@ -9227,55 +9255,75 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 		file_read( &PowerLevel, sizeof( PowerLevel ), 1, fp );
 		file_read( &Toggle, sizeof( Toggle ), 1, fp );
 		file_read( &GlobalPrimBullsID, sizeof( GlobalPrimBullsID ), 1, fp );
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		i = FirstPrimBullUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &PrimBulls[ i ].Used, sizeof( bool ), 1, fp );
-			file_read( &PrimBulls[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].Prev, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].Type, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].OwnerType, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].Owner, sizeof( u_int16_t ), 1, fp );
-
-			file_read( &TempIndex, sizeof( TempIndex ), 1, fp );
-			if( TempIndex != INDEX_NONE )
+			if( !Used.take( i, MAXPRIMARYWEAPONBULLETS ) )
 			{
-				PrimBulls[ i ].EnemyGun = ( Enemies[ PrimBulls[ i ].Owner ].Object.FirstGun + TempIndex );
+				fclose( fp );
+				return( nullptr );
 			}
-			else
+			Ok &= save_read_bool( fp, PrimBulls[ i ].Used );
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, PrimBulls[ i ].Next, MAXPRIMARYWEAPONBULLETS );
+			Ok &= ( Newer == INDEX_NONE ) || ( PrimBulls[ i ].Next == Newer );
+			Ok &= save_read_index( fp, PrimBulls[ i ].Prev, MAXPRIMARYWEAPONBULLETS );
+			file_read( &PrimBulls[ i ].Type, sizeof( u_int16_t ), 1, fp );
+			if( !save_read( fp, OwnerType ) || !save_read( fp, Owner ) || !SavedOwnerOk( OwnerType, Owner ) ||
+				!save_read( fp, TempIndex ) )
 			{
-				PrimBulls[ i ].EnemyGun = nullptr;
+				fclose( fp );
+				return( nullptr );
+			}
+			PrimBulls[ i ].OwnerType = OwnerType;
+			PrimBulls[ i ].Owner = Owner;
+
+			/* Only an enemy's bullet has a gun, and a dead enemy has none
+			 * left: what the save holds for one is from a freed gun. */
+			PrimBulls[ i ].EnemyGun = nullptr;
+			if( ( OwnerType == OWNER_ENEMY ) && ( TempIndex != INDEX_NONE ) && Enemies[ Owner ].Object.HowManyGuns )
+			{
+				if( TempIndex < Enemies[ Owner ].Object.HowManyGuns )
+					PrimBulls[ i ].EnemyGun = ( Enemies[ Owner ].Object.FirstGun + TempIndex );
+				else
+					Ok = false;
 			}
 
 			file_read( &PrimBulls[ i ].ID, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].Weapon, sizeof( int8_t ), 1, fp );
-			file_read( &PrimBulls[ i ].PowerLevel, sizeof( int16_t ), 1, fp );
+			Ok &= save_read_range( fp, PrimBulls[ i ].Weapon, 0, TOTALPRIMARYWEAPONS );
+			Ok &= save_read_range( fp, PrimBulls[ i ].PowerLevel, 0, MAXPOWERLEVELS );
 			file_read( &PrimBulls[ i ].TrojPower, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].LifeCount, sizeof( float ), 1, fp );
-			file_read( &PrimBulls[ i ].Speed, sizeof( float ), 1, fp );
+			Ok &= save_read_float( fp, PrimBulls[ i ].Speed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
 			file_read( &PrimBulls[ i ].ColRadius, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].ColType, sizeof( u_int16_t ), 1, fp );
 			file_read( &PrimBulls[ i ].Offset, sizeof( VECTOR ), 1, fp );
-			file_read( &PrimBulls[ i ].Pos, sizeof( VECTOR ), 1, fp );
-			file_read( &PrimBulls[ i ].Dir, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, PrimBulls[ i ].Pos );
+			Ok &= save_read_coord( fp, PrimBulls[ i ].Dir );
 			file_read( &PrimBulls[ i ].LocalDir, sizeof( VECTOR ), 1, fp );
 			file_read( &PrimBulls[ i ].UpVector, sizeof( VECTOR ), 1, fp );
-			file_read( &PrimBulls[ i ].ColStart, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, PrimBulls[ i ].ColStart );
 			file_read( &PrimBulls[ i ].ColDist, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].ColFlag, sizeof( u_int16_t ), 1, fp );
 			file_read( &PrimBulls[ i ].ColPoint, sizeof( VERT ), 1, fp );
 			file_read( &PrimBulls[ i ].ColPointNormal, sizeof( NORMAL ), 1, fp );
-			file_read( &PrimBulls[ i ].ColGroup, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].GroupImIn, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, PrimBulls[ i ].ColGroup, MAXGROUPS );
+			Ok &= save_read_index( fp, PrimBulls[ i ].GroupImIn, Mloadheader.num_groups );
 			file_read( &PrimBulls[ i ].Mat, sizeof( MATRIX ), 1, fp );
-			file_read( &PrimBulls[ i ].line, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].fmpoly, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].numfmpolys, sizeof( int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].poly, sizeof( u_int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].numpolys, sizeof( int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].light, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, PrimBulls[ i ].line, MAXLINES );
+			Ok &= save_read_index( fp, PrimBulls[ i ].fmpoly, MAXNUMOF2DPOLYS );
+			Ok &= save_read_range( fp, PrimBulls[ i ].numfmpolys, 0, MAXNUMOF2DPOLYS + 1 );
+			Ok &= save_read_index( fp, PrimBulls[ i ].poly, MAXPOLYS );
+			Ok &= save_read_range( fp, PrimBulls[ i ].numpolys, 0, MAXPOLYS + 1 );
+			Ok &= save_read_index( fp, PrimBulls[ i ].light, MAXXLIGHTS );
 			file_read( &PrimBulls[ i ].lightsize, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].r, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].g, sizeof( float ), 1, fp );
@@ -9283,8 +9331,14 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 			file_read( &PrimBulls[ i ].Bounces, sizeof( u_int16_t ), 1, fp );
 			file_read( &PrimBulls[ i ].TimeInterval, sizeof( float ), 1, fp );
 			file_read( &PrimBulls[ i ].TimeCount, sizeof( float ), 1, fp );
-			file_read( &PrimBulls[ i ].FirePoint, sizeof( int16_t ), 1, fp );
-			file_read( &PrimBulls[ i ].SpotFX, sizeof( int16_t ), 1, fp );
+			Ok &= save_read_range( fp, PrimBulls[ i ].FirePoint, 0, MAXFIREPOINTS );
+			Ok &= save_read_range( fp, PrimBulls[ i ].SpotFX, 0, MAXMODELSPOTFX );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Newer = i;
 			i = PrimBulls[ i ].Prev;
 		}
 
@@ -9292,6 +9346,11 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXPRIMARYWEAPONBULLETS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			memset( &PrimBulls[i], 0, sizeof( PRIMARYWEAPONBULLET ) );
 			PrimBulls[i].Used = false;
 			PrimBulls[i].Prev = INDEX_NONE;
@@ -9303,8 +9362,13 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 			PrimBulls[i].line = INDEX_NONE;
 			PrimBulls[i].TimeInterval = (float) 1;
 
-			file_read( &PrimBulls[ i ].Next, sizeof( PrimBulls[ i ].Next ), 1, fp );
-			i = PrimBulls[ i ].Next;
+			if( !save_read_index( fp, Next, MAXPRIMARYWEAPONBULLETS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			PrimBulls[ i ].Next = Next;
+			i = Next;
 		}
 	}
 
