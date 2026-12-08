@@ -1888,7 +1888,10 @@ void SecondaryWeapons::process()
 		TargetedDelay -= framelag;
 		if( TargetedDelay <= 0.0F )
 		{
-			if( !( SecBulls[ MissileNum ].Flags & SECFLAGS_NoIncoming ) )
+			/* MissileNum is not saved or reset with a level, so after a load
+			 * ImTargeted can name an empty slot, which is in no group */
+			if( ( SecBulls[ MissileNum ].GroupImIn != INDEX_NONE ) &&
+				!( SecBulls[ MissileNum ].Flags & SECFLAGS_NoIncoming ) )
 			{
 				PlayPannedSfx( SFX_Lockon, SecBulls[ MissileNum ].GroupImIn , &SecBulls[ MissileNum ].Pos, 0.0F );
 			}
