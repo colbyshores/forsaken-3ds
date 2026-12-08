@@ -699,10 +699,36 @@ void sound_pan(sound_source_t *src, long _pan)
 
 /* ---- release ---- */
 
+/* Wait until a channel stopped at DSP frame idle_since can no longer be
+ * reading its samples (DSP_SETTLE_FRAMES, sound_cache.h), sleeping 3 ms at
+ * a time: at most about 15 ms, 21 ms in all. Stops waiting early if the
+ * DSP frame count does not move across two sleeps (6 ms, more than one
+ * frame): ndsp is not running then, so nothing reads the samples. */
+static void settle(u_int32_t idle_since)
+{
+	u_int32_t last = ndspGetFrameCount();
+	int still = 0;
+	for (int i = 0; i < 7 && ndspGetFrameCount() - idle_since < DSP_SETTLE_FRAMES; i++)
+	{
+		svcSleepThread(3000000LL);
+		u_int32_t now = ndspGetFrameCount();
+		if (now == last && ++still == 2)
+			break;
+		if (now != last)
+			still = 0;
+		last = now;
+	}
+}
+
+/* Free a buffer and its PCM. Its last source may have stopped moments ago
+ * (sound_release_source just released it, or level end released every
+ * source just before every buffer), so the PCM waits out the settle first;
+ * at level end the first buffer waits and the rest have settled by then. */
 static void destroy_buffer(sound_buffer_t *buffer)
 {
 	if (buffer->data)
 	{
+		settle(buffer->cache.idle_since);
 		linearFree(buffer->data);
 		g_sound_cache.unloaded(&buffer->cache);
 	}
