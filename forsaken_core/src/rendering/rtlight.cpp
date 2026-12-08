@@ -2,7 +2,9 @@
 #include <math.h>
 
 #include "game/main.h"
+#include <type_traits>
 #include "data/file.h"
+#include "data/save_check.h"
 #include "math/new3d.h"
 #include "math/quat.h"
 #include "data/mload.h"
@@ -759,9 +761,19 @@ FILE * RealTimeLights::restore( FILE * fp )
 
 		for( i = 0; i < rt_lights; i++ )
 		{
-			file_read( &RTLPtr->xlight, sizeof( u_int16_t ), 1, fp );
-			file_read( &RTLPtr->enabled, sizeof( bool ), 1, fp );
-			file_read( &RTLPtr->state, sizeof( LIGHTSTATE ), 1, fp );
+			{
+				/* as wide as the enum, which is one byte on the 3DS */
+				std::underlying_type<LIGHTSTATE>::type	State;
+
+				if( !save_read_index( fp, RTLPtr->xlight, MAXXLIGHTS ) ||
+					!save_read_bool( fp, RTLPtr->enabled ) ||
+					!save_read_range( fp, State, STATE_OFF, STATE_TURNING_OFF + 1 ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				RTLPtr->state = (LIGHTSTATE) State;
+			}
 			file_read( &RTLPtr->now_time, sizeof( float ), 1, fp );
 			file_read( &RTLPtr->delay, sizeof( float ), 1, fp );
 			file_read( &RTLPtr->intensity, sizeof( float ), 1, fp );
