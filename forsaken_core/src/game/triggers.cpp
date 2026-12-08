@@ -14,6 +14,7 @@
 #include "game/object.h"
 #include "net/networking.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "game/triggers.h"
 #include "game/pickups.h"
 #include "game/enemies.h"
@@ -1723,9 +1724,23 @@ FILE * TriggerState::restore( FILE * fp )
 
 		for( i = 0; i < NumOfTrigModQues; i++ )
 		{
-			file_read( &TrigQue->Time, sizeof( float ), 1, fp );
-			file_read( &Index, sizeof( int32_t ), 1, fp );
-			TrigQue->TriggerMod = ( TrigMods + Index );
+			/* A free entry (time 0) holds whatever its pointer was, often
+			 * none, and is not read; a queued one names its trigger mod. */
+			if( !save_read( fp, TrigQue->Time ) || !save_read( fp, Index ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			if( ( Index >= 0 ) && ( Index < NumOfTrigMods ) )
+				TrigQue->TriggerMod = ( TrigMods + Index );
+			else if( TrigQue->Time == 0.0F )
+				TrigQue->TriggerMod = nullptr;
+			else
+			{
+				TrigQue->Time = 0.0F;
+				fclose( fp );
+				return( nullptr );
+			}
 			TrigQue++;
 		}
 
