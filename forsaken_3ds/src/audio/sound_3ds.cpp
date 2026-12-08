@@ -1,8 +1,12 @@
 /* sound_3ds.cpp -- sound.h for the 3DS, on libctru's DSP service (ndsp)
  *
  * sound_load parses the RIFF WAV itself (PCM, 8 or 16 bit, mono or stereo)
- * into linear memory, which the DSP reads directly; 8-bit data is flipped to
- * the signed form ndsp expects. sound_source claims an ndsp channel from a
+ * and reads the PCM into linear memory, which the DSP reads directly; 8-bit
+ * data is flipped to the signed form ndsp expects. The PCM is held only
+ * while linear memory has room (sound_cache.h): a load that does not fit
+ * frees the PCM of the least recently used buffer nothing is playing, and a
+ * buffer whose PCM was freed reads it back from romfs when next played.
+ * sound_source claims an ndsp channel from a
  * pool of MAX_SFX_VOICES (channels 0-7) for the life of the source. When all
  * are taken, the channel claimed longest ago is reset and handed over: the
  * evicted source goes silent and is left with no channel (-1). Channel 23
@@ -27,6 +31,7 @@
 
 #include "game/main.h"
 #include "audio/sound_3ds.h"
+#include "audio/sound_cache.h"
 #include "util/util.h"
 #include "audio/sound.h"
 #include "data/file.h"
@@ -34,6 +39,10 @@
 /* ---- configuration ---- */
 
 constexpr int MAX_CHANNELS = 24;
+/* DSP frames (about 4.9 ms each) a buffer whose PCM found no room waits
+ * before sound_source tries to read it back again: 0.53 s, the 32 frames
+ * at 60 fps process_looping in sfx.cpp waits between failed starts. */
+constexpr u_int32_t SOUND_RETRY_FRAMES = 109;
 constexpr int MAX_PATH_LEN = 500;
 
 /* The volume floor is AudioOpts.sound_minimum_volume (sfx.cpp). */
@@ -43,11 +52,16 @@ constexpr int MAX_PATH_LEN = 500;
 /* ---- internal structs ---- */
 
 struct sound_buffer_t {
-	void  *data;          /* linear-allocated PCM data */
+	void  *data;          /* linear-allocated PCM, nullptr while not resident */
 	u_int32_t size;       /* data size in bytes */
+	u_int32_t data_offset; /* where the PCM starts in the file */
 	u_int32_t sample_rate;
 	u_int16_t channels;   /* 1=mono, 2=stereo */
 	u_int16_t bits;       /* 8 or 16 */
+	bool released;        /* sound_release_buffer ran; freed with its last source */
+	bool retry_wait;      /* the last read-back found no room ... */
+	u_int32_t retry_frame; /* ... at this DSP frame count */
+	SoundCacheEntry cache;
 	char path[MAX_PATH_LEN];
 };
 
@@ -82,7 +96,7 @@ class SoundSystem {
 	bool init();
 	void destroy();
 
-	int  alloc_channel();
+	int  alloc_channel(sound_source_t **evicted);
 	void free_channel(int ch);
 	/* Record the source holding a channel alloc_channel returned. */
 	void set_owner(int ch, sound_source_t *src) { channel_owner[ch] = src; }
@@ -98,11 +112,16 @@ class SoundSystem {
 	sound_source_t *channel_owner[MAX_SFX_VOICES] = {};
 };
 
-int SoundSystem::alloc_channel()
+/* A free SFX channel, or the oldest one taken over. *evicted is set to the
+ * source that lost its channel (nullptr if none did): the caller lets go of
+ * that source's buffer, since a source without a channel never plays it
+ * again (sound_play returns at once). */
+int SoundSystem::alloc_channel(sound_source_t **evicted)
 {
 	int i, oldest_idx = 0;
 	u_int64_t oldest = (u_int64_t)-1;
 
+	*evicted = nullptr;
 	for (i = 0; i < MAX_SFX_VOICES; i++)
 	{
 		if (!channel_used[i])
@@ -121,7 +140,10 @@ int SoundSystem::alloc_channel()
 	/* All slots full — evict the oldest. Its source keeps no channel. */
 	ndspChnReset(oldest_idx);
 	if (channel_owner[oldest_idx])
+	{
 		channel_owner[oldest_idx]->channel = -1;
+		*evicted = channel_owner[oldest_idx];
+	}
 	channel_owner[oldest_idx] = nullptr;
 	channel_alloc_time[oldest_idx] = ++alloc_seq;
 	return oldest_idx;
@@ -202,6 +224,9 @@ void SoundSystem::destroy()
 }
 
 SoundSystem g_sound;
+
+/* The loaded sound buffers and the PCM bytes they hold (sound_cache.h). */
+SoundCache g_sound_cache;
 
 } // namespace
 
@@ -335,6 +360,101 @@ struct wav_fmt_t {
 	u_int16_t bits_per_sample;
 };
 
+/* Linear memory for n bytes of PCM. When it does not fit, free the PCM of
+ * the buffers sound_cache.h picks (nothing playing them, settled: one of at
+ * least n bytes, else a run of neighbours that together reach n, else the
+ * least recently used one) and try again, until it fits or no buffer may be
+ * freed. Freeing happens only here, so a level that fits keeps every sound
+ * it has loaded, as before. */
+static void *alloc_pcm(u_int32_t n)
+{
+	SoundCacheEntry *v[SOUND_CACHE_RUN_MAX];
+	for (;;)
+	{
+		void *p = linearAlloc(n);
+		if (p)
+			return p;
+		/* Cannot fit even with every freeable buffer gone: keep them all
+		 * rather than empty the cache for a load that fails anyway. */
+		if (linearSpaceFree() + g_sound_cache.freeable_bytes(ndspGetFrameCount()) < n)
+			return nullptr;
+		int k = g_sound_cache.victims(ndspGetFrameCount(), n, v);
+		if (!k)
+			return nullptr;
+		for (int i = 0; i < k; i++)
+		{
+			sound_buffer_t *b = (sound_buffer_t *)v[i]->owner;
+			linearFree(b->data);
+			b->data = nullptr;
+			g_sound_cache.unloaded(v[i]);
+		}
+	}
+}
+
+/* Read buffer's PCM into linear memory, from f (open on the file, at any
+ * position) or, when f is nullptr, from buffer->path. Returns false when
+ * linear memory has no room even after alloc_pcm freed what it may (the
+ * buffer stays valid, without PCM) or when the file cannot be read
+ * (*read_error set: the buffer is unusable). */
+static bool page_in(sound_buffer_t *buffer, FILE *f, bool *read_error)
+{
+	FILE *own = nullptr;
+	void *data;
+	bool ok;
+
+	*read_error = false;
+	data = alloc_pcm(buffer->size);
+	if (!data)
+	{
+		buffer->retry_wait = true;
+		buffer->retry_frame = ndspGetFrameCount();
+		DebugPrintf("sound: no linear memory for %u bytes of %s\n",
+			buffer->size, buffer->path);
+		return false;
+	}
+
+	if (!f)
+		f = own = fopen(buffer->path, "rb");
+	ok = f && fseek(f, buffer->data_offset, SEEK_SET) == 0 &&
+		fread(data, 1, buffer->size, f) == buffer->size;
+	if (own)
+		fclose(own);
+	if (!ok)
+	{
+		DebugPrintf("sound: cannot read the PCM of %s\n", buffer->path);
+		linearFree(data);
+		*read_error = true;
+		return false;
+	}
+
+	/* WAV 8-bit PCM is UNSIGNED (silence = 128), but ndsp's
+	 * NDSP_FORMAT_*_PCM8 decodes SIGNED 8-bit (silence = 0). Feeding the
+	 * unsigned bytes straight to the DSP puts a half-scale DC offset on
+	 * every sample and splits the waveform around the silence level, which
+	 * reads as loud garble. This bites ~70% of Forsaken's sound set — every
+	 * biker taunt and the bike-computer / pickup announcer voice (e.g.
+	 * BRE = Brenda) are 8-bit, which is exactly what sounded broken.
+	 * Convert unsigned -> signed in place by flipping the sign bit
+	 * (0..255 -> -128..127, silence 128 -> 0); correct for interleaved
+	 * stereo too since each byte is one sample. 16-bit WAV is already
+	 * signed and matches PCM16, so it is left untouched. */
+	if (buffer->bits == 8)
+	{
+		u_int8_t *p = (u_int8_t *)data;
+		u_int32_t k;
+		for (k = 0; k < buffer->size; k++)
+			p[k] ^= 0x80u;
+	}
+
+	/* flush CPU cache so DSP sees correct data */
+	DSP_FlushDataCache(data, buffer->size);
+	buffer->retry_wait = false;
+	buffer->data = data;
+	g_sound_cache.loaded(&buffer->cache, buffer->size, (uintptr_t)data,
+		(u_int32_t)linearGetSize(data));
+	return true;
+}
+
 sound_buffer_t *sound_load(char *path)
 {
 	FILE *f;
@@ -343,7 +463,7 @@ sound_buffer_t *sound_load(char *path)
 	wav_fmt_t fmt;
 	sound_buffer_t *buffer;
 	char *file_path = convert_path(path);
-	bool found_fmt = false, found_data = false;
+	bool found_fmt = false, found_data = false, read_error;
 
 	f = fopen(file_path, "rb");
 	if (!f)
@@ -367,7 +487,7 @@ sound_buffer_t *sound_load(char *path)
 	memset(buffer, 0, sizeof(sound_buffer_t));
 	copy_string(buffer->path, sizeof(buffer->path), file_path);
 
-	/* scan chunks */
+	/* scan chunks: the format, and where the PCM is */
 	while (fread(&chunk, sizeof(chunk), 1, f) == 1)
 	{
 		if (memcmp(chunk.id, "fmt ", 4) == 0)
@@ -385,25 +505,9 @@ sound_buffer_t *sound_load(char *path)
 		else if (memcmp(chunk.id, "data", 4) == 0)
 		{
 			buffer->size = chunk.size;
-			/* allocate in linear memory for DSP access */
-			buffer->data = linearAlloc(chunk.size);
-			if (!buffer->data)
-			{
-				DebugPrintf("sound_load: linearAlloc failed for %u bytes\n", chunk.size);
-				free(buffer);
-				fclose(f);
-				return nullptr;
-			}
-			if (fread(buffer->data, 1, chunk.size, f) != chunk.size)
-			{
-				linearFree(buffer->data);
-				free(buffer);
-				fclose(f);
-				return nullptr;
-			}
-			/* flush CPU cache so DSP sees correct data */
-			DSP_FlushDataCache(buffer->data, chunk.size);
+			buffer->data_offset = (u_int32_t)ftell(f);
 			found_data = true;
+			fseek(f, chunk.size, SEEK_CUR);
 		}
 		else
 		{
@@ -416,35 +520,27 @@ sound_buffer_t *sound_load(char *path)
 			fseek(f, 1, SEEK_CUR);
 	}
 
-	fclose(f);
-
-	if (!found_fmt || !found_data)
+	if (!found_fmt || !found_data || !buffer->size)
 	{
 		DebugPrintf("sound_load: incomplete WAV: %s\n", file_path);
-		if (buffer->data) linearFree(buffer->data);
+		fclose(f);
 		free(buffer);
 		return nullptr;
 	}
 
-	/* WAV 8-bit PCM is UNSIGNED (silence = 128), but ndsp's
-	 * NDSP_FORMAT_*_PCM8 decodes SIGNED 8-bit (silence = 0). Feeding the
-	 * unsigned bytes straight to the DSP puts a half-scale DC offset on
-	 * every sample and splits the waveform around the silence level, which
-	 * reads as loud garble. This bites ~70% of Forsaken's sound set — every
-	 * biker taunt and the bike-computer / pickup announcer voice (e.g.
-	 * BRE = Brenda) are 8-bit, which is exactly what sounded broken.
-	 * Convert unsigned -> signed in place by flipping the sign bit
-	 * (0..255 -> -128..127, silence 128 -> 0); correct for interleaved
-	 * stereo too since each byte is one sample. 16-bit WAV is already
-	 * signed and matches PCM16, so it is left untouched. */
-	if (buffer->bits == 8 && buffer->data)
+	/* Read the PCM now, while the file is open. If linear memory has no
+	 * room the buffer is returned without it: sound_source tries again on
+	 * every play, so a sound is not lost for the rest of the level because
+	 * memory was short once (sfx.cpp gives up on a sound whose load fails). */
+	g_sound_cache.add(&buffer->cache, buffer);
+	if (!page_in(buffer, f, &read_error) && read_error)
 	{
-		u_int8_t *p = (u_int8_t *)buffer->data;
-		u_int32_t k;
-		for (k = 0; k < buffer->size; k++)
-			p[k] ^= 0x80u;
-		DSP_FlushDataCache(buffer->data, buffer->size);
+		fclose(f);
+		g_sound_cache.remove(&buffer->cache);
+		free(buffer);
+		return nullptr;
 	}
+	fclose(f);
 
 	DebugPrintf("sound_load: loaded %s (%u Hz, %d ch, %d bit, %u bytes)\n",
 		file_path, buffer->sample_rate, buffer->channels,
@@ -455,9 +551,11 @@ sound_buffer_t *sound_load(char *path)
 
 /* ---- source management ---- */
 
+static void drop_buffer(sound_source_t *src);
+
 sound_source_t *sound_source(sound_buffer_t *buffer)
 {
-	sound_source_t *src;
+	sound_source_t *src, *evicted;
 	int ch;
 
 	if (!buffer)
@@ -466,15 +564,40 @@ sound_source_t *sound_source(sound_buffer_t *buffer)
 		return nullptr;
 	}
 
-	ch = g_sound.alloc_channel();
+	/* The PCM was freed to make room for other sounds: read it back. A
+	 * buffer that found no room tries again only after SOUND_RETRY_FRAMES,
+	 * so a sound played every frame does not search the cache every frame
+	 * (process_looping in sfx.cpp backs off its own retries the same way). */
+	if (!buffer->data)
+	{
+		bool read_error;
+		if (buffer->retry_wait &&
+			ndspGetFrameCount() - buffer->retry_frame < SOUND_RETRY_FRAMES)
+			return nullptr;
+		if (!page_in(buffer, nullptr, &read_error))
+			return nullptr;
+	}
+
+	/* Pinned from here: nothing below may free this buffer's PCM. */
+	g_sound_cache.acquire(&buffer->cache);
+
+	ch = g_sound.alloc_channel(&evicted);
+	if (evicted)
+		drop_buffer(evicted);
 	if (ch < 0)
 	{
 		DebugPrintf("sound_source: no free channels\n");
+		g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
 		return nullptr;
 	}
 
 	src = (sound_source_t *)malloc(sizeof(sound_source_t));
-	if (!src) { g_sound.free_channel(ch); return nullptr; }
+	if (!src)
+	{
+		g_sound.free_channel(ch);
+		g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
+		return nullptr;
+	}
 	memset(src, 0, sizeof(sound_source_t));
 
 	src->channel = ch;
@@ -596,6 +719,60 @@ void sound_pan(sound_source_t *src, long _pan)
 
 /* ---- release ---- */
 
+/* Wait until a channel stopped at DSP frame idle_since can no longer be
+ * reading its samples (DSP_SETTLE_FRAMES, sound_cache.h), sleeping 3 ms at
+ * a time: at most about 15 ms, 21 ms in all. Stops waiting early if the
+ * DSP frame count does not move across two sleeps (6 ms, more than one
+ * frame): ndsp is not running then, so nothing reads the samples. */
+static void settle(u_int32_t idle_since)
+{
+	u_int32_t last = ndspGetFrameCount();
+	int still = 0;
+	for (int i = 0; i < 7 && ndspGetFrameCount() - idle_since < DSP_SETTLE_FRAMES; i++)
+	{
+		svcSleepThread(3000000LL);
+		u_int32_t now = ndspGetFrameCount();
+		if (now == last && ++still == 2)
+			break;
+		if (now != last)
+			still = 0;
+		last = now;
+	}
+}
+
+/* Free a buffer and its PCM. Its last source may have stopped moments ago
+ * (sound_release_source just released it, or level end released every
+ * source just before every buffer), so the PCM waits out the settle first;
+ * at level end the first buffer waits and the rest have settled by then. */
+static void destroy_buffer(sound_buffer_t *buffer)
+{
+	if (buffer->data)
+	{
+		settle(buffer->cache.idle_since);
+		linearFree(buffer->data);
+		g_sound_cache.unloaded(&buffer->cache);
+	}
+	g_sound_cache.remove(&buffer->cache);
+	free(buffer);
+}
+
+/* src stops reading its buffer: unpin the buffer (stamped now, so its PCM
+ * settles from here; the channel was stopped before this call), and free it
+ * if sfx.cpp let go of it earlier. Done once per source: the first call
+ * clears src->buffer, either when the source loses its channel to another
+ * sound (alloc_channel) or when it is released. */
+static void drop_buffer(sound_source_t *src)
+{
+	sound_buffer_t *buffer = src->buffer;
+
+	if (!buffer)
+		return;
+	src->buffer = nullptr;
+	g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
+	if (buffer->released && !buffer->cache.sources)
+		destroy_buffer(buffer);
+}
+
 void sound_release_source(sound_source_t *src)
 {
 	if (!src) return;
@@ -604,15 +781,19 @@ void sound_release_source(sound_source_t *src)
 		ndspChnWaveBufClear(src->channel);
 		g_sound.free_channel(src->channel);
 	}
+	drop_buffer(src);
 	free(src);
 }
 
+/* sfx.cpp is done with the buffer (level end, or another biker's or bike
+ * computer's speech). A source still playing it keeps it, and the buffer
+ * goes with that source's sound_release_source. */
 void sound_release_buffer(sound_buffer_t *buffer)
 {
 	if (!buffer) return;
-	if (buffer->data)
-		linearFree(buffer->data);
-	free(buffer);
+	buffer->released = true;
+	if (!buffer->cache.sources)
+		destroy_buffer(buffer);
 }
 
 #endif /* __3DS__ */

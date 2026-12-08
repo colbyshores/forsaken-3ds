@@ -560,6 +560,19 @@ constexpr int MAX_LOOPING_SFX = 64;
 
 namespace {
 
+/* What a new biker or bike computer phrase does to the speech playing now:
+ * the speech to stop (0 for none) and whether the new phrase becomes the
+ * current speech. start_panned decides it before anything else and applies
+ * it once the phrase's source exists, so a phrase whose sound cannot load
+ * (3DS: no room in linear memory) leaves the current speech playing. Every
+ * other way start_panned ends applies it as before, in the same order. */
+struct SpeechTakeover {
+	u_int32_t stop_biker = 0;
+	bool      set_biker = false;
+	u_int32_t stop_bikecomp = 0;
+	bool      set_bikecomp = false;
+};
+
 /* The sounds playing now (one instance, g_sfx_player): the sfx holders
  * every play takes one of, the looping / spot sfx list (each entry is owned
  * by a holder through its SfxBufferIndex and uid), the next uid, the
@@ -577,6 +590,7 @@ class SfxPlayer {
 	bool      initialize( int flags );
 	void      destroy();
 	bool      start_panned( int16_t Sfx, u_int16_t *Group, VECTOR * SfxPos, float Freq, int type, int HolderIndex, float VolModify, u_int16_t Effects, bool OverideDistanceCheck );
+	void      take_speech( const SpeechTakeover &take, int HolderIndex );
 	void      init_holders();
 	int       find_free();
 	u_int32_t play_with_trigger( int16_t Sfx, int16_t TriggeredSfx );
@@ -1870,6 +1884,22 @@ void SetPannedSourceParams( void* sound_source, VECTOR *SfxPos, float Freq, VECT
 constexpr auto SPEECH_AMPLIFY = ( 1.0F / GLOBAL_MAX_SFX );
 constexpr int SFX_2D = 2;
 
+/* Apply what start_panned decided for the current speech (SpeechTakeover),
+ * in the order it used to do it: stop the old biker speech, make this
+ * holder the biker speech, stop the old bike computer speech, make this
+ * holder the bike computer speech. */
+void SfxPlayer::take_speech( const SpeechTakeover &take, int HolderIndex )
+{
+	if ( take.stop_biker )
+		StopSfx( take.stop_biker );
+	if ( take.set_biker )
+		CurrentBikerSpeech = SfxHolder[ HolderIndex ].UniqueID;
+	if ( take.stop_bikecomp )
+		StopSfx( take.stop_bikecomp );
+	if ( take.set_bikecomp )
+		CurrentBikeCompSpeech = SfxHolder[ HolderIndex ].UniqueID;
+}
+
 bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, float Freq, int type, int HolderIndex, float VolModify, u_int16_t Effects, bool OverideDistanceCheck )
 {
 	VECTOR	Temp;
@@ -1910,14 +1940,16 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 		break;
 	}
 
+	SpeechTakeover take;
+
 	if ( flags & SFX_Biker )
 	{
 		if ( CurrentBikerSpeech )
 		{
 			if ( flags & SFX_BikerSpeechOveride )
 			{
-				StopSfx( CurrentBikerSpeech );
-				CurrentBikerSpeech = SfxHolder[ HolderIndex ].UniqueID;
+				take.stop_biker = CurrentBikerSpeech;
+				take.set_biker = true;
 			}
 			else
 			{
@@ -1926,7 +1958,7 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 		}
 		else
 		{
-			CurrentBikerSpeech = SfxHolder[ HolderIndex ].UniqueID;
+			take.set_biker = true;
 		}
 	}
 
@@ -1936,14 +1968,15 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 		{
 			if( flags & SFX_BikeCompNoOveride )
 			{
+				take_speech( take, HolderIndex );
 				return false;
 			}
 			else
 			{
-				StopSfx( CurrentBikeCompSpeech );
+				take.stop_bikecomp = CurrentBikeCompSpeech;
 			}
 		}
-		CurrentBikeCompSpeech = SfxHolder[ HolderIndex ].UniqueID;
+		take.set_bikecomp = true;
 	}
 
 	SfxHolder[ HolderIndex ].TriggerSfx = -1;
@@ -1951,6 +1984,7 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 	// do not allow looping 2D sfx...
 	if ( ( flags & SFX_Looping ) && ( type != SFX_2D ) )
 	{
+		take_speech( take, HolderIndex );
 		SfxHolder[ HolderIndex ].SfxFlags = SFX_HOLDERTYPE_Looping;
 		SfxHolder[ HolderIndex ].SndObjIndex = sndobj_index;
 		SfxHolder[ HolderIndex ].SfxBufferIndex = InitLoopingSfx(
@@ -1975,7 +2009,10 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 			Modify = 0.0F;
 		}
 		if( Modify < 0.0F )
+		{
+			take_speech( take, HolderIndex );
 			return false;
+		}
 
 		Temp.x = SfxPos->x - Ships[ Current_Camera_View ].Object.Pos.x;
 		Temp.y = SfxPos->y - Ships[ Current_Camera_View ].Object.Pos.y;
@@ -1988,11 +2025,17 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 		MaxDistance = 24 * BLOCKSIZE;
 
 		if( Distance >= MaxDistance )
+		{
+			take_speech( take, HolderIndex );
 			return false;
+		}
 
 		// check to see if another sfx of the same type has already been started...if it has but is further away..override it...
 		if( !OverideDistanceCheck && (Distance+25.0F) >= LastDistance[Sfx] )
+		{
+			take_speech( take, HolderIndex );
 			return false;
+		}
 	}
 	else
 	{
@@ -2031,8 +2074,10 @@ bool SfxPlayer::start_panned( int16_t Sfx, u_int16_t *Group , VECTOR * SfxPos, f
 			file = g_sfx_catalog.full_path( Sfx, Random_Range( g_sfx_catalog.variants( Sfx ) ) );
 		}
 
+		/* the phrase could not load: the current speech plays on */
 		if( ! (SfxHolder[ HolderIndex ].source = sound_source_create( file, Sfx )) )
 			return false;
+		take_speech( take, HolderIndex );
 
 		if ( _type == SFX_TYPE_Normal )
 		{
