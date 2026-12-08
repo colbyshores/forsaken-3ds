@@ -7980,7 +7980,6 @@ void SetGamePrefs( void )
 	config_set_int( "MatureContent", MatureContent	);
 
 	config_set_int( "FlagScore",			GoalScoreSlider.value );
-	GoalScore = GoalScoreSlider.value;
 
 	// floats
 	config_set_float( "MaxMessageTime",	MsgColours.MaxMessageTime );
