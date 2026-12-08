@@ -25,6 +25,10 @@ p2p_punch_packet_t.id offset 14 size 1
 p2p_capabilities_packet_t size 8 align 4
 p2p_capabilities_packet_t.type offset 0 size 4
 p2p_capabilities_packet_t.capabilities offset 4 size 4
+p2p_token_packet_t size 12 align 4
+p2p_token_packet_t.type offset 0 size 4
+p2p_token_packet_t.token offset 4 size 4
+p2p_token_packet_t.id offset 8 size 1
 QUAT size 16 align 4
 QUAT.w offset 0 size 4
 QUAT.x offset 4 size 4

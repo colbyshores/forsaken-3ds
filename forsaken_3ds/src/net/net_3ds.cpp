@@ -13,6 +13,9 @@
  *       buffer. Safe to call at any time, any number of times.
  *   platform_net_local_ipv4()  the console's IPv4 address on its LAN, for
  *       the host screen (false when Wi-Fi gives none).
+ *   platform_random_bytes()  bytes from the ssl:C service's generator (the
+ *       transport's vouching tokens); the service starts on first use and
+ *       stops in platform_net_release.
  *
  * net_enet_2.cpp acquires on the first host or join (network_setup) and
  * releases in network_cleanup after its ENet host and sockets are gone, so
@@ -32,6 +35,8 @@
 #include "util/platform.h"
 
 namespace {
+
+bool g_sslc_running = false;
 
 constexpr u32 SOC_ALIGN = 0x1000;
 constexpr u32 SOC_BUFFER_SIZE = 0x100000;	// 1 MiB; ENet asks each socket for 256 KiB send + 256 KiB receive
@@ -106,6 +111,22 @@ bool platform_net_acquire( void )
 void platform_net_release( void )
 {
 	g_soc.release();
+	if( g_sslc_running )
+	{
+		sslcExit();
+		g_sslc_running = false;
+	}
+}
+
+bool platform_random_bytes( void * out, size_t size )
+{
+	if( ! g_sslc_running )
+	{
+		if( R_FAILED( sslcInit( 0 ) ) )
+			return false;
+		g_sslc_running = true;
+	}
+	return R_SUCCEEDED( sslcGenerateRandomData( (u8 *) out, (u32) size ) );
 }
 
 bool platform_net_local_ipv4( char * out, size_t out_size )
