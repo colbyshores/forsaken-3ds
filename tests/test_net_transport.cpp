@@ -250,12 +250,15 @@ static int fail( const char * what )
 }
 
 /* exchange ch1 (reliable) and ch2 (sequenced) packets until every other
- * name in `others` was seen on both channels */
+ * name in `others` was seen on both channels, then for one more second: ch2
+ * may be dropped, and a process that stopped saying as soon as it had the
+ * others' would leave a slower one with nothing left to receive */
 static bool exchange( const char * const * others, int count, double timeout )
 {
 	double end = now_s() + timeout;
 	double next_say = 0;
-	while( now_s() < end )
+	double linger_end = -1;
+	while( now_s() < end || linger_end >= 0 )
 	{
 		if( now_s() >= next_say )
 		{
@@ -270,7 +273,10 @@ static bool exchange( const char * const * others, int count, double timeout )
 			Seen * s = find_seen( others[i] );
 			if( !s || !s->ch1 || !s->ch2 ) all = false;
 		}
-		if( all ) return true;
+		if( all && linger_end < 0 )
+			linger_end = now_s() + 1.0;
+		if( linger_end >= 0 && now_s() >= linger_end )
+			return true;
 		usleep( 1000 );
 	}
 	return false;
