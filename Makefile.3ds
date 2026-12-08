@@ -273,11 +273,20 @@ $(BUILD)/render_c3d.o: $(SHADER_HEADER) $(AMAP_SHADER_HEADER)
 # only on the next run.) A find, not a prerequisite list, because the game
 # assets contain file names with literal spaces, which make's
 # space-separated prerequisite lists cannot express.
+# Only goals that may stage run it: not the cleaning and checking goals, not
+# release itself (its sub-makes run it), and not a dry run or a question
+# (-n, -q), which must not change state; the find costs seconds on the real
+# tree.
+ROMFS_CHECK_SKIP_GOALS := clean romfs-clean release-check release-amap-check tools-fetch release
+ifeq ($(filter $(ROMFS_CHECK_SKIP_GOALS),$(MAKECMDGOALS)),)
+ifeq ($(findstring n,$(firstword -$(MAKEFLAGS)))$(findstring q,$(firstword -$(MAKEFLAGS))),)
 ifneq ($(wildcard $(ROMFS_STAMP)),)
 ifneq ($(shell find -L $(SRCDIR)/romfs \( -type f -o -type d \) -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
 $(shell rm -f $(ROMFS_STAMP))
 else ifneq ($(shell find -L $(SRCDIR)/assets/level_orderings -type f -newer $(ROMFS_STAMP) -print -quit 2>/dev/null),)
 $(shell rm -f $(ROMFS_STAMP))
+endif
+endif
 endif
 endif
 
@@ -293,9 +302,18 @@ $(ROMFS_STAGING)/.edition: FORCE
 	@printf '%s' '$(EDITION)' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; echo "romfs edition changed -> restaging"; fi
 
+# The stamp gets the time the staging STARTED (ROMFS_STAGE_START, touched
+# before the first source is read), not the time it ended: a source changed
+# while the staging runs (it takes minutes, and the shared data is edited
+# by other sessions) is then newer than the stamp, and the next make
+# restages it. A file replaced by one with an older mtime (cp -p) is still
+# not seen; the check compares times, not contents.
+ROMFS_STAGE_START := $(OUTDIR)/.romfs_stage_start
+
 $(ROMFS_STAMP): $(ROMFS_STAGING)/.edition
 	@echo "Staging romfs data (this may take a while)..."
 	@mkdir -p $(ROMFS_STAGING) $(BUILD)
+	@touch $(ROMFS_STAGE_START)
 	@# PNGs with an HD .t3x twin are never opened on 3DS (see
 	@# tools/texture/png_t3x_twins.py); they stay out of the romfs. So do
 	@# all .bmp files: the 3DS opens textures, banners and HD packs only by
@@ -375,7 +393,7 @@ endif
 		mkdir -p $(ROMFS_STAGING)/$$d; \
 		touch $(ROMFS_STAGING)/$$d/.keep; \
 	done
-	@touch $(ROMFS_STAMP)
+	@touch -r $(ROMFS_STAGE_START) $(ROMFS_STAMP)
 
 # Automap companions: tools/assets/automap_gen.py writes <short>.amap beside
 # every staged data/levels/<short>/<short>.mxv (the final, edition-specific
@@ -693,12 +711,25 @@ release-3dsx: $(OUTPUT_ELF) $(OUTPUT_SMDH) $(CIA_ROMFS_STAMP)
 
 # Top-level release target. Forces a clean build first so no stale .o
 # files survive from previous diagnostic runs.
+# A public build ships a map for every level: automap_gen.py stage lets a
+# level whose companion cannot be built play without one (it never stops a
+# development build), so the release refuses if the staging's report lists
+# any level FAILED or SKIPPED, or if there is no report.
+.PHONY: release-amap-check
+release-amap-check:
+	@if [ ! -s $(AMAP_REPORT) ]; then \
+		echo "[release] ABORT: no automap report ($(AMAP_REPORT))"; exit 1; fi
+	@if grep -E ' (FAILED|SKIPPED) ' $(AMAP_REPORT); then \
+		echo "[release] ABORT: levels without a map, see $(AMAP_REPORT)"; exit 1; fi
+	@echo "[release] every staged level has its map ($$(wc -l < $(AMAP_REPORT)) levels)"
+
 release: release-check
 	@echo "[release] Running 'make clean' to guarantee fresh .o files..."
 	@$(MAKE) -f Makefile.3ds clean
 	@echo "[release] Building unified primary + alt CIA + dspfirm-less 3dsx..."
 	@$(MAKE) -f Makefile.3ds EDITION=remaster \
 		$(OUTPUT_CIA) $(OUTPUT_CIA_ALT) release-3dsx
+	@$(MAKE) -f Makefile.3ds release-amap-check
 	@echo "[release] Building HIMEM opt-in CIAs (primary + alt)..."
 	@$(MAKE) -f Makefile.3ds EDITION=remaster \
 		$(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT)

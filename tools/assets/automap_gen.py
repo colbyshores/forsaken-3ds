@@ -1361,6 +1361,33 @@ def staging_levels_dir(romfs):
     return levels
 
 
+def output_path(romfs, path, what):
+    """--cache and --report must lie beside the staging tree (Makefile.3ds puts
+    both in build/3ds): never inside it, where they would ship in the romfs,
+    and never elsewhere, where a wrong argument would write over other files."""
+    tree = os.path.realpath(romfs)
+    base = os.path.dirname(tree)
+    real = os.path.realpath(path)
+    if real == base or os.path.commonpath([base, real]) != base or os.path.commonpath([tree, real]) == tree:
+        raise SystemExit('automap: %s %s is not beside the staging tree %s; refusing to write'
+                         % (what, path, romfs))
+    return path
+
+
+def write_file(path, data):
+    """Write data to path through path.tmp. A leftover path.tmp is removed
+    first and the new one is created exclusively without following links,
+    and the rename replaces path itself, so nothing is ever written through
+    a symlink."""
+    tmp = path + '.tmp'
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o664)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
 def stage(romfs, cache_dir=None, report=None, log=print):
     """Write <short>.amap beside every staged data/levels/<short>/<short>.mxv
     and remove companions whose level file is gone. Cached by the .mxv bytes
@@ -1374,8 +1401,14 @@ def stage(romfs, cache_dir=None, report=None, log=print):
     the number of failed levels.
 
     Writes only inside a physical staging tree (staging_levels_dir); a level
-    directory that is a symlink is skipped and reported."""
+    directory that is a symlink is skipped and reported. The cache and the
+    report must lie beside the tree (output_path), and every file is written
+    without following links (write_file)."""
     levels_dir = staging_levels_dir(romfs)
+    if cache_dir:
+        output_path(romfs, cache_dir, '--cache')
+    if report:
+        output_path(romfs, report, '--report')
     fp = generator_fingerprint()
     lines = []
     used_keys = set()
@@ -1415,14 +1448,8 @@ def stage(romfs, cache_dir=None, report=None, log=print):
                 info = summarize(name, lvl, out)
                 from_cache = False
                 if cpath:
-                    tmp = cpath + '.tmp'
-                    with open(tmp, 'wb') as f:
-                        f.write(out)
-                    os.replace(tmp, cpath)
-            tmp = amap + '.tmp'
-            with open(tmp, 'wb') as f:
-                f.write(out)
-            os.replace(tmp, amap)
+                    write_file(cpath, out)
+            write_file(amap, out)
             if from_cache:
                 cached += 1
             else:
@@ -1433,7 +1460,7 @@ def stage(romfs, cache_dir=None, report=None, log=print):
             lines.append('%-18s FAILED %s' % (name, why))
             log('automap: %s: %s (this level shows NO MAP)' % (name, why))
             for stale in (amap, amap + '.tmp'):
-                if os.path.exists(stale):
+                if os.path.lexists(stale):
                     os.remove(stale)
             continue
         lines.append(info)
@@ -1445,8 +1472,7 @@ def stage(romfs, cache_dir=None, report=None, log=print):
                 os.remove(os.path.join(cache_dir, f))
     log('automap: %d generated, %d from cache, %d failed' % (made, cached, failed))
     if report:
-        with open(report, 'w') as f:
-            f.write('\n'.join(lines) + '\n')
+        write_file(report, ('\n'.join(lines) + '\n').encode())
     return failed
 
 

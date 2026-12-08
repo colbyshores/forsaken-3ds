@@ -2,8 +2,11 @@
 #
 # One finding key per line:  <rule>|<file>|<symbol>|<normalized-detail>
 # normalized-detail is whitespace-collapsed and digit runs replaced with N, so a
-# key survives line shifts. Findings whose key is here are SUPPRESSED but counted
-# ("baselined: N"); any finding NOT here (and not exempted) is NEW and FAILS.
+# key survives line shifts -- except R9, whose detail keeps its register count:
+# an R9 finding is baselined only by an entry for the same object at that count
+# or higher, so a baselined object cannot grow unseen. Findings whose key is
+# here are SUPPRESSED but counted ("baselined: N"); any finding NOT here (and
+# not exempted) is NEW and FAILS.
 # This is tracked debt with a ratchet: it may only SHRINK. Regenerate with:
 #     python3 tools/perf/gates_vfp.py --bless
 # (audit_arm11_math.py --bless writes the TRIG / R4-D lines and preserves these.)
@@ -284,10 +287,10 @@ R7|visi.cpp|find_visible|float division in hot loop
 R7|visi.cpp|find_visible|float division in hot loop
 R7|visi.cpp|find_visible|float division in hot loop
 R7|visi.cpp|find_visible|float division inner_loop=false
-R9|build/3ds/obj/2dpolys.o|2dpolys|live VFP s-regs N > N
-R9|build/3ds/obj/collision.o|collision|live VFP s-regs N > N
-R9|build/3ds/obj/new3d.o|new3d|live VFP s-regs N > N
-R9|build/3ds/obj/primary.o|primary|live VFP s-regs N > N
-R9|build/3ds/obj/secondary.o|secondary|live VFP s-regs N > N
-R9|build/3ds/obj/title.o|title|live VFP s-regs N > N
-R9|build/3ds/obj/visi.o|visi|live VFP s-regs N > N
+R9|build/3ds/obj/2dpolys.o|2dpolys|live VFP s-regs 29 > 24
+R9|build/3ds/obj/collision.o|collision|live VFP s-regs 32 > 24
+R9|build/3ds/obj/new3d.o|new3d|live VFP s-regs 32 > 24
+R9|build/3ds/obj/primary.o|primary|live VFP s-regs 27 > 24
+R9|build/3ds/obj/secondary.o|secondary|live VFP s-regs 25 > 24
+R9|build/3ds/obj/title.o|title|live VFP s-regs 25 > 24
+R9|build/3ds/obj/visi.o|visi|live VFP s-regs 25 > 24

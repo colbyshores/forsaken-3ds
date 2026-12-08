@@ -6,16 +6,18 @@
  * (automap_level_source): their length and FNV-1a digest are the identity
  * the companion must have been built from. After Mload succeeds,
  * automap_level_loaded reads data/levels/<short>/<short>.amap once into
- * linear memory, validates all of it (amap::parse) and flushes it for the
- * GPU. The map is optional: it takes linear memory only if the renderer's
- * reserve (PERSIST_LINEAR_RESERVE) stays free for what the level loads
- * later. Any failure -- missing file, short read, no room, a companion of
- * another level file -- leaves the map unavailable: the bottom screen shows
- * the original HUD with a NO MAP tab and the match goes on. The linear data
- * is freed only by c3d_release_level_cache (ReleaseMloadheader), after the
- * GPU has finished every queued draw, and at most once
- * (automap_free_gpu_data clears the pointer); loading a new level releases
- * a map still held first.
+ * linear memory and validates all of it (amap::parse); the map is optional,
+ * so that read happens only if the renderer's reserve
+ * (PERSIST_LINEAR_RESERVE) stays free. The checked bytes then move to VRAM
+ * (c3d_automap_to_vram), so the level's retained wall buffers keep all the
+ * linear memory they had without a map; with no room in VRAM the map draws
+ * from the linear copy. Any failure -- missing file, short read, no room, a
+ * companion of another level file -- leaves the map unavailable: the
+ * bottom screen shows the original HUD with a NO MAP tab and the match goes
+ * on. The GPU data is freed only by c3d_release_level_cache
+ * (ReleaseMloadheader), after the GPU has finished every queued draw, and
+ * at most once (automap_free_gpu_data clears the pointer); loading a new
+ * level releases a map still held first.
  *
  * View. Everything here is local to the console: orbit yaw / pitch, zoom
  * (world units per logical pixel), the touch owner, and whether the bottom
@@ -96,6 +98,11 @@ constexpr float MAP_CX = AUTOMAP_W * 0.5F;
 constexpr float MAP_CY = ( AUTOMAP_MAP_TOP + AUTOMAP_MAP_BOTTOM ) * 0.5F;
 constexpr float MAP_HALF_W = AUTOMAP_W * 0.5F - 4.0F;
 constexpr float MAP_HALF_H = ( AUTOMAP_MAP_BOTTOM - AUTOMAP_MAP_TOP ) * 0.5F - 4.0F;
+/* The cull keeps groups this far (logical pixels) outside the scissored map
+ * rectangle and the depth range: its float arithmetic differs from the
+ * GPU's by up to about 0.002 px on real levels, so a group exactly on an
+ * edge must not depend on rounding. */
+constexpr float CULL_MARGIN_PX = 1.0F;
 
 constexpr int TEXT_W = 8;					/* Print4x5Text glyph advance */
 constexpr int TITLE_MAX = 38;
@@ -223,7 +230,7 @@ void Automap::free_gpu()
 	if( !file )
 		return;
 	amap::release( map );
-	linearFree( file );
+	c3d_automap_free( file );
 	file = nullptr;
 	available = false;
 }
@@ -283,13 +290,16 @@ void Automap::load( int level )
 		DebugPrintf( "automap: no companion for %s\n", ShortLevelNames[ level ] );
 		return;
 	}
-	/* Optional data: only if the renderer's linear reserve stays free. */
-	file = (unsigned char *)c3d_automap_alloc( (size_t)size );
+	/* Optional data: only if the renderer's linear reserve stays free.
+	 * Padded to 16 bytes for the transfer to VRAM. */
+	size_t padded = ( (size_t)size + 15 ) & ~(size_t)15;
+	file = (unsigned char *)c3d_automap_alloc( padded );
 	if( !file )
 	{
 		DebugPrintf( "automap: %s: no room for %ld bytes in linear memory\n", ShortLevelNames[ level ], size );
 		return;
 	}
+	memset( file + size, 0, padded - (size_t)size );
 	if( Read_File( path, (char *)file, size ) != size )
 	{
 		DebugPrintf( "automap: short read of %s\n", path );
@@ -305,8 +315,17 @@ void Automap::load( int level )
 		file = nullptr;
 		return;
 	}
-	/* The GPU reads the vertex and index data straight from this buffer. */
-	GSPGPU_FlushDataCache( file, (u32)size );
+	/* The GPU reads the vertex and index data straight from the companion:
+	 * from VRAM when there is room there, else from this linear copy. */
+	unsigned char *vram = (unsigned char *)c3d_automap_to_vram( file, padded );
+	if( vram )
+	{
+		linearFree( file );
+		file = vram;
+		map.data = vram;
+	}
+	else
+		GSPGPU_FlushDataCache( file, (u32)size );
 	available = true;
 
 	/* Group bounds in world units, once, for the per-frame culling and
@@ -411,17 +430,17 @@ void Automap::cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], co
 	float sr = ship_pos[ 0 ] * rx + ship_pos[ 2 ] * rz;
 	float su = ship_pos[ 0 ] * ux + ship_pos[ 1 ] * uy + ship_pos[ 2 ] * uz;
 	float sf = ship_pos[ 0 ] * f[ 0 ] + ship_pos[ 1 ] * f[ 1 ] + ship_pos[ 2 ] * f[ 2 ];
-	float depth_max = CLIP_SPAN * FADE_SPAN * MAP_HALF_H * upp;
+	float depth_max = ( CLIP_SPAN * FADE_SPAN * MAP_HALF_H + CULL_MARGIN_PX ) * upp;
 	for( int g = 0; g < map.num_groups; g++ )
 	{
 		const float *b = box[ g ];
 		float sx = b[ 0 ] * rx + b[ 2 ] * rz - sr;
 		float ex = fabsf( b[ 3 ] * rx ) + fabsf( b[ 5 ] * rz );
-		if( fabsf( sx ) > MAP_HALF_W + 4.0F + ex )
+		if( fabsf( sx ) > MAP_HALF_W + 4.0F + CULL_MARGIN_PX + ex )
 			continue;
 		float sy = b[ 0 ] * ux + b[ 1 ] * uy + b[ 2 ] * uz - su;
 		float ey = fabsf( b[ 3 ] * ux ) + fabsf( b[ 4 ] * uy ) + fabsf( b[ 5 ] * uz );
-		if( fabsf( sy ) > MAP_HALF_H + 4.0F + ey )
+		if( fabsf( sy ) > MAP_HALF_H + 4.0F + CULL_MARGIN_PX + ey )
 			continue;
 		if( depth_limited )
 		{
