@@ -40,6 +40,12 @@
  *             and tells it, again and again, that its id is 2. Y joins
  *             (4): it must keep the real B as 2, never list R, and when X
  *             leaves take B for the host, as B and Z do.
+ *   rejoin    X hosts, B and C join; B's process dies without a word and
+ *             at once D starts on B's port and joins. X and C drop the
+ *             stale B when D connects from its address, instead of keeping
+ *             it until ENet times it out (X and C give their connections a
+ *             25-30 s timeout first): D is in the game with both within
+ *             10 s, and both have seen B leave.
  *   loss      network_session_loss: a socket that keeps failing reports
  *             SOCKET; a joiner whose host vanishes without a word (the
  *             process dies) reports ALL_PEERS once ENet times it out; a host
@@ -1099,6 +1105,87 @@ static int role_rogue( char which, int base )
 	return 0;
 }
 
+/* ---- rejoin: X hosts, B and C join, B dies, D starts on B's port and joins ---- */
+// ENet's timeout for every connection this machine holds now: 25-30 s
+static void long_timeouts( void )
+{
+	for( size_t x = 0; x < enet_host->peerCount; x++ )
+		enet_peer_timeout( &enet_host->peers[x], 32, 25000, 30000 );
+}
+
+static int role_rejoin( char which, int base )
+{
+	role = which == 'X' ? "X" : which == 'B' ? "B" : which == 'C' ? "C" : "D";
+	int port = base + ( which == 'X' ? 0 : which == 'C' ? 2 : 1 );	// D takes B's port
+	double start = now_s();
+	if( which == 'C' ) usleep( 600 * 1000 );		// B is in first
+	if( which == 'D' ) usleep( 4000 * 1000 );		// B dies at 4.2 s (later if its join was slow)
+	// D: as soon as B's port is free, that is once B has died
+	double setup_end = now_s() + ( which == 'D' ? 10 : 0 );
+	while( network_setup( (char *) role, port ) != NETWORK_OK )
+	{
+		if( now_s() >= setup_end )
+			return fail( "rejoin: setup" );
+		usleep( 50 * 1000 );
+	}
+	if( which == 'X' )
+		network_host();
+	else if( network_join( (char *) "127.0.0.1", base ) != 1 )
+		return fail( "rejoin: join did not start" );
+	double joined_at = now_s();
+	int want = which == 'B' ? 1 : 2;
+	double end = now_s() + 10;
+	while( now_s() < end && !( network_state == NETWORK_CONNECTED && count_players() >= want ) )
+	{
+		network_pump();
+		usleep( 1000 );
+	}
+	if( count_players() < want )
+	{
+		printf( "%s: %d players after %.1f s\n", role, count_players(), now_s() - joined_at );
+		return fail( which == 'D' ? "rejoin: D was not in the game within 10 s" : "rejoin: did not join" );
+	}
+	// X and C keep a silent B for 25 s or more: only D's connection can end it in time
+	if( which == 'X' || which == 'C' )
+		long_timeouts();
+	if( which == 'B' )
+	{
+		while( now_s() < start + 4.0 )
+		{
+			network_pump();
+			usleep( 1000 );
+		}
+		_exit( 0 );		// dies: no disconnect sent
+	}
+	bool ok;
+	if( which == 'D' )
+	{
+		printf( "D: in the game with X and C %.1f s after joining\n", now_s() - joined_at );
+		ok = true;
+	}
+	else
+	{
+		// D in the game and B gone, 10 s after D starts at the latest
+		end = start + 15.0;
+		while( now_s() < end && !( player_named( "D" ) && !player_named( "B" ) ) )
+		{
+			network_pump();
+			usleep( 1000 );
+		}
+		ok = player_named( "D" ) && !player_named( "B" ) && lefts == 1;
+		if( !ok )
+			printf( "%s: lists D %d, lists B %d, lefts %d\n", role, player_named( "D" ) != nullptr, player_named( "B" ) != nullptr, lefts );
+	}
+	static const char * const x_others[] = { "C", "D" }, * const c_others[] = { "X", "D" }, * const d_others[] = { "X", "C" };
+	if( !all_checked( which == 'X' ? x_others : which == 'C' ? c_others : d_others, 2 ) )
+		return fail( "rejoin: the others did not check" );
+	if( !ok )
+		return fail( "rejoin: the stale B was kept or D is not in" );
+	printf( "%s: rejoin ok (%s)\n", role, which == 'D' ? "joined on B's port" : "B left, D joined from its address" );
+	network_cleanup();
+	return 0;
+}
+
 /* ---- parent ---- */
 
 /* Whether nothing on the machine holds any of the `span` UDP ports from
@@ -1184,12 +1271,13 @@ int main( int argc, char ** argv )
 	failures += run( 3, "XYZ", free_ports( from, 3 ), role_election );
 	failures += run( 5, "XBCZY", free_ports( from, 5 ), role_punch_ids );
 	failures += run( 5, "XBZYR", free_ports( from, 5 ), role_rogue );
+	failures += run( 4, "XBCD", free_ports( from, 3 ), role_rejoin );
 
 	if( failures )
 	{
 		printf( "test_net_transport: %d role(s) FAILED\n", failures );
 		return 1;
 	}
-	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits, authority, election, punch ids and rogue pass\n" );
+	printf( "test_net_transport: mesh of 3, host migration, bind failure/retry, deferred cleanup, session loss, keepalive, limits, authority, election, punch ids, rogue and rejoin pass\n" );
 	return 0;
 }

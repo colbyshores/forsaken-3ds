@@ -1752,6 +1752,29 @@ static void judge_held( void )
 	}
 }
 
+/* A peer at an address that a new session now uses (a player that crashed
+ * and came back on its port before ENet timed the old session out) is
+ * stale: end it now, as its timeout would, and silently, so that nothing
+ * more goes from it to the new session's socket (whose peer slots and
+ * session numbers a fresh process hands out the same way, so ENet could
+ * take an old disconnect for the new one). Called when a connection is
+ * made, and before connecting where the host says a new player is. */
+static void drop_stale_peers( const ENetAddress * address, ENetPeer * except )
+{
+	for( size_t x = 0; x < enet_host->peerCount; x++ )
+	{
+		ENetPeer * peer = &enet_host->peers[x];
+		if( peer == except || ! PEER_USED( peer ) || peer->state == ENET_PEER_STATE_DISCONNECTED )
+			continue;
+		if( peer->address.host != address->host || peer->address.port != address->port )
+			continue;
+		DebugPrintf("network: %s is a new session; the stale one (player %d) ends\n",
+			address_to_str(&peer->address), PEER_ID( peer ) );
+		lost_connection( peer, 0 );
+		enet_peer_reset( peer );
+	}
+}
+
 /* CONNECT */
 [[gnu::always_inline]] static inline void PacketConnect( const p2p_connect_packet_t * packet, ENetPeer *& peer )
 {
@@ -1766,6 +1789,7 @@ static void judge_held( void )
 			network_peer_data_t * new_peer_data;
 			DebugPrintf("network: host told us to connect to player %d address %s\n",
 				packet->id, address_to_str( address ));
+			drop_stale_peers( address, nullptr );
 			// the host's token for this joiner, if it gave one (VOUCH)
 			const token_entry_t * vouch = token_find( vouches, vouch_count, packet->id );
 			new_peer = enet_host_connect( enet_host, address, max_channels, vouch ? vouch->token : 0 );
@@ -2080,6 +2104,7 @@ static void handle_event( ENetEvent * event )
 	switch (event->type)
 	{
 	case ENET_EVENT_TYPE_CONNECT:
+		drop_stale_peers( &event->peer->address, event->peer );
 		( (network_peer_data_t *) event->peer->data )->token = event->data;
 		new_connection( event->peer );
 		break;
