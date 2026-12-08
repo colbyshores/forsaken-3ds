@@ -17,7 +17,7 @@ CORE    := ../forsaken_core/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_pause
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_triggers_remaster test_pause
 
 test_secwalk: test_secwalk.cpp $(CORE)/ai/ailib.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_secwalk.cpp $(CORE)/ai/ailib.cpp -lm
@@ -59,12 +59,17 @@ test_triggers: test_triggers.cpp $(CORE)/game/triggers.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_triggers.cpp $(CORE)/game/triggers.cpp
 	./test_triggers
 
+# the same test against the Remaster build of triggers.cpp (node events 25/26)
+test_triggers_remaster: test_triggers.cpp $(CORE)/game/triggers.cpp
+	$(CXX) $(CXXFLAGS) -DEDITION_REMASTER -o $@ test_triggers.cpp $(CORE)/game/triggers.cpp
+	./test_triggers_remaster
+
 # the real game-step gate (game/gamestep.h) and level countdown on a fake clock
 test_pause: test_pause.cpp $(CORE)/game/gamestep.h $(CORE)/rendering/screenpolys.cpp $(CORE)/util/timer.cpp $(CORE)/math/new3d.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_pause.cpp $(CORE)/rendering/screenpolys.cpp $(CORE)/util/timer.cpp $(CORE)/math/new3d.cpp -lm
 	./test_pause
 
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_pause
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_triggers_remaster test_pause
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_pause
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_triggers test_triggers_remaster test_pause

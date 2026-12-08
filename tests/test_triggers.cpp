@@ -10,6 +10,7 @@
  * pickup, enemy death or animation end) must take effect, with their events
  * run by the next ProcessActiveConditions. ApplyTriggerMod used to return
  * at once when framelag was 0 and drop them (case 1 fails on that code).
+ * Built twice by tests/Makefile: as is, and with -DEDITION_REMASTER.
  */
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +22,9 @@
 #include "net/networking.h"
 #include "game/triggers.h"
 #include "rendering/screenpolys.h"
+#ifdef EDITION_REMASTER
+#include "world/node.h"
+#endif
 
 /* ---- globals triggers.cpp reads ---- */
 float framelag = 0.0F;
@@ -28,6 +32,10 @@ BYTE ChangeLevel_MyGameStatus = 0;
 BYTE WhoIAm = 0;
 GLOBALSHIP Ships[ MAX_PLAYERS + 1 ];
 CountdownClock Countdown;
+#ifdef EDITION_REMASTER
+/* the Remaster's node events (25, 26) read it; this test's .trg has none */
+NODENETWORKHEADER NodeNetworkHeader;
+#endif
 
 /* ---- recorded events ---- */
 static std::vector<int> opened, started;
