@@ -628,15 +628,8 @@ static NODE * NearestLiftWait( VECTOR * Center )
 			}
 #endif
 		}
-		else if( framelag != 0.0F )
+		else
 		{
-			/* Not on a paused frame (framelag 0, the pause menu):
-			 * ApplyTriggerMod ignores every trigger mod then (its guard
-			 * against pausing inside a trigger zone), so the end trigger
-			 * would be lost while the state below still moves on, and the
-			 * script waiting on it (a door, the next animation, the
-			 * CargoDrone's NodeEnable at a barrier) would never run.
-			 * The end is handled on the next frame that has time. */
 			if( Object->EndTrigModPtr != nullptr )
 			{
 				ApplyTriggerMod( Object->EndTrigModPtr );
