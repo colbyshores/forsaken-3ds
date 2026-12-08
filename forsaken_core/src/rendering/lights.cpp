@@ -1411,6 +1411,10 @@ FILE * XLightPool::save( FILE * fp )
 	Input		:	FILE	*	File Pointer
 	Output		:	FILE	*	Updated File Pointer
 ===================================================================*/
+/* the slots in use in the last saved game read */
+static SaveListWalk SlotsInUse;
+const SaveListWalk & SavedXLightsInUse( void ) { return SlotsInUse; }
+
 /* A light reference, saved as its slot number or INDEX_NONE. */
 static bool load_light_ref( FILE * fp, XLIGHT * & Dst )
 {
@@ -1426,7 +1430,7 @@ static bool load_light_ref( FILE * fp, XLIGHT * & Dst )
  * over from the free list) and the visible chain must both end. */
 bool XLightPool::lists_ok() const
 {
-	SaveListWalk	Used;
+	SaveListWalk &	Used = SlotsInUse = SaveListWalk();
 	SaveListWalk	Visible;
 	u_int16_t					Newer = INDEX_NONE;
 

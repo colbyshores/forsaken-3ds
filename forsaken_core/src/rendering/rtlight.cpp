@@ -57,6 +57,7 @@ class RealTimeLights {
 	void  disable( u_int16_t *data );
 	FILE *save( FILE *fp );
 	FILE *restore( FILE *fp );
+	void      claim_saved( const SaveListWalk & InUse, SaveListWalk & Claimed );
 
 	private:
 	u_int16_t rt_lights = 0;
@@ -736,6 +737,14 @@ FILE * RealTimeLights::save( FILE * fp )
 	return( fp );
 }
 
+/* A light the save has on holds a dynamic light, which it kills when it
+ * goes off. */
+void RealTimeLights::claim_saved( const SaveListWalk & InUse, SaveListWalk & Claimed )
+{
+	for( int i = 0; i < rt_lights; i++ )
+		save_claim( rt_light[ i ].xlight, InUse, Claimed, MAXXLIGHTS );
+}
+
 /*===================================================================
 	Procedure	:	Load RTLights Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -793,3 +802,5 @@ void EnableRTLight( u_int16_t *data ) { g_rtlights.enable( data ); }
 void DisableRTLight( u_int16_t *data ) { g_rtlights.disable( data ); }
 FILE * SaveRealTimeLights( FILE * fp ) { return g_rtlights.save( fp ); }
 FILE * LoadRealTimeLights( FILE * fp ) { return g_rtlights.restore( fp ); }
+
+void ClaimSavedRTLights( const SaveListWalk & InUse, SaveListWalk & Claimed ) { g_rtlights.claim_saved( InUse, Claimed ); }

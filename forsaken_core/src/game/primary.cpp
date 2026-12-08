@@ -9271,7 +9271,7 @@ FILE * PrimaryWeapons::restore( FILE * fp )
 				fclose( fp );
 				return( nullptr );
 			}
-			Ok &= save_read_bool( fp, PrimBulls[ i ].Used );
+			Ok &= save_read_bool( fp, PrimBulls[ i ].Used ) && PrimBulls[ i ].Used;
 			/* the list head's back link is left over from the free list */
 			Ok &= save_read_index( fp, PrimBulls[ i ].Next, MAXPRIMARYWEAPONBULLETS );
 			Ok &= ( Newer == INDEX_NONE ) || ( PrimBulls[ i ].Next == Newer );

@@ -138,3 +138,7 @@ FILE * LoadPolys( FILE * fp );
 extern POLY Polys[ MAXPOLYS ];
 extern u_int32_t TotalPolysInUse;
 extern VECTOR ShieldVerts[ 4 ];
+
+/* the slots the saved game just read has in use (loadsave.cpp) */
+class SaveListWalk;
+const SaveListWalk & SavedPolysInUse( void );

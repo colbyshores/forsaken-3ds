@@ -2520,6 +2520,10 @@ FILE * FmPolyPool::save( FILE * fp )
 	return( fp );
 }
 
+/* the slots in use in the last saved game read */
+static SaveListWalk SlotsInUse;
+const SaveListWalk & SavedFmPolysInUse( void ) { return SlotsInUse; }
+
 /*===================================================================
 	Procedure	:	Load FmPolys Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -2527,6 +2531,7 @@ FILE * FmPolyPool::save( FILE * fp )
 ===================================================================*/
 FILE * FmPolyPool::restore( FILE * fp )
 {
+	SaveListWalk &	Used = SlotsInUse = SaveListWalk();
 	u_int16_t i;
 	int16_t	Frm_Info_Index;
 	u_int16_t	Next;
@@ -2534,7 +2539,6 @@ FILE * FmPolyPool::restore( FILE * fp )
 	int16_t	TPage;
 	float		Frame = -1.0F;	// refused unless read
 	bool		Ok = true;
-	SaveListWalk	Used;
 	SaveListWalk	Free;
 	SaveListWalk	Chained;
 

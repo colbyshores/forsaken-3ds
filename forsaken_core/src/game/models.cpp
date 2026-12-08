@@ -5439,6 +5439,10 @@ FILE * ModelPool::save( FILE * fp )
 	return( fp );
 }
 
+/* the slots in use in the last saved game read */
+static SaveListWalk SlotsInUse;
+const SaveListWalk & SavedModelsInUse( void ) { return SlotsInUse; }
+
 /*===================================================================
 	Procedure	:	Load Models Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -5446,6 +5450,7 @@ FILE * ModelPool::save( FILE * fp )
 ===================================================================*/
 FILE * ModelPool::restore( FILE * fp )
 {
+	SaveListWalk &	Used = SlotsInUse = SaveListWalk();
 	u_int16_t	i;
 	u_int16_t	Next;
 	u_int16_t	Newer;
@@ -5454,7 +5459,6 @@ FILE * ModelPool::restore( FILE * fp )
 	u_int16_t	Owner;
 	int16_t	Count;
 	bool		Ok = true;
-	SaveListWalk	Used;
 	SaveListWalk	Free;
 
 	if( fp )

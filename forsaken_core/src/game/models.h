@@ -650,3 +650,7 @@ char *GetName(int Player);
 extern MODELNAME InterLevelModelNames[ NUM_INTERLEVEL_MODELS+1 ];
 
 extern MODELNAME * ModNames;	/* defined in compobjects.cpp; declared with its type */
+
+/* the slots the saved game just read has in use (loadsave.cpp) */
+class SaveListWalk;
+const SaveListWalk & SavedModelsInUse( void );

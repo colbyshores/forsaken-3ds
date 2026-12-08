@@ -204,6 +204,15 @@ class SaveListWalk {
 	bool Taken[ SAVE_MAX_SLOTS ] = {};
 };
 
+/* A holder's number of a slot that it will kill: kept only if the slot is in
+ * use and no holder before it has it, since a pool breaks when a free slot is
+ * killed. */
+inline void save_claim( u_int16_t & Ref, const SaveListWalk & InUse, SaveListWalk & Claimed, int Count )
+{
+	if( ( Ref != INDEX_NONE ) && ( !InUse.taken( Ref ) || !Claimed.take( Ref, Count ) ) )
+		Ref = INDEX_NONE;
+}
+
 /* A pool's group chains, by slot number (-1: none). */
 struct SaveChains
 {

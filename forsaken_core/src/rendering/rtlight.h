@@ -113,3 +113,5 @@ extern void DisableRTLight( u_int16_t *data );
 
 FILE * SaveRealTimeLights( FILE * fp );
 FILE * LoadRealTimeLights( FILE * fp );
+class SaveListWalk;
+void ClaimSavedRTLights( const SaveListWalk & InUse, SaveListWalk & Claimed );

@@ -2017,6 +2017,20 @@ FILE * SaveAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren )
 	return( fp );
 }
 
+void ClaimSavedCompModels( COMP_OBJ * Children, int16_t NumChildren, const SaveListWalk & InUse, SaveListWalk & Claimed )
+{
+	int16_t	Count;
+
+	if( !Children )
+		return;
+	for( Count = 0; Count < NumChildren; Count++, Children++ )
+	{
+		save_claim( Children->ModelIndex, InUse, Claimed, MAXNUMOFMODELS );
+		if( Children->NumChildren )
+			ClaimSavedCompModels( Children->Children, Children->NumChildren, InUse, Claimed );
+	}
+}
+
 /*===================================================================
 	Procedure	:	Load CompObj + Children
 	Input		:	FILE		*	FilePtr

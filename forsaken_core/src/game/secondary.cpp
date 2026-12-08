@@ -8418,7 +8418,7 @@ FILE * SecondaryWeapons::restore( FILE * fp )
 				fclose( fp );
 				return( nullptr );
 			}
-			Ok &= save_read_bool( fp, SecBulls[ i ].Used );
+			Ok &= save_read_bool( fp, SecBulls[ i ].Used ) && SecBulls[ i ].Used;
 			/* the list head's back link is left over from the free list */
 			Ok &= save_read_index( fp, SecBulls[ i ].Next, MAXSECONDARYWEAPONBULLETS );
 			Ok &= ( Newer == INDEX_NONE ) || ( SecBulls[ i ].Next == Newer );

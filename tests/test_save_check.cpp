@@ -123,6 +123,25 @@ static void test_walk()
 	CHECK( Walk.taken( 3 ) && !Walk.taken( 1 ) && !Walk.taken( INDEX_NONE ) );
 }
 
+static void test_claim()
+{
+	SaveListWalk	InUse;
+	SaveListWalk	Claimed;
+	u_int16_t		Ref = 1;
+
+	InUse.take( 1, 4 );
+	save_claim( Ref, InUse, Claimed, 4 );
+	CHECK( Ref == 1 );
+	Ref = 1;								// a second holder
+	save_claim( Ref, InUse, Claimed, 4 );
+	CHECK( Ref == INDEX_NONE );
+	Ref = 2;								// not in use
+	save_claim( Ref, InUse, Claimed, 4 );
+	CHECK( Ref == INDEX_NONE );
+	save_claim( Ref, InUse, Claimed, 4 );	// none stays none
+	CHECK( Ref == INDEX_NONE );
+}
+
 /* four slots and two groups: next and previous slot, -1 none */
 static int	Next[ 4 ];
 static int	Prev[ 4 ];
@@ -193,6 +212,7 @@ int main( void )
 {
 	test_values();
 	test_walk();
+	test_claim();
 	test_chains();
 	if( Failures )
 	{
