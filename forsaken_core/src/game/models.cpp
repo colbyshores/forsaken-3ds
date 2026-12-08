@@ -31,6 +31,7 @@
 #include "game/water.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "input/controls.h"
 #include "ui/local.h"
 #include "util/util.h"
@@ -5446,27 +5447,64 @@ FILE * ModelPool::save( FILE * fp )
 FILE * ModelPool::restore( FILE * fp )
 {
 	u_int16_t	i;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	u_int16_t	ModelNum;
+	u_int16_t	OwnerType;
+	u_int16_t	Owner;
 	int16_t	Count;
+	bool		Ok = true;
+	SaveListWalk	Used;
+	SaveListWalk	Free;
 
 	if( fp )
 	{
-		file_read( &FirstModelUsed, sizeof( FirstModelUsed ), 1, fp );
-		file_read( &FirstModelFree, sizeof( FirstModelFree ), 1, fp );
+		Ok &= save_read_index( fp, FirstModelUsed, MAXNUMOFMODELS );
+		Ok &= save_read_index( fp, FirstModelFree, MAXNUMOFMODELS );
+		if( !Ok )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		i = FirstModelUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &Models[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].Prev, sizeof( u_int16_t ), 1, fp );
+			if( !Used.take( i, MAXNUMOFMODELS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, Models[ i ].Next, MAXNUMOFMODELS );
+			Ok &= ( Newer == INDEX_NONE ) || ( Models[ i ].Next == Newer );
+			Ok &= save_read_index( fp, Models[ i ].Prev, MAXNUMOFMODELS );
 			file_read( &Models[ i ].Type, sizeof( int16_t ), 1, fp );
 			file_read( &Models[ i ].Flags, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].SecWeapon, sizeof( BYTE ), 1, fp );
-			file_read( &Models[ i ].Visible, sizeof( bool ), 1, fp );
-			file_read( &Models[ i ].ModelNum, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].OwnerType, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].Owner, sizeof( u_int16_t ), 1, fp );
+			/* the weapon a shock wave's hits are reported as; a dying ship's
+			 * own has none, -1 */
+			if( !save_read( fp, Models[ i ].SecWeapon ) ||
+				( ( Models[ i ].SecWeapon >= TOTALSECONDARYWEAPONS ) && ( Models[ i ].SecWeapon != (BYTE) -1 ) ) )
+				Ok = false;
+			Ok &= save_read_bool( fp, Models[ i ].Visible );
+			/* the level's teardown and the sounds below read its header */
+			if( !save_read( fp, ModelNum ) || !SavedModelOk( ModelNum ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Models[ i ].ModelNum = ModelNum;
+			Ok &= save_read_range( fp, Models[ i ].Group, 0, Mloadheader.num_groups );
+			if( !save_read( fp, OwnerType ) || !save_read( fp, Owner ) ||
+				( ( Owner != INDEX_NONE ) && !SavedOwnerOk( OwnerType, Owner ) ) )
+				Ok = false;
+			else
+			{
+				Models[ i ].OwnerType = OwnerType;
+				Models[ i ].Owner = Owner;
+			}
 			file_read( &Models[ i ].Func, sizeof( int16_t ), 1, fp );
 			file_read( &Models[ i ].Scale, sizeof( float ), 1, fp );
 			file_read( &Models[ i ].Xscale, sizeof( float ), 1, fp );
@@ -5475,19 +5513,19 @@ FILE * ModelPool::restore( FILE * fp )
 			file_read( &Models[ i ].MaxScale, sizeof( float ), 1, fp );
 			file_read( &Models[ i ].LifeCount, sizeof( float ), 1, fp );
 			file_read( &Models[ i ].AxisRot, sizeof( float ), 1, fp );
-			file_read( &Models[ i ].Speed, sizeof( float ), 1, fp );
+			Ok &= save_read_float( fp, Models[ i ].Speed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
 			file_read( &Models[ i ].TimeInterval, sizeof( float ), 1, fp );
 			file_read( &Models[ i ].TimeCount, sizeof( float ), 1, fp );
-			file_read( &Models[ i ].Frame, sizeof( int16_t ), 1, fp );
-			file_read( &Models[ i ].InterpFrame, sizeof( int16_t ), 1, fp );
+			Ok &= save_read( fp, Models[ i ].Frame ) && SavedModelFrameOk( ModelNum, Models[ i ].Frame );
+			Ok &= save_read( fp, Models[ i ].InterpFrame ) && SavedModelFrameOk( ModelNum, Models[ i ].InterpFrame );
 			file_read( &Models[ i ].InterpTime, sizeof( float ), 1, fp );
 			file_read( &Models[ i ].Qlerp, sizeof( QUATLERP ), 1, fp );
 			Models[ i ].Qlerp.crnt = &Models[ i ].Quat;
 			file_read( &Models[ i ].Quat, sizeof( QUAT ), 1, fp );
-			file_read( &Models[ i ].Ship, sizeof( u_int16_t ), 1, fp );
-			file_read( &Models[ i ].Pos, sizeof( VECTOR ), 1, fp );
-			file_read( &Models[ i ].OldPos, sizeof( VECTOR ), 1, fp );
-			file_read( &Models[ i ].Dir, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_index( fp, Models[ i ].Ship, MAX_PLAYERS + 1 );
+			Ok &= save_read_coord( fp, Models[ i ].Pos );
+			Ok &= save_read_coord( fp, Models[ i ].OldPos );
+			Ok &= save_read_coord( fp, Models[ i ].Dir );
 			file_read( &Models[ i ].Rot, sizeof( VECTOR ), 1, fp );
 			file_read( &Models[ i ].Mat, sizeof( MATRIX ), 1, fp );
 			MatrixTranspose( &Models[ i ].Mat, &Models[ i ].InvMat );
@@ -5502,9 +5540,15 @@ FILE * ModelPool::restore( FILE * fp )
 			file_read( &Models[ i ].SpotFXTimeCount[ 0 ], sizeof( Models[i].SpotFXTimeCount ), 1, fp );
 			file_read( &Models[ i ].SpotFXSFX_ID[ 0 ], sizeof( Models[i].SpotFXSFX_ID ), 1, fp );
 			file_read( &Models[ i ].ClipGroup, sizeof( u_int16_t ), 1, fp );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 
 			ReinitSpotFXSFX( i );
 
+			Newer = i;
 			i = Models[ i ].Prev;
 		}
 
@@ -5512,6 +5556,11 @@ FILE * ModelPool::restore( FILE * fp )
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXNUMOFMODELS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			memset( &Models[ i ], 0, sizeof( MODEL ) );
 			Models[i].Func = MODFUNC_Nothing;
 			Models[i].LifeCount = -1.0F;
@@ -5521,8 +5570,13 @@ FILE * ModelPool::restore( FILE * fp )
 			for( Count = 0; Count < 12; Count++ ) Models[i].TempLines[ Count ] = INDEX_NONE;
 			Models[i].Prev = INDEX_NONE;
 
-			file_read( &Models[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			i = Models[ i ].Next;
+			if( !save_read_index( fp, Next, MAXNUMOFMODELS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Models[ i ].Next = Next;
+			i = Next;
 		}
 	}
 
