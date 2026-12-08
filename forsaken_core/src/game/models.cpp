@@ -2380,7 +2380,6 @@ VECTOR ModelPool::BloodOffsets[] = {
 [[gnu::always_inline]] static inline bool ModelProcessSpotFX( u_int16_t & i, float & Speed, VECTOR & Pos, VECTOR & TempDir, VECTOR & UpVector, VECTOR & DirVector, u_int16_t & NumSpotFX, PVSPOTFX *& SpotFXPtr, int16_t & Count, u_int16_t & SpotFXGroup, int16_t & VisNum, u_int16_t (&VisGroups)[ MAXGROUPS ], int16_t & Count2, float & ShipSpeed )
 {
 	if( Models[i].Flags & MODFLAG_SpotFXDisabled ) return true;
-	if( framelag == 0.0F ) return true;
 
 	SpotFXPtr = nullptr;
 	NumSpotFX = 0;

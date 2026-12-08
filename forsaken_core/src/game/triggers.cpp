@@ -169,9 +169,6 @@ void TriggerState::process_mod_que()
 ===================================================================*/
 void TriggerState::apply_mod( TRIGGERMOD * TrigMod )
 {
-	// hacky way to stop pausing while inside a trigger zone messing up....
-	if( framelag == 0.0F )
-		return;
 	while ( TrigMod )
 	{
 		if( TrigMod->Time != 0.0F )

@@ -8,8 +8,10 @@
  * each TRIGGER on that var against ActiveState; a CONDITION whose triggers
  * are all Active is queued, and ProcessActiveConditions runs its EVENTs.
  * EVENT.Data is raw bytes decoded per event type. Flag ops and tests number
- * bits from 1. ApplyTriggerMod does nothing while framelag is 0 (paused).
- * Gen/Regen/Copy* serialise trigger state for players joining a game.
+ * bits from 1. ApplyTriggerMod always applies; a paused frame runs no game
+ * step (MainGame), so per-frame mods such as a zone's "is in" do not repeat
+ * while paused. Gen/Regen/Copy* serialise trigger state for players joining
+ * a game.
  */
 
 #include "net/networking.h"

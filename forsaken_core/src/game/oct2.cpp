@@ -57,6 +57,7 @@
 #include "rendering/render.h"
 #include "input/input.h"
 #include "game/oct2.h"
+#include "game/gamestep.h"
 #ifdef __3DS__
 #include "audio/music.h"
 #endif
@@ -4031,7 +4032,8 @@ bool MainGame( void )
 	if( ActiveRemoteCamera || (MissileCameraActive && VideoOpts.MissileCameraEnable) )
 		AddIndirectVisible( (u_int16_t) ( ( ActiveRemoteCamera ) ? ActiveRemoteCamera->Group : SecBulls[ CameraMissile ].GroupImIn ) );
 
-	MainRoutines();
+	/* the game step, or none on a paused frame (game/gamestep.h) */
+	RunGameStep();
 
 	if( MyGameStatus == STATUS_QuitCurrentGame )
 		return true;

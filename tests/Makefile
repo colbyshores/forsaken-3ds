@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
@@ -159,9 +159,23 @@ test_sound_cache: test_sound_cache.cpp $(PLAT3DS)/audio/sound_cache.h
 	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_sound_cache.cpp
 	./test_sound_cache
 
+test_triggers: test_triggers.cpp $(CORE)/game/triggers.cpp
+	$(CXX) $(CXXFLAGS) -o $@ test_triggers.cpp $(CORE)/game/triggers.cpp
+	./test_triggers
+
+# the same test against the Remaster build of triggers.cpp (node events 25/26)
+test_triggers_remaster: test_triggers.cpp $(CORE)/game/triggers.cpp
+	$(CXX) $(CXXFLAGS) -DEDITION_REMASTER -o $@ test_triggers.cpp $(CORE)/game/triggers.cpp
+	./test_triggers_remaster
+
+# the real game-step gate (game/gamestep.h) and level countdown on a fake clock
+test_pause: test_pause.cpp $(CORE)/game/gamestep.h $(CORE)/rendering/screenpolys.cpp $(CORE)/util/timer.cpp $(CORE)/math/new3d.cpp
+	$(CXX) $(CXXFLAGS) -o $@ test_pause.cpp $(CORE)/rendering/screenpolys.cpp $(CORE)/util/timer.cpp $(CORE)/math/new3d.cpp -lm
+	./test_pause
+
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause
 	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 	rm -rf amap_fixtures
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause

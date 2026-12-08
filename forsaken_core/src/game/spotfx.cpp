@@ -478,8 +478,6 @@ void SpotFXPool::process()
 {
 	SPOTFX	*	SpotFX;
 
-	if( framelag == 0.0F ) return;
-
 	SpotFX = FirstSpotFXUsed;
 
 	while( SpotFX )

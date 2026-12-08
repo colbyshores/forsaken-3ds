@@ -1140,9 +1140,11 @@ inline void CountdownClock::update()
 
 	Time_Diff = timer_run( &countdown_timer ) * 100.0f;
 
+	/* Called only from the game step, which a paused frame does not run
+	 * (game/gamestep.h restarts this timer then instead). */
 	if( MyGameStatus == STATUS_SinglePlayer )
 	{
-		if( ( framelag == 0.0F ) || ( DebugViews.DebugInfo ) )
+		if( DebugViews.DebugInfo )
 		{
 			Time_Diff = 0.0F;
 		}
