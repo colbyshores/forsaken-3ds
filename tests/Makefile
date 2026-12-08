@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config test_save_check
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
@@ -44,6 +44,10 @@ test_stereomemo: test_stereomemo.c $(CORE)/rendering/stereomemo.cpp
 test_modules: test_modules.cpp $(CORE)/audio/dsp_adpcm.cpp $(CORE)/util/hunk_alloc.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_modules.cpp $(CORE)/audio/dsp_adpcm.cpp $(CORE)/util/hunk_alloc.cpp
 	./test_modules
+
+test_save_check: test_save_check.cpp $(CORE)/data/save_check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_save_check.cpp
+	./test_save_check
 
 test_quat: test_quat.cpp $(CORE)/math/quat.cpp $(CORE)/math/new3d.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_quat.cpp $(CORE)/math/quat.cpp $(CORE)/math/new3d.cpp -lm
@@ -193,8 +197,8 @@ test_lua_config: test_lua_config.cpp $(CORE)/scripting/lua_config.cpp
 	./test_lua_config
 
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config test_save_check
 	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 	rm -rf amap_fixtures
 
-.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config
+.PHONY: all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config test_save_check
