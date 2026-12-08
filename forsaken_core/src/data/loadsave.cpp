@@ -368,7 +368,7 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 		fp = LoadAllText( fp );
 		if( !load_ok( fp ) ) return false;
 
-		file_read( &CheatFlags.Cheated, sizeof( bool ), 1, fp );
+		save_read_bool( fp, CheatFlags.Cheated );
 		if( !load_ok( fp ) ) return false;
 
 		DebugPrintf( "Loaded OK\n" );
