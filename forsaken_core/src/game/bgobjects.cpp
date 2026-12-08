@@ -2671,6 +2671,8 @@ FILE * BGObjectState::restore( FILE * fp )
 	int		i;
 	int		l;
 	u_int16_t	Heads[ 2 ];
+	u_int16_t	Group;
+	int16_t	DoorSfxType;
 	u_int16_t	Index;
 	static u_int16_t	Links[ MAXBGOBJECTS ][ 4 ];	// PrevUsed, NextUsed, PrevFree, NextFree
 	int16_t	NumChildren = 0;
@@ -2694,7 +2696,12 @@ FILE * BGObjectState::restore( FILE * fp )
 		{
 			file_read( &BGObjects[ i ].State, sizeof( int16_t ), 1, fp );
 			file_read( &BGObjects[ i ].Type, sizeof( u_int16_t ), 1, fp );
-			file_read( &BGObjects[ i ].Group, sizeof( u_int16_t ), 1, fp );
+			if( !save_read( fp, Group ) || ( ( Group != BGObjects[ i ].Group ) && ( Group >= Mloadheader.num_groups ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			BGObjects[ i ].Group = Group;
 			/* checked before it is stored: after a refusal the level's teardown
 			 * kills the object's model */
 			if( !save_read_index( fp, BGObjects[ i ].ModelIndex, MAXNUMOFMODELS ) )
@@ -2787,7 +2794,12 @@ FILE * BGObjectState::restore( FILE * fp )
 				return( nullptr );
 			}
 			file_read( &BGObjects[ i ].UpdateCount, sizeof( int16_t ), 1, fp );
-			file_read( &BGObjects[ i ].DoorSfxType, sizeof( int16_t ), 1, fp );
+			/* picks the door's sounds: the level's */
+			if( !save_read( fp, DoorSfxType ) || ( DoorSfxType != BGObjects[ i ].DoorSfxType ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			file_read( &BGObjects[ i ].SoundFX_ID, sizeof( u_int32_t ), 1, fp );
 
 			for( l = 0; l < 4; l++ )
@@ -2806,6 +2818,22 @@ FILE * BGObjectState::restore( FILE * fp )
 			BGObjects[ i ].ShotTrigModPtr = trigmod_at( BGObjects[ i ].ShotTrigMod );
 			BGObjects[ i ].BumpTrigModPtr = trigmod_at( BGObjects[ i ].BumpTrigMod );
 			BGObjects[ i ].EndTrigModPtr = trigmod_at( BGObjects[ i ].EndTrigMod );
+		}
+
+		/* the used list must end, and link back as it links forward */
+		{
+			SaveListWalk	Walk;
+			u_int16_t					Newer = INDEX_NONE;
+
+			for( u_int16_t Next = Heads[ 0 ]; Next != INDEX_NONE; Next = Links[ Next ][ 1 ] )
+			{
+				if( !Walk.take( Next, MAXBGOBJECTS ) || ( Links[ Next ][ 0 ] != Newer ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				Newer = Next;
+			}
 		}
 
 		FirstBGObjectUsed = object_at( Heads[ 0 ] );
