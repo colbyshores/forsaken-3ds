@@ -69,6 +69,7 @@
 
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include <stdio.h>
 
 #include "math/new3d.h"
@@ -666,6 +667,7 @@ FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert )
 			in.skip( sizeof( u_int16_t ) );	// frames (unused)
 			in.skip( sizeof( u_int16_t ) );	// max loops (unused)
 			animsize = in.u16();
+			Mloadheader->AnimData.AnimSeqLen[i] = animsize;
 			Mloadheader->AnimData.AnimSeq[i] = (u_int16_t *) malloc( animsize * sizeof( u_int16_t ) );
 			in.bytes( Mloadheader->AnimData.AnimSeq[i], animsize * sizeof( u_int16_t ) );
 		}
@@ -1463,12 +1465,65 @@ void TriggerBackgroundAnimationStop( u_int16_t * Data )
 	PolyAnim->State = TEXTUREANIM_Stop;
 }
 
+/* Whether a saved animation is a place this sequence can be in: the offset
+ * is its start or just past a frame (where HandleAnimCommands stops), so
+ * that it is not read from the middle of a command; the frame is one the
+ * poly or the sequence names; and the times are ones the sequence's
+ * durations make, so the catch-up loop in AnimatePolys ends. */
+static bool texture_anim_ok( const POLYANIM & Anim, const u_int16_t * Seq, u_int16_t Len, u_int16_t Offset,
+							 u_int16_t NewFrame, float MasterTime, float CurrentTime )
+{
+	bool	OffsetOk = ( Offset == 0 ) || ( Offset == INDEX_NONE );
+	bool	FrameOk = ( NewFrame < Anim.frames ) || ( NewFrame == 0 );
+	bool	TimeOk = false;
+	bool	Timed = false;		// a duration comes before Offset
+	int		i = 0;
+
+	while( i < Len )
+	{
+		u_int16_t	Word = Seq[ i++ ];
+
+		if( Word < TEXANIM_COMMAND )
+		{
+			OffsetOk |= ( Offset == i );
+			FrameOk |= ( NewFrame == Word );
+			continue;
+		}
+		switch( Word )
+		{
+		case TEXANIM_DURATION:
+			if( i < Len )
+			{
+				TimeOk |= ( MasterTime == (float) Seq[ i ] * 0.06F );
+				Timed |= ( i < Offset ) && ( Offset != INDEX_NONE );
+			}
+			i += 1;
+			break;
+		case TEXANIM_DURATION1:
+			i += 1;
+			break;
+		case TEXANIM_LOOPINIT:
+		case TEXANIM_LOOPEND:
+			i += 2;
+			break;
+		}
+	}
+	TimeOk |= !Timed && ( MasterTime == 0.0F );
+	/* a time left over from a long frame is negative, never by much */
+	return OffsetOk && FrameOk && TimeOk && ( CurrentTime >= -1.0e5F ) && ( CurrentTime <= 65535.0F * 0.06F );
+}
+
 FILE *LoadTextureAnimations( FILE *f )
 {
 	u_int16_t group;
 	int	mesh;
 	int	i;
 	POLYANIM * PolyAnim;
+	u_int16_t	State;
+	float		MasterTime;
+	float		CurrentTime;
+	u_int16_t	CurrentOffset;
+	u_int16_t	NewFrame;
 
 	for ( group = 0; group < Mloadheader.num_groups; group++ )
 	{
@@ -1478,11 +1533,21 @@ FILE *LoadTextureAnimations( FILE *f )
 
 			for( i = 0 ; i < Mloadheader.Group[group].num_animating_polys[mesh] ; i++ )
 			{
-				file_read( &PolyAnim->State, sizeof( PolyAnim->State ), 1, f );
-				file_read( &PolyAnim->MasterTime, sizeof( PolyAnim->MasterTime ), 1, f );
-				file_read( &PolyAnim->CurrentTime, sizeof( PolyAnim->CurrentTime ), 1, f );
-				file_read( &PolyAnim->CurrentOffset, sizeof( PolyAnim->CurrentOffset ), 1, f );
-				file_read( &PolyAnim->newframe, sizeof( PolyAnim->newframe ), 1, f );
+				if( !save_read( f, State ) || !save_read( f, MasterTime ) || !save_read( f, CurrentTime ) ||
+					!save_read( f, CurrentOffset ) || !save_read( f, NewFrame ) ||
+					( PolyAnim->animation >= Mloadheader.AnimData.num_animations ) ||
+					!texture_anim_ok( *PolyAnim, Mloadheader.AnimData.AnimSeq[ PolyAnim->animation ],
+									  Mloadheader.AnimData.AnimSeqLen[ PolyAnim->animation ],
+									  CurrentOffset, NewFrame, MasterTime, CurrentTime ) )
+				{
+					fclose( f );
+					return( nullptr );
+				}
+				PolyAnim->State = State;
+				PolyAnim->MasterTime = MasterTime;
+				PolyAnim->CurrentTime = CurrentTime;
+				PolyAnim->CurrentOffset = CurrentOffset;
+				PolyAnim->newframe = NewFrame;
 				file_read( PolyAnim->loopstack, sizeof( PolyAnim->loopstack ), 1, f );
 				PolyAnim++;
 			}
