@@ -491,6 +491,23 @@ FRAME_INFO ** Get_Frm_Info_Address( int16_t Index )
 	return( OffsetFiles[ Index ].InfoPtrAddr );
 }
 
+/* Frame is used as ( int16_t ) Frame, so a little under 0 is the first. */
+FRAME_INFO ** SavedFrmInfo( int16_t Index, float Frame )
+{
+	int		Count;
+
+	for( Count = 0; Count < Index; Count++ )
+	{
+		if( !OffsetFiles[ Count ].InfoPtrAddr )
+			return( nullptr );
+	}
+	if( ( Index < 0 ) || !OffsetFiles[ Index ].InfoPtrAddr || !*OffsetFiles[ Index ].InfoPtrAddr )
+		return( nullptr );
+	if( !( ( Frame > -1.0F ) && ( Frame < (float) ( *OffsetFiles[ Index ].InfoPtrAddr )->Num_Frames ) ) )
+		return( nullptr );
+	return( OffsetFiles[ Index ].InfoPtrAddr );
+}
+
 /*===================================================================
 	Procedure	:	Enable all relevant off files for
 				:	level / game type

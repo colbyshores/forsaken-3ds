@@ -15,6 +15,7 @@
 #include "game/secondary.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "util/util.h"
 #include "data/tload.h"
 #include "game/oct2.h"
@@ -1233,26 +1234,47 @@ FILE * PolyPool::restore( FILE * fp )
 {
 	u_int16_t	i;
 	int16_t	Frm_Info_Index;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	int16_t	TPage;
+	float		Frame = -1.0F;	// refused unless read
+	bool		Ok = true;
+	SaveListWalk	Used;
+	SaveListWalk	Free;
+	SaveListWalk	Chained;
 
 	if( fp )
 	{
 		file_read( &TotalPolysInUse, sizeof( u_int32_t ),1 ,fp );
-		file_read( &FirstPolyUsed, sizeof( FirstPolyUsed ), 1, fp );
-		file_read( &FirstPolyFree, sizeof( FirstPolyFree ), 1, fp );
+		Ok &= save_read_index( fp, FirstPolyUsed, MAXPOLYS );
+		Ok &= save_read_index( fp, FirstPolyFree, MAXPOLYS );
 
 		for( i = 0; i < ( MAXTPAGESPERTLOAD + 1 ); i++ )
 		{
-			file_read( &PolyTPages[ i ].FirstPoly, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, PolyTPages[ i ].FirstPoly, MAXPOLYS );
+		}
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
 		}
 
 		i = FirstPolyUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &Polys[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &Polys[ i ].Prev, sizeof( u_int16_t ), 1, fp );
-			file_read( &Polys[ i ].NextInTPage, sizeof( u_int16_t ), 1, fp );
-			file_read( &Polys[ i ].PrevInTPage, sizeof( u_int16_t ), 1, fp );
+			if( !Used.take( i, MAXPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, Polys[ i ].Next, MAXPOLYS );
+			Ok &= ( Newer == INDEX_NONE ) || ( Polys[ i ].Next == Newer );
+			Ok &= save_read_index( fp, Polys[ i ].Prev, MAXPOLYS );
+			Ok &= save_read_index( fp, Polys[ i ].NextInTPage, MAXPOLYS );
+			Ok &= save_read_index( fp, Polys[ i ].PrevInTPage, MAXPOLYS );
 			file_read( &Polys[ i ].Pos1, sizeof( VECTOR ), 1, fp );
 			file_read( &Polys[ i ].Pos2, sizeof( VECTOR ), 1, fp );
 			file_read( &Polys[ i ].Pos3, sizeof( VECTOR ), 1, fp );
@@ -1267,32 +1289,93 @@ FILE * PolyPool::restore( FILE * fp )
 			file_read( &Polys[ i ].Trans4, sizeof( u_int8_t ), 1, fp );
 			file_read( &Polys[ i ].Flags, sizeof( int16_t ), 1, fp );
 			file_read( &Polys[ i ].Scale, sizeof( float ), 1, fp );
-			file_read( &Polys[ i ].Frame, sizeof( float ), 1, fp );
+			Ok &= save_read( fp, Frame );
 			file_read( &Polys[ i ].AnimSpeed, sizeof( float ), 1, fp );
-			file_read( &Frm_Info_Index, sizeof( int16_t ), 1, fp );
-			Polys[ i ].Frm_Info = Get_Frm_Info_Address( Frm_Info_Index );
+			/* every poly in use has one: killing it reads its texture page */
+			if( !save_read( fp, Frm_Info_Index ) || !( Polys[ i ].Frm_Info = SavedFrmInfo( Frm_Info_Index, Frame ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Polys[ i ].Frame = Frame;
 			file_read( &Polys[ i ].SeqNum, sizeof( int16_t ), 1, fp );
-			file_read( &Polys[ i ].Group, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_range( fp, Polys[ i ].Group, 0, Mloadheader.num_groups );
 			file_read( &Polys[ i ].TimeStep, sizeof( float ), 1, fp );
 			file_read( &Polys[ i ].Qlerp, sizeof( QUATLERP ), 1, fp );
 			Polys[ i ].Qlerp.crnt = &Polys[ i ].Quat;
 			file_read( &Polys[ i ].Quat, sizeof( QUAT ), 1, fp );
-			file_read( &Polys[ i ].Ship, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, Polys[ i ].Ship, MAX_PLAYERS + 1 );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Newer = i;
 			i = Polys[ i ].Prev;
 		}
 
+		/* The texture page chains are walked to draw. Each page's holds polys
+		 * in use of that page, once each, linked back as they link forward,
+		 * and a poly in use in no chain has no links. The extra list for
+		 * polys without a page is never reset (init_tpages), so its head can
+		 * point anywhere; its walk only has to end. */
+		for( TPage = 0; TPage < MAXTPAGESPERTLOAD; TPage++ )
+		{
+			Newer = INDEX_NONE;
+			for( i = PolyTPages[ TPage ].FirstPoly; i != INDEX_NONE; i = Polys[ i ].NextInTPage )
+			{
+				if( !Used.taken( i ) || !Chained.take( i, MAXPOLYS ) || ( Polys[ i ].PrevInTPage != Newer ) ||
+					( GetTPage( *Polys[ i ].Frm_Info, 0 ) != TPage ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+				Newer = i;
+			}
+		}
+		for( i = 0; i < MAXPOLYS; i++ )
+		{
+			if( Used.taken( i ) && !Chained.taken( i ) && ( GetTPage( *Polys[ i ].Frm_Info, 0 ) != -1 ) &&
+				( ( Polys[ i ].NextInTPage != INDEX_NONE ) || ( Polys[ i ].PrevInTPage != INDEX_NONE ) ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+		}
+		{
+			SaveListWalk	Walk;
+
+			for( i = PolyTPages[ MAXTPAGESPERTLOAD ].FirstPoly; i != INDEX_NONE; i = Polys[ i ].NextInTPage )
+			{
+				if( !Walk.take( i, MAXPOLYS ) )
+				{
+					fclose( fp );
+					return( nullptr );
+				}
+			}
+		}
 		i = FirstPolyFree;
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			memset( &Polys[ i ], 0, sizeof( POLY ) );
 			Polys[i].Prev = INDEX_NONE;
 			Polys[i].NextInTPage = INDEX_NONE;
 			Polys[i].PrevInTPage = INDEX_NONE;
 			Polys[i].Frm_Info = nullptr;
 
-			file_read( &Polys[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			i = Polys[ i ].Next;
+			if( !save_read_index( fp, Next, MAXPOLYS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Polys[ i ].Next = Next;
+			i = Next;
 		}
 	}
 
