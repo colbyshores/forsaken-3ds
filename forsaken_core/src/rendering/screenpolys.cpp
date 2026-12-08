@@ -17,6 +17,7 @@
 #include "ui/title.h"
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "rendering/text.h"
 #include "game/triggers.h"
 #include "ui/local.h"
@@ -2668,10 +2669,12 @@ void CountdownClock::save( FILE * fp )
 	fwrite( &Countdown_Float, sizeof( Countdown_Float ), 1, fp );
 }
 
-void CountdownClock::restore( FILE * fp )
+bool CountdownClock::restore( FILE * fp )
 {
-	file_read( &CountDownOn, sizeof( CountDownOn ), 1, fp );
-	file_read( &Countdown_Float, sizeof( Countdown_Float ), 1, fp );
+	/* hundredths of a second left; the digits are cut from it, and
+	 * StartCountDown takes its minutes as an int16_t */
+	return save_read_bool( fp, CountDownOn ) &&
+		save_read_float( fp, Countdown_Float, 0.0F, 32767.0F * 6000.0F );
 }
 
 /*===================================================================
@@ -2704,10 +2707,15 @@ FILE * ScrPolyPool::restore( FILE * fp )
 
 	if( fp )
 	{
-		Countdown.restore( fp );
-		file_read( &ThermalTemp, sizeof( ThermalTemp ), 1, fp );
-		file_read( &WantedThermalTemp, sizeof( WantedThermalTemp ), 1, fp );
-		file_read( &ThermalMinimum, sizeof( ThermalMinimum ), 1, fp );
+		/* the thermometer's temperature picks its frame */
+		if( !Countdown.restore( fp ) ||
+			!save_read_float( fp, ThermalTemp, 0.0F, 100.0F ) ||
+			!save_read_float( fp, WantedThermalTemp, 0.0F, 100.0F ) ||
+			!save_read_float( fp, ThermalMinimum, 0.0F, 100.0F ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		if( Countdown.on() )
 		{
