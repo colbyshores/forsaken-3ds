@@ -9519,6 +9519,64 @@ static bool load_object_node( FILE * fp, void * & Node, bool Ship )
 	return true;
 }
 
+/* A spline node: a node of the network, the enemy's own temporary one, or
+ * none. */
+static bool load_spline_node( FILE * fp, void * & Node, ENEMY * Enemy )
+{
+	int		e;
+
+	if( !save_read( fp, e ) )
+		return false;
+	if( e == SPECIALENEMYNODENUM )
+		Node = &Enemy->TempSplineNode;
+	else if( ( e >= -1 ) && ( e < level_nodes() ) )
+		Node = ( e == -1 ) ? nullptr : NodeNetworkHeader.FirstNode + e;
+	else
+		return false;
+	return true;
+}
+
+/* The temporary spline node is saved as it lies in memory. Only its position
+ * and number are ever set, so it has no links to follow. */
+static bool load_temp_spline_node( FILE * fp, NODE & Dst )
+{
+	unsigned char	Bytes[ sizeof( NODE ) ];
+	NODE			Node;
+
+	if( fread( Bytes, sizeof( Bytes ), 1, fp ) != 1 )
+		return false;
+	Bytes[ offsetof( NODE, LegalGroup ) ] = ( Bytes[ offsetof( NODE, LegalGroup ) ] != 0 );
+	memcpy( &Node, Bytes, sizeof( Node ) );
+	if( ( Node.NodeNum != Dst.NodeNum ) || ( Node.Group != Dst.Group ) || Node.NumOfLinks )
+		return false;
+	for( int i = 0; i < MAXLINKSPERNODE; i++ )
+		Node.NodeLink[ i ] = nullptr;
+	Node.NextNodeInGroup = nullptr;
+	Dst = Node;
+	return true;
+}
+
+/* How many AI modes the table of the enemy's controller holds (aimain.cpp,
+ * aijump.cpp): Object.AI_Mode indexes it. */
+static int enemy_ai_modes( u_int16_t ControlType )
+{
+	switch( ControlType )
+	{
+	case ENEMY_CONTROLTYPE_EXOGENON:
+		return AIMODE_EXOGENON_SWEEP + 1;
+	case ENEMY_CONTROLTYPE_FLESHMORPH:
+		return AIMODE_FLESHMORPH_STOPBACKWARD + 1;
+	case ENEMY_CONTROLTYPE_SPLINE:
+		return AIMODE_DEATH_CRASHNBURN + 1;
+	case ENEMY_CONTROLTYPE_TURRET_AI:
+	case ENEMY_CONTROLTYPE_CRAWL_AI:
+	case ENEMY_CONTROLTYPE_JUMP_AI:
+		return AIMODE_DEATH_PINGOFF + 1;
+	default:
+		return AIMODE_DEATH_PSYCHO + 1;
+	}
+}
+
 /*===================================================================
 	Procedure	:		Enemy Load...
 	Input		:		FILE * fp
@@ -9528,58 +9586,70 @@ bool EnemyPool::restore( FILE * fp )
 {
 	int i;
 	int e;
+	int			l;
 	int16_t		TempNumInitEnemies;
+	u_int16_t	Type;
+	u_int16_t	ControlType;
+	u_int16_t	PickupHeld;
+	u_int16_t	ModelNum;
+	ENEMY	*	UsedHead = nullptr;
+	ENEMY	*	FreeHead = nullptr;
+	/* the lists are linked only once the whole section has been read, so a
+	 * refused save leaves the level's, which its teardown walks */
+	static ENEMY *	Links[ MAXENEMIES ][ 6 ];	// PrevUsed, NextUsed, PrevFree, NextFree, NextInGroup, PrevInGroup
+	bool		Ok = true;
 
 
-	file_read( &TempNumInitEnemies, sizeof( TempNumInitEnemies ), 1, fp );
-
-	if( NumInitEnemies != TempNumInitEnemies )
+	if( !save_read( fp, TempNumInitEnemies ) || ( NumInitEnemies != TempNumInitEnemies ) ||
+		( NumInitEnemies < 0 ) || ( NumInitEnemies > MAXENEMIES ) )
 	{
 		fclose(fp);
 		return false;
 	}
 
 
-	for( i = 0 ; i < MAXGROUPS ; i++ )
-	{
-		EnemyGroups[i] = nullptr;
-		NumEnemiesPerGroup[i] = 0;
-	}
-
-
 	file_read( &NumKilledEnemies, sizeof( NumKilledEnemies ), 1, fp );
-	file_read( &DifficultyLevel, sizeof( DifficultyLevel ), 1, fp );
+	Ok &= save_read_range( fp, DifficultyLevel, DIFF_Easy, DIFF_Vhard + 1 );
 
-	file_read( &e, sizeof( e ), 1, fp );
-	if( e == -1 )
-	{
-		FirstEnemyUsed = nullptr;
-	}else{
-		FirstEnemyUsed = &Enemies[e];
-	}
-	file_read( &e, sizeof( e ), 1, fp );
-	if( e == -1 )
-	{
-		FirstEnemyFree = nullptr;
-	}else{
-		FirstEnemyFree = &Enemies[e];
-	}
+	/* the level's enemies are the first NumInitEnemies slots */
+	Ok &= load_enemy_ref( fp, UsedHead ) && ( !UsedHead || ( UsedHead < &Enemies[ NumInitEnemies ] ) );
+	Ok &= load_enemy_ref( fp, FreeHead );
 
 	file_read( &FleshMorphTimer, sizeof( FleshMorphTimer ), 1, fp );
+	if( !Ok || !file_read_ok( fp ) )
+	{
+		fclose( fp );
+		return false;
+	}
 
 	for( i = 0 ; i < NumInitEnemies ; i++ )
 	{
-		file_read( &Enemies[i].Used, sizeof( Enemies[i].Used ), 1, fp );
-		file_read( &Enemies[i].Alive, sizeof( Enemies[i].Alive ), 1, fp );
-		file_read( &Enemies[i].CompCollision, sizeof( Enemies[i].CompCollision ), 1, fp );
+		Ok &= save_read_bool( fp, Enemies[i].Used );
+		Ok &= save_read_bool( fp, Enemies[i].Alive );
+		Ok &= save_read_bool( fp, Enemies[i].CompCollision );
 
+		ControlType = Enemies[i].Object.ControlType;
 		if( !Object_Load( fp, &Enemies[i].Object ) )
 		{
 			fclose( fp );	/* InGameLoad leaves it to Enemy_Load */
 			return false;
 		}
 
-		file_read( &Enemies[i].Type, sizeof( Enemies[i].Type ), 1, fp );
+		/* Only the little geek changes who controls it, when its big one
+		 * is hurt (AI_LITTLEGEEK_FORMATION). */
+		if( ( Enemies[i].Object.ControlType != ControlType ) &&
+			!( ( ControlType == ENEMY_CONTROLTYPE_LITTLEGEEK ) && ( Enemies[i].Object.ControlType == ENEMY_CONTROLTYPE_FLY_AI ) ) )
+			Ok = false;
+		if( Enemies[i].Used && Enemies[i].Alive &&
+			( Enemies[i].Object.AI_Mode >= enemy_ai_modes( Enemies[i].Object.ControlType ) ) )
+			Ok = false;
+
+		/* an enemy keeps the type the level gave it */
+		if( !save_read( fp, Type ) || ( Type != Enemies[i].Type ) || !Ok )
+		{
+			fclose( fp );
+			return false;
+		}
 		file_read( &Enemies[i].AIMoveFlags, sizeof( Enemies[i].AIMoveFlags ), 1, fp );
 
 		/* Re-apply per-enemy GunType from the current EnemyTypes
@@ -9606,43 +9676,28 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].AIMoveRestrictClearTime, sizeof( Enemies[i].AIMoveRestrictClearTime ), 1, fp );
 		file_read( &Enemies[i].IveBeenHitTimer, sizeof( Enemies[i].IveBeenHitTimer ), 1, fp );
 
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].TShip = nullptr;
-		}else{
-			Enemies[i].TShip = &Ships[e];
-		}
-
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].TNode = nullptr;
-		}else{
-			Enemies[i].TNode = NodeNetworkHeader.FirstNode + e;
-		}
-
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].NextTNode = nullptr;
-		}else{
-			Enemies[i].NextTNode = NodeNetworkHeader.FirstNode + e;
-		}
-
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].LastTNode = nullptr;
-		}else{
-			Enemies[i].LastTNode = NodeNetworkHeader.FirstNode + e;
-		}
+		Ok &= load_ship_ref( fp, Enemies[i].TShip );
+		Ok &= load_object_node( fp, Enemies[i].TNode, false );
+		Ok &= load_object_node( fp, Enemies[i].NextTNode, false );
+		Ok &= load_object_node( fp, Enemies[i].LastTNode, false );
 
 		file_read( &Enemies[i].LastDistance, sizeof( Enemies[i].LastDistance ), 1, fp );
-		file_read( &Enemies[i].LastPrimaryFiredAtMe, sizeof( Enemies[i].LastPrimaryFiredAtMe ), 1, fp );
+		/* the target ship's primary weapon, NO_PRIMARY if it had none */
+		{
+			BYTE	Weapon;
+
+			if( !save_read( fp, Weapon ) || ( ( Weapon > MAXPRIMARYWEAPONS ) && ( Weapon != NO_PRIMARY ) ) )
+				Ok = false;
+			else
+				Enemies[i].LastPrimaryFiredAtMe = Weapon;
+		}
 		file_read( &Enemies[i].LastSecondaryFiredAtMe, sizeof( Enemies[i].LastSecondaryFiredAtMe ), 1, fp );
 		file_read( &Enemies[i].Viewcone, sizeof( Enemies[i].Viewcone ), 1, fp );
-		file_read( &Enemies[i].PickupHeld, sizeof( Enemies[i].PickupHeld ), 1, fp );
+		/* what the level gave it, or nothing once a thief missile took it */
+		if( !save_read( fp, PickupHeld ) || ( ( PickupHeld != Enemies[i].PickupHeld ) && ( PickupHeld != INDEX_NONE ) ) )
+			Ok = false;
+		else
+			Enemies[i].PickupHeld = PickupHeld;
 		file_read( &Enemies[i].TargetingPos, sizeof( Enemies[i].TargetingPos ), 1, fp );
 		file_read( &Enemies[i].TargetingDir, sizeof( Enemies[i].TargetingDir ), 1, fp );
 
@@ -9656,57 +9711,16 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].Status, sizeof( Enemies[i].Status ), 1, fp );
 		file_read( &Enemies[i].GenType, sizeof( Enemies[i].GenType ), 1, fp );
 		file_read( &Enemies[i].BulletID, sizeof( Enemies[i].BulletID ), 1, fp );
-		file_read( &Enemies[i].ModelNum, sizeof( Enemies[i].ModelNum ), 1, fp );
-		file_read( &Enemies[i].ModelIndex, sizeof( Enemies[i].ModelIndex ), 1, fp );
+		if( !save_read( fp, ModelNum ) || ( ModelNum != Enemies[i].ModelNum ) )
+			Ok = false;
+		Ok &= save_read_index( fp, Enemies[i].ModelIndex, MAXNUMOFMODELS );
 		file_read( &Enemies[i].TriggerMod, sizeof( Enemies[i].TriggerMod ), 1, fp );
 		file_read( &Enemies[i].Delay, sizeof( Enemies[i].Delay ), 1, fp );
 
 
 
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].PrevUsed = nullptr;
-		}else{
-			Enemies[i].PrevUsed = &Enemies[e];
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].NextUsed = nullptr;
-		}else{
-			Enemies[i].NextUsed = &Enemies[e];
-		}
-
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].PrevFree = nullptr;
-		}else{
-			Enemies[i].PrevFree = &Enemies[e];
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].NextFree = nullptr;
-		}else{
-			Enemies[i].NextFree = &Enemies[e];
-		}
-
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].NextInGroup = nullptr;
-		}else{
-			Enemies[i].NextInGroup = &Enemies[e];
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].PrevInGroup = nullptr;
-		}else{
-			Enemies[i].PrevInGroup = &Enemies[e];
-		}
+		for( l = 0; l < 6; l++ )
+			Ok &= load_enemy_ref( fp, Links[ i ][ l ] );
 
 		file_read( &Enemies[i].PrimaryFireTimer, sizeof( Enemies[i].PrimaryFireTimer ), 1, fp );
 		file_read( &Enemies[i].SecondaryFireTimer, sizeof( Enemies[i].SecondaryFireTimer ), 1, fp );
@@ -9714,56 +9728,17 @@ bool EnemyPool::restore( FILE * fp )
 		file_read( &Enemies[i].PickNewNodeNow, sizeof( Enemies[i].PickNewNodeNow ), 1, fp );
 		file_read( &Enemies[i].DistanceToPointOnSlope, sizeof( Enemies[i].DistanceToPointOnSlope ), 1, fp );
 
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].FormationLink = nullptr;
-		}else{
-			Enemies[i].FormationLink = &Enemies[e];
-		}
-
+		Ok &= load_enemy_ref( fp, Enemies[i].FormationLink );
 
 		file_read( &Enemies[i].FormationOffset, sizeof( Enemies[i].FormationOffset ), 1, fp );
 
 
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].SplineNode1 = nullptr;
-		}else if( e == SPECIALENEMYNODENUM ){
-			Enemies[i].SplineNode1 = &Enemies[i].TempSplineNode;
-		}else{
-			Enemies[i].SplineNode1 = NodeNetworkHeader.FirstNode + e;
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].SplineNode2 = nullptr;
-		}else if( e == SPECIALENEMYNODENUM ){
-			Enemies[i].SplineNode2 = &Enemies[i].TempSplineNode;
-		}else{
-			Enemies[i].SplineNode2 = NodeNetworkHeader.FirstNode + e;
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].SplineNode3 = nullptr;
-		}else if( e == SPECIALENEMYNODENUM ){
-			Enemies[i].SplineNode3 = &Enemies[i].TempSplineNode;
-		}else{
-			Enemies[i].SplineNode3 = NodeNetworkHeader.FirstNode + e;
-		}
-		file_read( &e, sizeof( e ), 1, fp );
-		if( e == -1 )
-		{
-			Enemies[i].SplineNode4 = nullptr;
-		}else if( e == SPECIALENEMYNODENUM ){
-			Enemies[i].SplineNode4 = &Enemies[i].TempSplineNode;
-		}else{
-			Enemies[i].SplineNode4 = NodeNetworkHeader.FirstNode + e;
-		}
+		Ok &= load_spline_node( fp, Enemies[i].SplineNode1, &Enemies[i] );
+		Ok &= load_spline_node( fp, Enemies[i].SplineNode2, &Enemies[i] );
+		Ok &= load_spline_node( fp, Enemies[i].SplineNode3, &Enemies[i] );
+		Ok &= load_spline_node( fp, Enemies[i].SplineNode4, &Enemies[i] );
 
-		file_read( &Enemies[i].TempSplineNode, sizeof( Enemies[i].TempSplineNode ), 1, fp );
+		Ok &= load_temp_spline_node( fp, Enemies[i].TempSplineNode );
 
 		file_read( &Enemies[i].LastDamagePos, sizeof( Enemies[i].LastDamagePos ), 1, fp );
 		file_read( &Enemies[i].LastDamageImpactPos, sizeof( Enemies[i].LastDamageImpactPos ), 1, fp );
@@ -9812,6 +9787,50 @@ bool EnemyPool::restore( FILE * fp )
 			file_read( &NoFloat, sizeof( NoFloat ), 1, fp );
 		}
 #endif
+
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return false;
+		}
+	}
+
+	/* The used list is walked by the game and by the level's teardown: it
+	 * must end, take each of the level's enemies once and link back the way
+	 * it links forward. */
+	{
+		SaveListWalk	Walk;
+		ENEMY					*	Newer = nullptr;
+
+		for( ENEMY * Enemy = UsedHead; Enemy; Enemy = Links[ Enemy - Enemies ][ 1 ] )
+		{
+			e = (int) ( Enemy - Enemies );
+			if( ( e >= NumInitEnemies ) || !Walk.take( e, MAXENEMIES ) || ( Links[ e ][ 0 ] != Newer ) )
+			{
+				fclose( fp );
+				return false;
+			}
+			Newer = Enemy;
+		}
+	}
+
+	FirstEnemyUsed = UsedHead;
+	FirstEnemyFree = FreeHead;
+
+	for( i = 0 ; i < MAXGROUPS ; i++ )
+	{
+		EnemyGroups[i] = nullptr;
+		NumEnemiesPerGroup[i] = 0;
+	}
+
+	for( i = 0 ; i < NumInitEnemies ; i++ )
+	{
+		Enemies[i].PrevUsed = Links[ i ][ 0 ];
+		Enemies[i].NextUsed = Links[ i ][ 1 ];
+		Enemies[i].PrevFree = Links[ i ][ 2 ];
+		Enemies[i].NextFree = Links[ i ][ 3 ];
+		Enemies[i].NextInGroup = Links[ i ][ 4 ];
+		Enemies[i].PrevInGroup = Links[ i ][ 5 ];
 
 		if( Enemies[i].Alive || (Enemies[i].Status & ENEMY_STATUS_Enable) )
 		{
