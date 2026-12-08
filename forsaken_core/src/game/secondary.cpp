@@ -8579,6 +8579,25 @@ FILE * SecondaryWeapons::restore( FILE * fp )
 			SecBulls[ i ].Next = Next;
 			i = Next;
 		}
+
+		/* A missile can be homing on a mine that has gone. In play the free
+		 * slot keeps its group, but a free slot is not saved, and reset it
+		 * has none, which StillGotTarget would index SoundInfo with. The
+		 * missile loses its target, as MissileHoming loses one. */
+		for( i = 0; i < MAXSECONDARYWEAPONBULLETS; i++ )
+		{
+			if( Used.taken( i ) && ( SecBulls[ i ].TargetType == OWNER_MINE ) &&
+				( SecBulls[ i ].Target != INDEX_NONE ) && !Used.taken( SecBulls[ i ].Target ) )
+			{
+				SecBulls[ i ].Target = INDEX_NONE;
+				SecBulls[ i ].TargetType = INDEX_NONE;
+				if( SecBulls[ i ].State == MIS_HOMING )
+				{
+					SecBulls[ i ].State = MIS_STRAIGHT;
+					SecBulls[ i ].ColFlag = 0;
+				}
+			}
+		}
 	}
 
 	return( fp );
