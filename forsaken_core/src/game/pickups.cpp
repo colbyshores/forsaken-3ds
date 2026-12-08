@@ -25,6 +25,7 @@
 #include "math/quat.h"
 #include "game/models.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "math/sphere.h"
 #include "input/controls.h"
 #include "world/visi.h"
@@ -4599,6 +4600,30 @@ FILE * PickupPool::save( FILE * fp )
 	return( fp );
 }
 
+/* A pickup reference, saved as its slot number or INDEX_NONE. */
+static bool load_pickup_ref( FILE * fp, PICKUP * & Dst )
+{
+	int		Slot;
+
+	if( !save_read_slot( fp, Slot, MAXPICKUPS ) )
+		return false;
+	Dst = ( Slot != -1 ) ? &Pickups[ Slot ] : nullptr;
+	return true;
+}
+
+static int pickup_slot( const PICKUP * Item )
+{
+	return Item ? (int) ( Item - Pickups ) : -1;
+}
+
+static const SaveChains PickupChains =
+{
+	MAXPICKUPS, MAXGROUPS,
+	[]( int Slot ) { return pickup_slot( Pickups[ Slot ].NextInGroup ); },
+	[]( int Slot ) { return pickup_slot( Pickups[ Slot ].PrevInGroup ); },
+	[]( int Slot ) { return (int) Pickups[ Slot ].Group; },
+};
+
 /*===================================================================
 	Procedure	:	Load Pickups Array & Connected Global Variables
 	Input		:	FILE	*	File Pointer
@@ -4607,16 +4632,24 @@ FILE * PickupPool::save( FILE * fp )
 FILE * PickupPool::restore( FILE * fp )
 {
 	u_int16_t	i;
-	u_int16_t	TempIndex;
+	u_int16_t	Next;
+	u_int16_t	Newer;
+	u_int16_t	Group;
+	u_int16_t	Type;
+	u_int16_t	Mod;
+	u_int16_t	Model;
+	int16_t	TempNumRegenPoints;
+	bool		Ok = true;
+	SaveListWalk	Used;
+	SaveListWalk	Free;
+	int				Heads[ MAXGROUPS ];
 
 	if( fp )
 	{
 		for( i = 0; i < MAXGROUPS; i++ )
 		{
 			file_read( &NumPickupsPerGroup[ i ], sizeof( int16_t ), 1, fp );
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) PickupGroups[ i ] = &Pickups[ TempIndex ];
-			else PickupGroups[ i ] = nullptr;
+			Ok &= load_pickup_ref( fp, PickupGroups[ i ] );
 		}
 
 		for( i = 0; i < MAXPICKUPTYPES; i++ )
@@ -4624,7 +4657,7 @@ FILE * PickupPool::restore( FILE * fp )
 			file_read( &NumPickupType[ i ], sizeof( int16_t ), 1, fp );
 			file_read( &MaxPickupType[ i ], sizeof( int16_t ), 1, fp );
 			file_read( &PickupsGot[ i ], sizeof( int16_t ), 1, fp );
-			file_read( &PickupValid[ i ], sizeof( bool ), 1, fp );
+			Ok &= save_read_bool( fp, PickupValid[ i ] );
 		}
 
 		for( i = 0; i < MAXPRIMARYWEAPONS; i++ )
@@ -4632,19 +4665,26 @@ FILE * PickupPool::restore( FILE * fp )
 			file_read( &NumPrimWeapons[ i ], sizeof( int16_t ), 1, fp );
 		}
 
-		file_read( &NitroFuel, sizeof( NitroFuel ), 1, fp );
+		/* dropping it on death takes one pickup's worth at a time */
+		Ok &= save_read_float( fp, NitroFuel, 0.0F, SAVE_COORD_LIMIT );
 		file_read( &NitroFuelUsed, sizeof( NitroFuelUsed ), 1, fp );
 		file_read( &NumStealths, sizeof( int16_t ), 1, fp );
 		file_read( &NumInvuls, sizeof( int16_t ), 1, fp );
 		file_read( &NumSuperNashrams, sizeof( int16_t ), 1, fp );
 		file_read( &NumOrbs, sizeof( int16_t ), 1, fp );
 		file_read( &NumPowerPods, sizeof( int16_t ), 1, fp );
-		file_read( &PickupInvulnerability, sizeof( bool ), 1, fp );
+		Ok &= save_read_bool( fp, PickupInvulnerability );
 		file_read( &NumGoldBars, sizeof( int16_t ), 1, fp );
-		file_read( &FirstPickupUsed, sizeof( u_int16_t ), 1, fp );
-		file_read( &FirstPickupFree, sizeof( u_int16_t ), 1, fp );
-		file_read( &NumRegenPoints, sizeof( int16_t ), 1, fp );
+		Ok &= save_read_index( fp, FirstPickupUsed, MAXPICKUPS );
+		Ok &= save_read_index( fp, FirstPickupFree, MAXPICKUPS );
+		/* the regen points are the level's */
+		Ok &= save_read( fp, TempNumRegenPoints ) && ( TempNumRegenPoints == NumRegenPoints );
 		file_read( &CrystalsFound, sizeof( CrystalsFound ), 1, fp );
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		for( i = 0; i < NumRegenPoints; i++ )
 		{
@@ -4654,46 +4694,72 @@ FILE * PickupPool::restore( FILE * fp )
 			file_read( &RegenPoints[ i ].Lifespan, sizeof( float ), 1, fp );
 			file_read( &RegenPoints[ i ].Wait, sizeof( float ), 1, fp );
 			file_read( &RegenPoints[ i ].Status, sizeof( int16_t ), 1, fp );
-			file_read( &RegenPoints[ i ].Group, sizeof( int16_t ), 1, fp );
-			file_read( &RegenPoints[ i ].Pos, sizeof( VECTOR ), 1, fp );
-			file_read( &RegenPoints[ i ].Type, sizeof( u_int16_t ), 1, fp );
-			file_read( &RegenPoints[ i ].TriggerMod, sizeof( u_int16_t ), 1, fp );
+			if( !save_read( fp, Group ) || ( ( Group != (u_int16_t) RegenPoints[ i ].Group ) && ( Group >= Mloadheader.num_groups ) ) )
+				Ok = false;
+			else
+				RegenPoints[ i ].Group = Group;
+			Ok &= save_read_coord( fp, RegenPoints[ i ].Pos );
+			/* none while its pickup waits in the regeneration queue */
+			if( !save_read( fp, Type ) || !save_index_ok( Type, MAXPICKUPTYPES ) )
+				Ok = false;
+			else
+				RegenPoints[ i ].Type = Type;
+			if( !save_read( fp, Mod ) || !save_index_ok( Mod, NumOfTrigMods ) )
+				Ok = false;
+			else
+				RegenPoints[ i ].TriggerMod = Mod;
 			file_read( &RegenPoints[ i ].PickupIndex, sizeof( u_int16_t ), 1, fp );
 			file_read( &RegenPoints[ i ].PickupID, sizeof( u_int16_t ), 1, fp );
 		}
 
+		if( !Ok || !file_read_ok( fp ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
+
 		i = FirstPickupUsed;
+		Newer = INDEX_NONE;
 
 		while( i != INDEX_NONE )
 		{
-			file_read( &Pickups[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			file_read( &Pickups[ i ].Prev, sizeof( u_int16_t ), 1, fp );
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) Pickups[ i ].NextInGroup = &Pickups[ TempIndex ];
-			else Pickups[ i ].NextInGroup = nullptr;
-			file_read( &TempIndex, sizeof( u_int16_t ), 1, fp );
-			if( TempIndex != INDEX_NONE ) Pickups[ i ].PrevInGroup = &Pickups[ TempIndex ];
-			else Pickups[ i ].PrevInGroup = nullptr;
-			file_read( &Pickups[ i ].Index, sizeof( u_int16_t ), 1, fp );
-			file_read( &Pickups[ i ].Type, sizeof( u_int16_t ), 1, fp );
+			if( !Used.take( i, MAXPICKUPS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			/* the list head's back link is left over from the free list */
+			Ok &= save_read_index( fp, Pickups[ i ].Next, MAXPICKUPS );
+			Ok &= ( Newer == INDEX_NONE ) || ( Pickups[ i ].Next == Newer );
+			Ok &= save_read_index( fp, Pickups[ i ].Prev, MAXPICKUPS );
+			Ok &= load_pickup_ref( fp, Pickups[ i ].NextInGroup );
+			Ok &= load_pickup_ref( fp, Pickups[ i ].PrevInGroup );
+			Ok &= save_read( fp, Pickups[ i ].Index ) && ( Pickups[ i ].Index == i );
+			if( !save_read( fp, Type ) || ( Type >= MAXPICKUPTYPES ) )
+				Ok = false;
+			else
+				Pickups[ i ].Type = Type;
 			file_read( &Pickups[ i ].Owner, sizeof( u_int16_t ), 1, fp );
 			file_read( &Pickups[ i ].ID, sizeof( u_int16_t ), 1, fp );
 			file_read( &Pickups[ i ].Mode, sizeof( int16_t ), 1, fp );
 			file_read( &Pickups[ i ].LifeCount, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].PickupCount, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].Rot, sizeof( VECTOR ), 1, fp );
-			file_read( &Pickups[ i ].Pos, sizeof( VECTOR ), 1, fp );
+			Ok &= save_read_coord( fp, Pickups[ i ].Pos );
 			file_read( &Pickups[ i ].Dir, sizeof( VECTOR ), 1, fp );
-			file_read( &Pickups[ i ].Speed, sizeof( float ), 1, fp );
-			file_read( &Pickups[ i ].ExternalSpeed, sizeof( float ), 1, fp );
-			file_read( &Pickups[ i ].Group, sizeof( u_int16_t ), 1, fp );
-			file_read( &Pickups[ i ].ModelType, sizeof( u_int16_t ), 1, fp );
-			file_read( &Pickups[ i ].ModelNum, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_float( fp, Pickups[ i ].Speed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
+			Ok &= save_read_float( fp, Pickups[ i ].ExternalSpeed, -SAVE_COORD_LIMIT, SAVE_COORD_LIMIT );
+			Ok &= save_read_range( fp, Pickups[ i ].Group, 0, Mloadheader.num_groups );
+			if( !save_read( fp, Model ) || ( ( Model != INDEX_NONE ) && !SavedModelOk( Model ) ) )
+				Ok = false;
+			else
+				Pickups[ i ].ModelType = Model;
+			Ok &= save_read_index( fp, Pickups[ i ].ModelNum, MAXNUMOFMODELS );
 			file_read( &Pickups[ i ].Mat, sizeof( MATRIX ), 1, fp );
-			file_read( &Pickups[ i ].Fmpoly, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, Pickups[ i ].Fmpoly, MAXNUMOF2DPOLYS );
 			file_read( &Pickups[ i ].Xsize, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].Ysize, sizeof( float ), 1, fp );
-			file_read( &Pickups[ i ].Light, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, Pickups[ i ].Light, MAXXLIGHTS );
 			file_read( &Pickups[ i ].Lightsize, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].R, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].G, sizeof( float ), 1, fp );
@@ -4701,24 +4767,47 @@ FILE * PickupPool::restore( FILE * fp )
 			file_read( &Pickups[ i ].DirQuat, sizeof( QUAT ), 1, fp );
 			file_read( &Pickups[ i ].DirVector, sizeof( VECTOR ), 1, fp );
 			file_read( &Pickups[ i ].UpVector, sizeof( VECTOR ), 1, fp );
-			file_read( &Pickups[ i ].RegenSlot, sizeof( int16_t ), 1, fp );
-			file_read( &Pickups[ i ].TriggerMod, sizeof( u_int16_t ), 1, fp );
-			if( Pickups[ i ].TriggerMod == INDEX_NONE ) Pickups[ i ].TriggerModPtr = nullptr;
-			else Pickups[ i ].TriggerModPtr = &TrigMods[ Pickups[ i ].TriggerMod ];
+			Ok &= save_read_range( fp, Pickups[ i ].RegenSlot, -1, INT16_MAX );
+			if( !save_read( fp, Mod ) || !save_index_ok( Mod, NumOfTrigMods ) )
+				Ok = false;
+			else
+			{
+				Pickups[ i ].TriggerMod = Mod;
+				Pickups[ i ].TriggerModPtr = ( Mod != INDEX_NONE ) ? &TrigMods[ Mod ] : nullptr;
+			}
 			file_read( &Pickups[ i ].ColStart, sizeof( VECTOR ), 1, fp );
 			file_read( &Pickups[ i ].ColDist, sizeof( float ), 1, fp );
 			file_read( &Pickups[ i ].ColFlag, sizeof( u_int16_t ), 1, fp );
-			file_read( &Pickups[ i ].ColGroup, sizeof( u_int16_t ), 1, fp );
+			Ok &= save_read_index( fp, Pickups[ i ].ColGroup, MAXGROUPS );
 			file_read( &Pickups[ i ].ColPoint, sizeof( VERT ), 1, fp );
 			file_read( &Pickups[ i ].ColPointNormal, sizeof( NORMAL ), 1, fp );
-			file_read( &Pickups[ i ].CouldNotPickup, sizeof( bool ), 1, fp );
+			Ok &= save_read_bool( fp, Pickups[ i ].CouldNotPickup );
+			if( !Ok || !file_read_ok( fp ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Newer = i;
 			i = Pickups[ i ].Prev;
+		}
+
+		for( int Group = 0; Group < MAXGROUPS; Group++ )
+			Heads[ Group ] = pickup_slot( PickupGroups[ Group ] );
+		if( !save_chains_ok( PickupChains, Heads, Used ) )
+		{
+			fclose( fp );
+			return( nullptr );
 		}
 
 		i = FirstPickupFree;
 
 		while( i != INDEX_NONE )
 		{
+			if( Used.taken( i ) || !Free.take( i, MAXPICKUPS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
 			memset( &Pickups[ i ], 0, sizeof( PICKUP ) );
 			Pickups[ i ].Prev = INDEX_NONE;
 			Pickups[ i ].NextInGroup = nullptr;
@@ -4739,8 +4828,13 @@ FILE * PickupPool::restore( FILE * fp )
 			Pickups[ i ].DirQuat.From2Vectors(&Forward, &Pickups[ i ].DirVector);
 			Pickups[ i ].DirQuat.ToMatrix(&Pickups[ i ].Mat);
 
-			file_read( &Pickups[ i ].Next, sizeof( u_int16_t ), 1, fp );
-			i = Pickups[ i ].Next;
+			if( !save_read_index( fp, Next, MAXPICKUPS ) )
+			{
+				fclose( fp );
+				return( nullptr );
+			}
+			Pickups[ i ].Next = Next;
+			i = Next;
 		}
 	}
 
