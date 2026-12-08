@@ -25,13 +25,19 @@
  *  - Of the rest, the one used longest ago (use = a source taken or
  *    released) among those at least as large as the load goes first: its
  *    memory alone makes room, as the freed block is at least the size the
- *    load asks for. Only when none is that large does the one used longest
- *    ago go, and the loader tries again; freed neighbours join, but the
- *    holes of scattered small buffers often do not, and freeing them in
- *    plain LRU order emptied five buffers (315 KB) to fit one 100 KB load
- *    in an emulator trace of powerdown on the 22 MB tier.
+ *    load asks for.
+ *  - When none is that large, a run of buffers that lie next to each other
+ *    in memory and together reach the load's size goes, so their blocks
+ *    join into one hole that fits: of all such runs, the one whose most
+ *    recently used member was used longest ago. Freeing scattered buffers
+ *    in plain LRU order leaves holes that do not join; in emulator traces
+ *    on the 22 MB tier it emptied five buffers (315 KB) for one 100 KB load
+ *    on powerdown and 15 (907 KB) for one 300 KB load on fishy.
+ *  - Only when no run reaches the size does the one used longest ago go,
+ *    and the loader tries again.
  */
 
+#include <stdint.h>
 #include <sys/types.h>
 
 /* DSP audio frames (160 samples, about 4.9 ms each, counted by
@@ -52,8 +58,16 @@ struct SoundCacheEntry {
 	u_int32_t sources;		/* live sources reading this buffer */
 	u_int32_t last_use;		/* SoundCache use stamp; larger is more recent */
 	u_int32_t idle_since;	/* DSP frame count when sources last fell to 0 */
+	uintptr_t addr;			/* where the PCM block starts, when resident */
+	u_int32_t block;		/* the allocator's size of that block */
 	bool resident;			/* PCM is in memory */
 };
+
+/* The most buffers SoundCache::victims frees for one load, and the most it
+ * looks at when searching for a run of neighbours (a level loads far fewer,
+ * 49 on fishy; the search ignores any excess). */
+constexpr int SOUND_CACHE_RUN_MAX = 32;
+constexpr int SOUND_CACHE_SCAN_MAX = 256;
 
 /* The set of loaded sound buffers (one instance, in sound_3ds.cpp): every
  * live entry in a list, the use clock, and the PCM bytes held. Used by
@@ -88,10 +102,14 @@ class SoundCache {
 		e->prev = e->next = nullptr;
 	}
 
-	void loaded(SoundCacheEntry *e, u_int32_t n)
+	/* n bytes of PCM now held in the block at addr, block bytes long as
+	 * the allocator counts it (linearGetSize). */
+	void loaded(SoundCacheEntry *e, u_int32_t n, uintptr_t addr, u_int32_t block)
 	{
 		e->resident = true;
 		e->bytes = n;
+		e->addr = addr;
+		e->block = block;
 		held += n;
 	}
 
@@ -99,6 +117,8 @@ class SoundCache {
 	{
 		held -= e->bytes;
 		e->bytes = 0;
+		e->addr = 0;
+		e->block = 0;
 		e->resident = false;
 	}
 
@@ -125,27 +145,105 @@ class SoundCache {
 	 * keep both counters correct across wrap-around. */
 	SoundCacheEntry *victim(u_int32_t dsp_frame, u_int32_t need) const
 	{
-		SoundCacheEntry *best = nullptr, *best_big = nullptr;
-		u_int32_t best_age = 0, best_big_age = 0;
+		SoundCacheEntry *big = lru(dsp_frame, need);
+		return big ? big : lru(dsp_frame, 0);
+	}
+
+	/* The buffers to free to make room for need bytes, written to out
+	 * (SOUND_CACHE_RUN_MAX entries); returns how many, 0 if none may be
+	 * freed. One buffer of at least need bytes if there is one; else the
+	 * run of neighbouring buffers that reaches need (see the rules above);
+	 * else the least recently used buffer alone. */
+	int victims(u_int32_t dsp_frame, u_int32_t need, SoundCacheEntry **out) const
+	{
+		SoundCacheEntry *e = lru(dsp_frame, need);
+		if (e) {
+			out[0] = e;
+			return 1;
+		}
+		int n = run(dsp_frame, need, out);
+		if (n)
+			return n;
+		e = lru(dsp_frame, 0);
+		if (!e)
+			return 0;
+		out[0] = e;
+		return 1;
+	}
+
+	u_int32_t bytes_held() const { return held; }
+
+	private:
+	/* May e's PCM be freed now? */
+	bool freeable(const SoundCacheEntry *e, u_int32_t dsp_frame) const
+	{
+		return e->resident && !e->sources &&
+			dsp_frame - e->idle_since >= DSP_SETTLE_FRAMES;
+	}
+
+	/* The least recently used freeable entry holding at least need bytes. */
+	SoundCacheEntry *lru(u_int32_t dsp_frame, u_int32_t need) const
+	{
+		SoundCacheEntry *best = nullptr;
+		u_int32_t best_age = 0;
 		for (SoundCacheEntry *e = head; e; e = e->next) {
-			if (!e->resident || e->sources)
-				continue;
-			if (dsp_frame - e->idle_since < DSP_SETTLE_FRAMES)
+			if (!freeable(e, dsp_frame) || e->bytes < need)
 				continue;
 			u_int32_t age = clock - e->last_use;
 			if (!best || age > best_age) {
 				best = e;
 				best_age = age;
 			}
-			if (e->bytes >= need && (!best_big || age > best_big_age)) {
-				best_big = e;
-				best_big_age = age;
-			}
 		}
-		return best_big ? best_big : best;
+		return best;
 	}
 
-	u_int32_t bytes_held() const { return held; }
+	/* The run of freeable entries whose blocks follow each other in memory
+	 * and together reach need bytes whose most recently used member was
+	 * used longest ago (fewest members on a tie); written to out, count
+	 * returned, 0 if there is none. Runs only on a load that does not fit,
+	 * over the few hundred buffers a level loads at most. */
+	int run(u_int32_t dsp_frame, u_int32_t need, SoundCacheEntry **out) const
+	{
+		SoundCacheEntry *c[SOUND_CACHE_SCAN_MAX];
+		int n = 0;
+		for (SoundCacheEntry *e = head; e && n < SOUND_CACHE_SCAN_MAX; e = e->next)
+			if (freeable(e, dsp_frame))
+				c[n++] = e;
+		/* by address (insertion sort: n is small and this path is rare) */
+		for (int i = 1; i < n; i++) {
+			SoundCacheEntry *t = c[i];
+			int j = i;
+			for (; j > 0 && c[j - 1]->addr > t->addr; j--)
+				c[j] = c[j - 1];
+			c[j] = t;
+		}
+		int best_i = -1, best_len = 0;
+		u_int32_t best_age = 0;
+		for (int i = 0; i < n; i++) {
+			u_int32_t sum = 0, age = 0xffffffffu;
+			for (int j = i; j < n && j - i < SOUND_CACHE_RUN_MAX; j++) {
+				if (j > i && c[j - 1]->addr + c[j - 1]->block != c[j]->addr)
+					break;
+				sum += c[j]->block;
+				u_int32_t a = clock - c[j]->last_use;
+				if (a < age)
+					age = a;
+				if (sum >= need) {
+					int len = j - i + 1;
+					if (best_i < 0 || age > best_age || (age == best_age && len < best_len)) {
+						best_i = i;
+						best_len = len;
+						best_age = age;
+					}
+					break;
+				}
+			}
+		}
+		for (int k = 0; k < best_len; k++)
+			out[k] = c[best_i + k];
+		return best_len;
+	}
 
 	private:
 	SoundCacheEntry *head = nullptr;

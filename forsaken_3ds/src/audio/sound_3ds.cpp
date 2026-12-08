@@ -347,24 +347,29 @@ struct wav_fmt_t {
 };
 
 /* Linear memory for n bytes of PCM. When it does not fit, free the PCM of
- * the buffer sound_cache.h picks (nothing playing it, settled, least
- * recently used, preferring one of at least n bytes) and try again, until
- * it fits or no buffer may be freed. Freeing happens only here, so a level
- * that fits keeps every sound it has loaded, as before. */
+ * the buffers sound_cache.h picks (nothing playing them, settled: one of at
+ * least n bytes, else a run of neighbours that together reach n, else the
+ * least recently used one) and try again, until it fits or no buffer may be
+ * freed. Freeing happens only here, so a level that fits keeps every sound
+ * it has loaded, as before. */
 static void *alloc_pcm(u_int32_t n)
 {
+	SoundCacheEntry *v[SOUND_CACHE_RUN_MAX];
 	for (;;)
 	{
 		void *p = linearAlloc(n);
 		if (p)
 			return p;
-		SoundCacheEntry *e = g_sound_cache.victim(ndspGetFrameCount(), n);
-		if (!e)
+		int k = g_sound_cache.victims(ndspGetFrameCount(), n, v);
+		if (!k)
 			return nullptr;
-		sound_buffer_t *v = (sound_buffer_t *)e->owner;
-		linearFree(v->data);
-		v->data = nullptr;
-		g_sound_cache.unloaded(e);
+		for (int i = 0; i < k; i++)
+		{
+			sound_buffer_t *b = (sound_buffer_t *)v[i]->owner;
+			linearFree(b->data);
+			b->data = nullptr;
+			g_sound_cache.unloaded(v[i]);
+		}
 	}
 }
 
@@ -424,7 +429,8 @@ static bool page_in(sound_buffer_t *buffer, FILE *f, bool *read_error)
 	/* flush CPU cache so DSP sees correct data */
 	DSP_FlushDataCache(data, buffer->size);
 	buffer->data = data;
-	g_sound_cache.loaded(&buffer->cache, buffer->size);
+	g_sound_cache.loaded(&buffer->cache, buffer->size, (uintptr_t)data,
+		(u_int32_t)linearGetSize(data));
 	return true;
 }
 
