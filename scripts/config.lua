@@ -66,22 +66,29 @@ function config_load(name)
 	end
 end
 
--- True for a number with no Lua literal: NaN or an infinity (tostring
--- gives nan, -nan, inf or -inf, which do not load back).
-local function not_finite(value)
-	return type(value) == "number" and (value ~= value or value == math.huge or value == -math.huge)
+-- True for a value config_text can write so that it loads back the same:
+-- a string, a boolean or a finite number. A table or a function would be
+-- written as "table: 0x..." and NaN or an infinity as nan / inf, which do
+-- not load back, so the next config_load would reject the whole file.
+local function savable(value)
+	local t = type(value)
+	return t == "string" or t == "boolean"
+		or (t == "number" and value == value and value ~= math.huge and value ~= -math.huge)
 end
 
 -- The config table as a config file: one "key = value" line per entry,
--- in key order. A number that is not finite is left out, so the next load
--- takes its default instead of failing.
+-- in key order. An entry that would not load back (a key that is not a
+-- Lua name, a value savable refuses) is left out, so the next load gives
+-- that setting its default and keeps the rest.
 local function config_text()
 	local lines = {}
 	for key, value in table.pairsByKeys(config) do
-		if type(value) == "string" then
-			lines[#lines + 1] = ("%s = %q\r\n"):format(key, value)
-		elseif not not_finite(value) then
-			lines[#lines + 1] = key.." = "..tostring(value).."\r\n"
+		if type(key) == "string" and key:match("^[%a_][%w_]*$") and savable(value) then
+			if type(value) == "string" then
+				lines[#lines + 1] = ("%s = %q\r\n"):format(key, value)
+			else
+				lines[#lines + 1] = key.." = "..tostring(value).."\r\n"
+			end
 		end
 	end
 	return table.concat(lines)

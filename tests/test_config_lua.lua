@@ -83,6 +83,14 @@ old_config_save("main")
 config = {}
 check(not pcall(old_config_load, "main"), "the old save of -inf gave a file that does not load")
 
+-- tables, functions and keys that are not Lua names are left out too
+config = { Gamma = 70, Pickups = { 1, 2 }, Hook = print, ["bad key"] = 1, PlayerName = "x" }
+config_save("main")
+text = read("configs/main.txt")
+check(text == 'Gamma = 70\r\nPlayerName = "x"\r\n', "PC save: tables, functions, bad keys left out: "..text:gsub("\r\n", "|"))
+config = {}
+check(pcall(config_load, "main") and config.Gamma == 70, "PC load: the file without them loads")
+
 -- a missing file is created empty, as before
 os.remove("configs/main.txt")
 config = {}
