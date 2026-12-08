@@ -27,6 +27,15 @@
  * InGameLoad returns false when a read runs past the end of the file (it
  * checks between modules) or a module's loader fails; the level has then
  * been partly restored, and oct2.cpp starts it again from the beginning.
+ *
+ * A save can be cut short or damaged anywhere, so every Load* routine reads
+ * each index, count and list link through data/save_check.h: nothing out of
+ * range reaches the game, every list it will walk is checked to end, and the
+ * enemy and background object lists, which the restart's teardown walks, are
+ * linked only once their section has passed. Positions and speeds must be
+ * within SAVE_COORD_LIMIT. A reference that is in range but names the wrong
+ * slot of another section is not detected. New saved fields that are used as
+ * an index or drive a loop need the same treatment.
  * InGameSave writes saveNN.TMP and renames it over saveNN.SAV when complete.
  */
 
