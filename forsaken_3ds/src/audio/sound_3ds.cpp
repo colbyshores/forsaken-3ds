@@ -96,7 +96,7 @@ class SoundSystem {
 	bool init();
 	void destroy();
 
-	int  alloc_channel();
+	int  alloc_channel(sound_source_t **evicted);
 	void free_channel(int ch);
 	/* Record the source holding a channel alloc_channel returned. */
 	void set_owner(int ch, sound_source_t *src) { channel_owner[ch] = src; }
@@ -112,11 +112,16 @@ class SoundSystem {
 	sound_source_t *channel_owner[MAX_SFX_VOICES] = {};
 };
 
-int SoundSystem::alloc_channel()
+/* A free SFX channel, or the oldest one taken over. *evicted is set to the
+ * source that lost its channel (nullptr if none did): the caller lets go of
+ * that source's buffer, since a source without a channel never plays it
+ * again (sound_play returns at once). */
+int SoundSystem::alloc_channel(sound_source_t **evicted)
 {
 	int i, oldest_idx = 0;
 	u_int64_t oldest = (u_int64_t)-1;
 
+	*evicted = nullptr;
 	for (i = 0; i < MAX_SFX_VOICES; i++)
 	{
 		if (!channel_used[i])
@@ -135,7 +140,10 @@ int SoundSystem::alloc_channel()
 	/* All slots full — evict the oldest. Its source keeps no channel. */
 	ndspChnReset(oldest_idx);
 	if (channel_owner[oldest_idx])
+	{
 		channel_owner[oldest_idx]->channel = -1;
+		*evicted = channel_owner[oldest_idx];
+	}
 	channel_owner[oldest_idx] = nullptr;
 	channel_alloc_time[oldest_idx] = ++alloc_seq;
 	return oldest_idx;
@@ -543,9 +551,11 @@ sound_buffer_t *sound_load(char *path)
 
 /* ---- source management ---- */
 
+static void drop_buffer(sound_source_t *src);
+
 sound_source_t *sound_source(sound_buffer_t *buffer)
 {
-	sound_source_t *src;
+	sound_source_t *src, *evicted;
 	int ch;
 
 	if (!buffer)
@@ -568,21 +578,31 @@ sound_source_t *sound_source(sound_buffer_t *buffer)
 			return nullptr;
 	}
 
-	ch = g_sound.alloc_channel();
+	/* Pinned from here: nothing below may free this buffer's PCM. */
+	g_sound_cache.acquire(&buffer->cache);
+
+	ch = g_sound.alloc_channel(&evicted);
+	if (evicted)
+		drop_buffer(evicted);
 	if (ch < 0)
 	{
 		DebugPrintf("sound_source: no free channels\n");
+		g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
 		return nullptr;
 	}
 
 	src = (sound_source_t *)malloc(sizeof(sound_source_t));
-	if (!src) { g_sound.free_channel(ch); return nullptr; }
+	if (!src)
+	{
+		g_sound.free_channel(ch);
+		g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
+		return nullptr;
+	}
 	memset(src, 0, sizeof(sound_source_t));
 
 	src->channel = ch;
 	g_sound.set_owner(ch, src);
 	src->buffer  = buffer;
-	g_sound_cache.acquire(&buffer->cache);
 	src->playing = false;
 	src->looping = false;
 	src->volume  = 1.0f;
@@ -736,21 +756,33 @@ static void destroy_buffer(sound_buffer_t *buffer)
 	free(buffer);
 }
 
+/* src stops reading its buffer: unpin the buffer (stamped now, so its PCM
+ * settles from here; the channel was stopped before this call), and free it
+ * if sfx.cpp let go of it earlier. Done once per source: the first call
+ * clears src->buffer, either when the source loses its channel to another
+ * sound (alloc_channel) or when it is released. */
+static void drop_buffer(sound_source_t *src)
+{
+	sound_buffer_t *buffer = src->buffer;
+
+	if (!buffer)
+		return;
+	src->buffer = nullptr;
+	g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
+	if (buffer->released && !buffer->cache.sources)
+		destroy_buffer(buffer);
+}
+
 void sound_release_source(sound_source_t *src)
 {
-	sound_buffer_t *buffer;
-
 	if (!src) return;
 	if (src->channel >= 0)
 	{
 		ndspChnWaveBufClear(src->channel);
 		g_sound.free_channel(src->channel);
 	}
-	buffer = src->buffer;
+	drop_buffer(src);
 	free(src);
-	g_sound_cache.release(&buffer->cache, ndspGetFrameCount());
-	if (buffer->released && !buffer->cache.sources)
-		destroy_buffer(buffer);
 }
 
 /* sfx.cpp is done with the buffer (level end, or another biker's or bike
