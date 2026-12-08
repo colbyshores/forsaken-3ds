@@ -17,6 +17,11 @@
 
 static int failures = 0;
 
+/* sound_cache.h's argument (a stop reaches the DSP with the next frame
+ * handed over, while it may still play the one before) is for 3 frames;
+ * changing the constant must change this test too. */
+static_assert(DSP_SETTLE_FRAMES == 3, "sound_cache.h argues for 3 DSP frames");
+
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 struct Buf {
@@ -96,6 +101,21 @@ static void test_settle()
 	CHECK(c.victim(1000, 0) == nullptr);
 	CHECK(c.victim(1000 + DSP_SETTLE_FRAMES - 1, 0) == nullptr);
 	CHECK(c.victim(1000 + DSP_SETTLE_FRAMES, 0) == &a.e);
+	/* the value itself: sound_cache.h argues the DSP can read for two more
+	 * frames, so 1002 is too early and 1003 the first safe frame */
+	CHECK(c.victim(1001, 0) == nullptr);
+	CHECK(c.victim(1002, 0) == nullptr);
+	CHECK(c.victim(1003, 0) == &a.e);
+	CHECK(c.freeable_bytes(1002) == 0);
+	CHECK(c.freeable_bytes(1003) == 10);
+	/* the counter restarted at 0 below the stamp (wake from sleep, ndsp
+	 * re-initialised): settled at once, also by a later stamp-relative
+	 * reading; a compare written as dsp_frame < idle_since + N would keep
+	 * it pinned until the counter climbed back past the old stamp */
+	c.acquire(&a.e);
+	c.release(&a.e, 1000);
+	CHECK(c.victim(5, 0) == &a.e);
+	CHECK(c.victim(0, 0) == &a.e);
 	/* across the u32 wrap of the DSP frame counter */
 	c.acquire(&a.e);
 	c.release(&a.e, 0xffffffffu);
