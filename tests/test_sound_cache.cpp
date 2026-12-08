@@ -185,10 +185,15 @@ static void test_runs()
 	/* a buffer without PCM is not part of a run */
 	c.unloaded(&b[4].e);
 	CHECK(c.victims(22, 0x200, out) == 2 && out[0] != &b[4].e && out[1] != &b[4].e);
+	/* freeable_bytes: blocks of the resident, idle, settled ones (4 has no
+	 * PCM; 1 was released at 19) */
+	CHECK(c.freeable_bytes(22) == 5 * 0x100);
+	CHECK(c.freeable_bytes(21) == 4 * 0x100);
 	/* nothing freeable */
 	for (int i = 0; i < 6; i++)
 		c.acquire(&b[i].e);
 	CHECK(c.victims(22, 0x100, out) == 0);
+	CHECK(c.freeable_bytes(22) == 0);
 }
 
 /* Entries without PCM are never chosen; bytes held follow load/unload. */
@@ -346,6 +351,13 @@ struct Heap {
 		}
 		return 0;
 	}
+	uintptr_t free_bytes() const
+	{
+		uintptr_t used = 0;
+		for (int i = 0; i < n; i++)
+			used += len[i];
+		return size - used;
+	}
 	void release(uintptr_t at)
 	{
 		for (int i = 0; i < n; i++) {
@@ -400,6 +412,9 @@ static int heap_run(bool runs, int *loads_out)
 			bool must_fit = false;
 			while (!(at = h.alloc(size[i], &block))) {
 				CHECK(!must_fit);
+				/* alloc_pcm's first test: cannot fit at all, keep everything */
+				if (runs && h.free_bytes() + c.freeable_bytes(frame) < size[i])
+					break;
 				int k;
 				if (runs)
 					k = c.victims(frame, size[i], out);

@@ -35,6 +35,8 @@
  *    on powerdown and 15 (907 KB) for one 300 KB load on fishy.
  *  - Only when no run reaches the size does the one used longest ago go,
  *    and the loader tries again.
+ *  - Nothing goes when the load cannot fit even with every freeable buffer
+ *    gone (free memory plus freeable_bytes is short of it).
  */
 
 #include <stdint.h>
@@ -172,6 +174,18 @@ class SoundCache {
 	}
 
 	u_int32_t bytes_held() const { return held; }
+
+	/* The block bytes victims could free now (every freeable entry). A
+	 * load larger than this plus the free memory cannot fit however many
+	 * buffers go, so the loader keeps them all and fails at once. */
+	u_int32_t freeable_bytes(u_int32_t dsp_frame) const
+	{
+		u_int32_t sum = 0;
+		for (SoundCacheEntry *e = head; e; e = e->next)
+			if (freeable(e, dsp_frame))
+				sum += e->block;
+		return sum;
+	}
 
 	private:
 	/* May e's PCM be freed now? */

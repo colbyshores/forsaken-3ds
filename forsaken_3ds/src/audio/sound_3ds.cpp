@@ -39,6 +39,10 @@
 /* ---- configuration ---- */
 
 constexpr int MAX_CHANNELS = 24;
+/* DSP frames (about 4.9 ms each) a buffer whose PCM found no room waits
+ * before sound_source tries to read it back again: 0.53 s, the 32 frames
+ * at 60 fps process_looping in sfx.cpp waits between failed starts. */
+constexpr u_int32_t SOUND_RETRY_FRAMES = 109;
 constexpr int MAX_PATH_LEN = 500;
 
 /* The volume floor is AudioOpts.sound_minimum_volume (sfx.cpp). */
@@ -55,6 +59,8 @@ struct sound_buffer_t {
 	u_int16_t channels;   /* 1=mono, 2=stereo */
 	u_int16_t bits;       /* 8 or 16 */
 	bool released;        /* sound_release_buffer ran; freed with its last source */
+	bool retry_wait;      /* the last read-back found no room ... */
+	u_int32_t retry_frame; /* ... at this DSP frame count */
 	SoundCacheEntry cache;
 	char path[MAX_PATH_LEN];
 };
@@ -360,6 +366,10 @@ static void *alloc_pcm(u_int32_t n)
 		void *p = linearAlloc(n);
 		if (p)
 			return p;
+		/* Cannot fit even with every freeable buffer gone: keep them all
+		 * rather than empty the cache for a load that fails anyway. */
+		if (linearSpaceFree() + g_sound_cache.freeable_bytes(ndspGetFrameCount()) < n)
+			return nullptr;
 		int k = g_sound_cache.victims(ndspGetFrameCount(), n, v);
 		if (!k)
 			return nullptr;
@@ -388,6 +398,8 @@ static bool page_in(sound_buffer_t *buffer, FILE *f, bool *read_error)
 	data = alloc_pcm(buffer->size);
 	if (!data)
 	{
+		buffer->retry_wait = true;
+		buffer->retry_frame = ndspGetFrameCount();
 		DebugPrintf("sound: no linear memory for %u bytes of %s\n",
 			buffer->size, buffer->path);
 		return false;
@@ -428,6 +440,7 @@ static bool page_in(sound_buffer_t *buffer, FILE *f, bool *read_error)
 
 	/* flush CPU cache so DSP sees correct data */
 	DSP_FlushDataCache(data, buffer->size);
+	buffer->retry_wait = false;
 	buffer->data = data;
 	g_sound_cache.loaded(&buffer->cache, buffer->size, (uintptr_t)data,
 		(u_int32_t)linearGetSize(data));
@@ -541,10 +554,16 @@ sound_source_t *sound_source(sound_buffer_t *buffer)
 		return nullptr;
 	}
 
-	/* The PCM was freed to make room for other sounds: read it back. */
+	/* The PCM was freed to make room for other sounds: read it back. A
+	 * buffer that found no room tries again only after SOUND_RETRY_FRAMES,
+	 * so a sound played every frame does not search the cache every frame
+	 * (process_looping in sfx.cpp backs off its own retries the same way). */
 	if (!buffer->data)
 	{
 		bool read_error;
+		if (buffer->retry_wait &&
+			ndspGetFrameCount() - buffer->retry_frame < SOUND_RETRY_FRAMES)
+			return nullptr;
 		if (!page_in(buffer, nullptr, &read_error))
 			return nullptr;
 	}
