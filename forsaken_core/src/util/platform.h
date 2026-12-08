@@ -92,6 +92,10 @@ void platform_chat_button_draw(void);
 bool platform_net_acquire(void);
 void platform_net_release(void);
 bool platform_net_local_ipv4(char *out, size_t out_size);
+/* Unpredictable bytes from the system's generator (the ssl:C service, which
+ * both CIA profiles list); false when it cannot give them. The service starts
+ * on first use and stops with platform_net_release. net_3ds.cpp. */
+bool platform_random_bytes(void *out, size_t size);
 
 /* Wall-clock milliseconds (osGetTime), which keep counting while the
  * application is suspended by HOME or sleep; the system tick behind

@@ -74,3 +74,9 @@ const char * MsgCheckFields( const BYTE * msg, const MsgCheckLimits & limits );
 
 // one of the STATUS_* values (main.h)
 bool MsgCheckStatus( int status );
+
+// A ship update's SHIP_IsHost is its sender's own claim to be the host.
+// Unless the message came from the host's connection (from_host), the bit is
+// cleared in the message; true when a claim was cleared. Every other message
+// is left as it is.
+bool MsgClearForeignHostClaim( BYTE * msg, bool from_host );

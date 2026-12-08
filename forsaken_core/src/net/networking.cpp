@@ -234,7 +234,60 @@ static_assert( sizeof( SCORESNAPSHOTMSG ) == 8 + SCORE_SNAPSHOT_ROWS * ( MAX_PLA
 /* INITMSG's sender is not byte 1 (that is PlayerReady[0]) */
 static_assert( offsetof( INITMSG, PlayerReady ) == 1 && offsetof( INITMSG, WhoIAm ) == 24
 	&& offsetof( INITMSG, YouAre ) == 25 && offsetof( INITMSG, LevelName ) == 376, "INITMSG layout" );
-static_assert( sizeof( INITMSG ) <= MAX_BUFFER_SIZE && sizeof( TEXTMSG ) <= MAX_BUFFER_SIZE, "largest messages fit the buffers" );
+/* Every game message and its size. SetupNetworkGame fills RealPacketSize[]
+ * from it (a received message must be exactly its type's size), so a type
+ * missing here is refused on receipt. Every message is built in CommBuff
+ * (MAX_BUFFER_SIZE), and the transport sends and takes nothing over
+ * NETWORK_MAX_PACKET: a message that grew past either fails the build. */
+struct MessageSize {
+	BYTE	type;
+	size_t	size;
+};
+constexpr MessageSize MESSAGE_SIZES[] = {
+	{ MSG_UPDATE, sizeof( UPDATEMSG ) },
+	{ MSG_HEREIAM, sizeof( HEREIAMMSG ) },
+	{ MSG_INIT, sizeof( INITMSG ) },
+	{ MSG_SHIPHIT, sizeof( SHIPHITMSG ) },
+	{ MSG_PRIMBULLPOSDIR, sizeof( PRIMBULLPOSDIRMSG ) },
+	{ MSG_SECBULLPOSDIR, sizeof( SECBULLPOSDIRMSG ) },
+	{ MSG_SHIPDIED, sizeof( SHIPDIEDMSG ) },
+	{ MSG_DROPPICKUP, sizeof( DROPPICKUPMSG ) },
+	{ MSG_KILLPICKUP, sizeof( KILLPICKUPMSG ) },
+	{ MSG_STATUS, sizeof( STATUSMSG ) },
+	{ MSG_NETSETTINGS, sizeof( NETSETTINGSMSG ) },
+	{ MSG_SHORTPICKUP, sizeof( SHORTPICKUPMSG ) },
+	{ MSG_SHOCKWAVE, sizeof( SHOCKWAVEMSG ) },
+	{ MSG_FUPDATE, sizeof( FUPDATEMSG ) },
+	{ MSG_SHORTMINE, sizeof( SHORTMINEMSG ) },
+	{ MSG_TEXTMSG, sizeof( TEXTMSG ) },
+	{ MSG_SHORTREGENSLOT, sizeof( SHORTREGENSLOTMSG ) },
+	{ MSG_SHORTTRIGGER, sizeof( SHORTTRIGGERMSG ) },
+	{ MSG_SHORTTRIGVAR, sizeof( SHORTTRIGVARMSG ) },
+	{ MSG_BGOUPDATE, sizeof( BGOUPDATEMSG ) },
+	{ MSG_LONGSTATUS, sizeof( LONGSTATUSMSG ) },
+	{ MSG_SETTIME, sizeof( SETTIMEMSG ) },
+	{ MSG_REQTIME, sizeof( REQTIMEMSG ) },
+	{ MSG_BIKENUM, sizeof( BIKENUMMSG ) },
+	{ MSG_VERYSHORTUPDATE, sizeof( VERYSHORTUPDATEMSG ) },
+	{ MSG_VERYSHORTFUPDATE, sizeof( VERYSHORTFUPDATEMSG ) },
+	{ MSG_TEAMGOALS, sizeof( TEAMGOALSMSG ) },
+	{ MSG_YOUQUIT, sizeof( YOUQUITMSG ) },
+	{ MSG_SHORTSHIPHIT, sizeof( SHORTSHIPHITMSG ) },
+	{ MSG_TITANBITS, sizeof( TITANBITSMSG ) },
+	{ MSG_GROUPONLY_VERYSHORTFUPDATE, sizeof( GROUPONLY_VERYSHORTFUPDATEMSG ) },
+	{ MSG_VERYSHORTDROPPICKUP, sizeof( VERYSHORTDROPPICKUPMSG ) },
+	{ MSG_SHIPHEALTH, sizeof( SHIPHEALTHMSG ) },
+	{ MSG_SCORESNAPSHOT, sizeof( SCORESNAPSHOTMSG ) },
+};
+constexpr bool every_message_fits()
+{
+	for( const MessageSize & m : MESSAGE_SIZES )
+		if( m.size > MAX_BUFFER_SIZE )
+			return false;
+	return true;
+}
+static_assert( every_message_fits(), "every message fits CommBuff (MAX_BUFFER_SIZE)" );
+static_assert( MAX_BUFFER_SIZE <= NETWORK_MAX_PACKET, "the transport takes every message" );
 
 int		RealPacketSize[256];
 
@@ -893,40 +946,8 @@ void SetupNetworkGame()
 		RealPacketSize[i] = 0;
 	}
 
-	RealPacketSize[MSG_UPDATE]                         = sizeof(UPDATEMSG);
-	RealPacketSize[MSG_HEREIAM]                        = sizeof(HEREIAMMSG);
-	RealPacketSize[MSG_INIT]                           = sizeof(INITMSG);
-	RealPacketSize[MSG_SHIPHIT]                        = sizeof(SHIPHITMSG);
-	RealPacketSize[MSG_PRIMBULLPOSDIR]                 = sizeof(PRIMBULLPOSDIRMSG);
-	RealPacketSize[MSG_SECBULLPOSDIR]                  = sizeof(SECBULLPOSDIRMSG);
-	RealPacketSize[MSG_SHIPDIED]                       = sizeof(SHIPDIEDMSG);
-	RealPacketSize[MSG_DROPPICKUP]                     = sizeof(DROPPICKUPMSG);
-	RealPacketSize[MSG_KILLPICKUP]                     = sizeof(KILLPICKUPMSG);
-	RealPacketSize[MSG_STATUS]                         = sizeof(STATUSMSG);
-	RealPacketSize[MSG_NETSETTINGS]                    = sizeof(NETSETTINGSMSG);
-	RealPacketSize[MSG_SHORTPICKUP]                    = sizeof(SHORTPICKUPMSG);
-	RealPacketSize[MSG_SHOCKWAVE]                      = sizeof(SHOCKWAVEMSG);
-	RealPacketSize[MSG_FUPDATE]                        = sizeof(FUPDATEMSG);
-	RealPacketSize[MSG_SHORTMINE]                      = sizeof(SHORTMINEMSG);
-	RealPacketSize[MSG_TEXTMSG]                        = sizeof(TEXTMSG);
-	RealPacketSize[MSG_SHORTREGENSLOT]                 = sizeof(SHORTREGENSLOTMSG);
-	RealPacketSize[MSG_SHORTTRIGGER]                   = sizeof(SHORTTRIGGERMSG);
-	RealPacketSize[MSG_SHORTTRIGVAR]                   = sizeof(SHORTTRIGVARMSG);
-	RealPacketSize[MSG_BGOUPDATE]                      = sizeof(BGOUPDATEMSG);
-	RealPacketSize[MSG_LONGSTATUS]                     = sizeof(LONGSTATUSMSG);
-	RealPacketSize[MSG_SETTIME]                        = sizeof(SETTIMEMSG);
-	RealPacketSize[MSG_REQTIME]                        = sizeof(REQTIMEMSG);
-	RealPacketSize[MSG_BIKENUM]                        = sizeof(BIKENUMMSG);
-	RealPacketSize[MSG_VERYSHORTUPDATE]                = sizeof(VERYSHORTUPDATEMSG);
-	RealPacketSize[MSG_VERYSHORTFUPDATE]               = sizeof(VERYSHORTFUPDATEMSG);
-	RealPacketSize[MSG_TEAMGOALS]                      = sizeof(TEAMGOALSMSG);
-	RealPacketSize[MSG_YOUQUIT]                        = sizeof(YOUQUITMSG);
-	RealPacketSize[MSG_SHORTSHIPHIT]                   = sizeof(SHORTSHIPHITMSG);
-	RealPacketSize[MSG_TITANBITS]                      = sizeof(TITANBITSMSG);
-	RealPacketSize[MSG_GROUPONLY_VERYSHORTFUPDATE]     = sizeof(GROUPONLY_VERYSHORTFUPDATEMSG);
-	RealPacketSize[MSG_VERYSHORTDROPPICKUP]            = sizeof(VERYSHORTDROPPICKUPMSG);
-	RealPacketSize[MSG_SHIPHEALTH]                     = sizeof(SHIPHEALTHMSG);
-	RealPacketSize[MSG_SCORESNAPSHOT]                  = sizeof(SCORESNAPSHOTMSG);
+	for( const MessageSize & m : MESSAGE_SIZES )
+		RealPacketSize[ m.type ] = (int) m.size;
 
 	for( i = 0; i < 256; i++ )
 	{
@@ -1009,6 +1030,11 @@ void InitShipStructure( int i , bool ResetScore )
 	Ships[i].Object.Shield	= Start_Shield;
 	Ships[i].Object.Hull	= Start_Hull;
 	Ships[i].JustRecievedPacket = true;
+	// a ship disabled by a status message keeps its headlight (ProcessShips
+	// handles the light only for an enabled ship): give it back before the
+	// slot goes to the next player, or every reuse leaks one
+	if( Ships[i].Object.light != INDEX_NONE )
+		KillUsedXLight( Ships[i].Object.light );
 	Ships[i].Object.light = INDEX_NONE;
 	for( Count = 0; Count < MAXMULTIPLES; Count++ ) Ships[i].OrbModels[ Count ] = INDEX_NONE;
 	Ships[i].NumMultiples = 0;
@@ -1573,8 +1599,8 @@ void ReceiveGameMessages( void )
 
 	if (MyGameStatus == STATUS_StartingMultiplayer)
 	{
-		//  need to get host game status...
-		if( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+		//  need to get host game status... (from the host's connection only)
+		if( ( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 			OverallGameStatus = VeryShortUpdateMsg->ShortGlobalShip.Status;
 		// and fill out GameStatus
 		GameStatus[VeryShortUpdateMsg->WhoIAm] = VeryShortUpdateMsg->ShortGlobalShip.Status;
@@ -1623,7 +1649,7 @@ void ReceiveGameMessages( void )
 			Ships[VeryShortUpdateMsg->WhoIAm].JustRecievedPacket = true;
 			GameStatus[VeryShortUpdateMsg->WhoIAm]				= VeryShortUpdateMsg->ShortGlobalShip.Status;
 
-			if( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+			if( ( VeryShortUpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 				OverallGameStatus = VeryShortUpdateMsg->ShortGlobalShip.Status;
 
 
@@ -1665,8 +1691,8 @@ void ReceiveGameMessages( void )
 
 	if (MyGameStatus == STATUS_StartingMultiplayer)
 	{
-		// ...and need to get host game status...
-		if( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+		// ...and need to get host game status... (from the host's connection only)
+		if( ( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 			OverallGameStatus = UpdateMsg->ShortGlobalShip.Status;
 		return;
 	}
@@ -1705,7 +1731,7 @@ void ReceiveGameMessages( void )
 			Ships[UpdateMsg->WhoIAm].JustRecievedPacket = true;
 			GameStatus[UpdateMsg->WhoIAm] = UpdateMsg->ShortGlobalShip.Status;
 
-			if( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost  )
+			if( ( UpdateMsg->ShortGlobalShip.Flags & SHIP_IsHost ) && from != nullptr && from == host_network_player )
 				OverallGameStatus = UpdateMsg->ShortGlobalShip.Status;
 
 
@@ -3025,6 +3051,21 @@ static void SendScoreSnapshot( network_player_t * to )
 	return true;
 }
 
+/* A ship update's SHIP_IsHost is the sender's own claim. Anywhere but from
+ * the host's connection (the transport's host, host_network_player; on the
+ * host itself nobody else) it is cleared before any handler reads it: the
+ * update handlers take the game's overall status from it, and every update
+ * stores the flags in Ships[sender].Object.Flags, where host migration
+ * (network_event_new_host) looks for the old host's ship. A real host's
+ * updates come from its connection, so they keep the bit. */
+static void ClearForeignHostClaim( const network_player_t * from, BYTE * MsgPnt )
+{
+	bool from_host = !IsHost && from != nullptr && from == host_network_player;
+	if( MsgClearForeignHostClaim( MsgPnt, from_host ) )
+		DebugPrintf( "EvaluateMessage: from %s (%s:%d) %s claims to be the host; claim ignored\n",
+			from ? from->name : "?", from ? from->ip : "?", from ? from->port : 0, msg_to_str( *MsgPnt ) );
+}
+
 /* The ship slot that sent a message. Every message carries it in byte 1
  * except MSG_INIT, whose byte 1 is PlayerReady[0]: the host's slot is its
  * WhoIAm field (offset 24). */
@@ -3332,6 +3373,8 @@ void EvaluateMessage( network_player_t * from, DWORD len , BYTE * MsgPnt )
 
 	if( EvaluateMessageRejected( from, len, MsgPnt ) )
 		return;
+
+	ClearForeignHostClaim( from, MsgPnt );
 
 	if( EvaluateShipHealthMsg( MsgPnt ) )
 		return;

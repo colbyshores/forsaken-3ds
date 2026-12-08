@@ -59,6 +59,13 @@ enum p2p_event_t : uint32_t {
 	// is then simply never sent what it would not understand)
 	CAPABILITIES,
 
+	// vouching (P2P_CAP_VOUCH): the host gives a player that is to connect to
+	// a joiner a token for that joiner (VOUCH), and the joiner the same token
+	// with the player's id (IDENTITY); the player presents it as the ENet
+	// connect data of its connection to the joiner
+	IDENTITY,
+	VOUCH,
+
 };
 
 constexpr int P2P_NAME_LENGTH = 15;	// NETWORK_MAX_NAME_LENGTH (net.h), asserted in net_enet_2.cpp
@@ -102,7 +109,8 @@ struct p2p_punch_packet_t {
 	p2p_event_t		type;
 	p2p_address_t	address;		// ip and port as the host sees them
 	uint16_t		connect_port;	// the port the player listens on
-	uint16_t		pad;
+	uint8_t			id;				// the player's id, from a host with P2P_CAP_PUNCH_IDS
+	uint8_t			pad;			// (a build without it leaves 14-15 unset: read id only with the bit)
 }; // see explanation in new_connection()
 
 struct p2p_capabilities_packet_t {
@@ -110,8 +118,17 @@ struct p2p_capabilities_packet_t {
 	uint32_t	capabilities;	// P2P_CAP_* bits
 };
 
+struct p2p_token_packet_t {
+	p2p_event_t	type;			// IDENTITY or VOUCH
+	uint32_t	token;			// 0: the host cannot vouch for this player
+	uint8_t		id;				// IDENTITY: the player's id; VOUCH: the joiner's
+	uint8_t		pad[ 3 ];
+};
+
 // the CAPABILITIES bits
 constexpr uint32_t P2P_CAP_SCORE_SNAPSHOT = 1u << 0;	// takes MSG_SCORESNAPSHOT (networking.h)
+constexpr uint32_t P2P_CAP_PUNCH_IDS = 1u << 1;		// its NAT_PUNCH_THROUGH_LIST records carry the id
+constexpr uint32_t P2P_CAP_VOUCH = 1u << 2;			// takes VOUCH / presents its token; as host sends both
 
 /* The desktop layout (x86-64, GCC, plain enum tag), byte for byte. */
 static_assert( sizeof( p2p_event_t ) == 4, "tag is 32-bit" );
@@ -121,6 +138,9 @@ static_assert( sizeof( p2p_name_packet_t ) == 20 && offsetof( p2p_name_packet_t,
 static_assert( sizeof( p2p_connect_packet_t ) == 16 && offsetof( p2p_connect_packet_t, address ) == 4 && offsetof( p2p_connect_packet_t, id ) == 12, "connect record" );
 static_assert( sizeof( p2p_number_packet_t ) == 8 && offsetof( p2p_number_packet_t, number ) == 4, "number record" );
 static_assert( sizeof( p2p_id_packet_t ) == 8 && offsetof( p2p_id_packet_t, id ) == 4, "id record" );
-static_assert( sizeof( p2p_punch_packet_t ) == 16 && offsetof( p2p_punch_packet_t, address ) == 4 && offsetof( p2p_punch_packet_t, connect_port ) == 12, "punch record" );
+static_assert( sizeof( p2p_punch_packet_t ) == 16 && offsetof( p2p_punch_packet_t, address ) == 4 && offsetof( p2p_punch_packet_t, connect_port ) == 12
+	&& offsetof( p2p_punch_packet_t, id ) == 14, "punch record" );
 static_assert( CAPABILITIES == 15, "a new tag goes after the 1998 ones" );
 static_assert( sizeof( p2p_capabilities_packet_t ) == 8 && offsetof( p2p_capabilities_packet_t, capabilities ) == 4, "capabilities record" );
+static_assert( IDENTITY == 16 && VOUCH == 17, "new tags go at the end" );
+static_assert( sizeof( p2p_token_packet_t ) == 12 && offsetof( p2p_token_packet_t, token ) == 4 && offsetof( p2p_token_packet_t, id ) == 8, "token record" );

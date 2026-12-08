@@ -1158,6 +1158,8 @@ bool ShipUpdate::process()
 					ShipObjPnt->Flags |= SHIP_Light;
 
 					XLights[ShipObjPnt->light].Size = (4096.0F+2048.0F)*GLOBAL_SCALE;
+					XLights[ShipObjPnt->light].SizeCount = 0.0F;		// not fading (a light restored from an older save may be)
+					XLights[ShipObjPnt->light].ColorCount = 0.0F;
 					XLights[ShipObjPnt->light].CosArc = (float)fast_cosf(D2R(35));
 
 					ApplyMatrix( &ShipObjPnt->FinalMat, &Forward, &XLights[ShipObjPnt->light].Dir );			/* Calc Direction Vector */

@@ -75,6 +75,10 @@ void network_host();
 
 void network_pump();	// process network routines, fire events, marshal packets
 
+// The largest packet sent or taken (net_enet_2.cpp sets ENet's limit to it;
+// every game message fits, networking.cpp asserts it).
+constexpr size_t NETWORK_MAX_PACKET = 1024;
+
 // Keep the session alive while the game is busy outside its main loop (a
 // level load): services the transport so the other players keep getting
 // acknowledgements and pings, and holds what arrives (reliable data,

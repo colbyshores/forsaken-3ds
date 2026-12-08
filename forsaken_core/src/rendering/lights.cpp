@@ -103,6 +103,12 @@ u_int16_t	XLightPool::find_free()
 	FirstXLightFree = XLights[i].Next;
 	XLights[i].Type = POINT_LIGHT;
 	XLights[i].Visible = true;
+	/* Not dying: a light usually comes back here from SetLightDie, and
+	 * process() shrinks and frees any light with a SizeCount. An owner
+	 * that sets none (the ship headlight) would otherwise have it freed
+	 * under it, and free it again itself. */
+	XLights[i].SizeCount = 0.0F;
+	XLights[i].ColorCount = 0.0F;
 
 	return i ;
 }

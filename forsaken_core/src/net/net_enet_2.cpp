@@ -33,6 +33,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/random.h>
 #endif
 
 // debug print f
@@ -101,6 +102,37 @@ int my_local_port = 0;
 // settings
 static int max_peers = 40;
 static int max_channels = 50;
+
+/* What one peer may make this machine hold. ENet's defaults (32 MB for a
+ * packet, 32 MB of a peer's received data not yet handed to the game) let a
+ * joined peer claim a 32 MB packet in its first fragment or queue reliable
+ * data out of order until 32 MB are buffered - per peer, on a 3DS whose
+ * whole heap is 32 MB.
+ * - Packets: the largest message the game sends is a MSG_TEXTMSG of 515
+ *   bytes (networking.cpp checks every message against MAX_BUFFER_SIZE,
+ *   1024, when it builds); the transport's own records are at most 20
+ *   bytes. ENet refuses to send or take a packet over NETWORK_MAX_PACKET
+ *   (net.h), or a fragment claiming more.
+ * - Waiting data: ENet counts what a peer sent that the game has not taken
+ *   yet. network_pump (each frame) and network_keepalive (during a load)
+ *   take whatever can be delivered, so what waits is reliable data that
+ *   arrived after a lost packet, until that packet's resend arrives. While
+ *   a peer's count is at NET_MAX_WAITING, ENet refuses every new command
+ *   from it (enet_peer_queue_incoming_command): reliable data goes
+ *   unacknowledged, unreliable data is dropped, and so is the resend that
+ *   would let the queue drain. A backlog that reaches the cap therefore
+ *   ends that connection, by ENet's timeout (5 to 30 s).
+ * - Why 16 KB: honest play sends at most about 370 bytes of reliable data a
+ *   second per player (the busiest second measured; 100 B/s on average),
+ *   so a lost packet would have to hold up 44 s of it to reach the cap,
+ *   longer than ENet's own timeout lets a connection live while a packet
+ *   is not getting through. Within 5 s the cap binds only a peer sending
+ *   over 3.3 KB/s of reliable data, 9 times the busiest honest second, and
+ *   it ends only that peer's connection. A larger cap costs memory: 16 KB x
+ *   max_peers (40) bounds this machine at 640 KB, where ENet's 64 KB
+ *   reliable window would be 2.6 MB, on an Old 3DS with about 1 MB to
+ *   spare. */
+constexpr size_t NET_MAX_WAITING = 16 * 1024;
 static int system_channel = 0;
 
 /*
@@ -142,6 +174,9 @@ struct network_peer_data_t {
 	int connect_port;
 	uint32_t capabilities; // P2P_CAP_* from its CAPABILITIES record (0: a build without one)
 	ENetPeer ** connected_peers; // used by host to keep track of connections
+	bool incoming;      // it connected to this machine (a joiner's view of the players there)
+	uint32_t token;     // the ENet connect data it connected with (an incoming peer's token)
+	peer_id_t held_id;  // the id its MY_ID claims, held until it can be judged (PacketMyId)
 };
 
 #define PEER_USED( peer )\
@@ -155,6 +190,9 @@ struct network_peer_data_t {
 
 #define PEER_ID( peer )\
 	( (network_peer_data_t*) (peer)->data )->id
+
+#define PEER_INCOMING( peer )\
+	( (network_peer_data_t*) (peer)->data )->incoming
 
 #define PLAYER_ID( player )\
 	PEER_ID( ( (ENetPeer*) (player)->data ) )
@@ -189,6 +227,9 @@ static bool init_peer( ENetPeer * peer )
 	data->connect_port = 0;
 	data->capabilities = 0;
 	data->id = NO_ID;
+	data->incoming = false;
+	data->token = 0;
+	data->held_id = NO_ID;
 	return true;
 }
 
@@ -219,6 +260,90 @@ static void cleanup_peers( void )
 	size_t x;
 	for( x = 0; x < enet_host->peerCount; x++ )
 		cleanup_peer( &enet_host->peers[x] );
+}
+
+/* The players the host listed in its NAT_PUNCH_THROUGH_LIST records, with
+ * their ids (a host with P2P_CAP_PUNCH_IDS). While this machine joins, the
+ * players already there connect to it; one whose address the host listed
+ * is that player, as a CONNECT record names the player an outgoing
+ * connection reaches, so its MY_ID must agree (PacketMyId). Kept until this
+ * machine has joined. */
+struct punch_id_t {
+	ENetAddress address;
+	peer_id_t id;
+};
+constexpr int PUNCH_IDS_MAX = 64;
+static punch_id_t punch_ids[ PUNCH_IDS_MAX ];
+static int punch_id_count = 0;
+
+static peer_id_t punch_id_for( const ENetAddress * address )
+{
+	for( int i = 0; i < punch_id_count; i++ )
+		if( punch_ids[i].address.host == address->host && punch_ids[i].address.port == address->port )
+			return punch_ids[i].id;
+	return NO_ID;
+}
+
+/* Vouching (P2P_CAP_VOUCH). When a joiner has acknowledged its id, the host
+ * draws a token for each player that is to connect to it and sends the
+ * player the token with the joiner's id (VOUCH), and the joiner the same
+ * token with the player's id (IDENTITY; token 0 where the player cannot
+ * present one). The player passes the token as the ENet connect data of its
+ * connection to the joiner. So the joiner knows which incoming connection is
+ * which player whatever address it comes from, and a connection the host did
+ * not arrange cannot take a player's id. Tokens come from the system's
+ * generator: one a player is given must not tell it another's. */
+struct token_entry_t {
+	peer_id_t id;
+	uint32_t token;
+};
+constexpr int TOKENS_MAX = 64;
+static token_entry_t vouches[ TOKENS_MAX ];		// a player: the token to present, by joiner id
+static int vouch_count = 0;
+static token_entry_t identities[ TOKENS_MAX ];	// a joiner: the token each player presents, by its id
+static int identity_count = 0;
+
+static const token_entry_t * token_find( const token_entry_t * table, int count, peer_id_t id )
+{
+	for( int i = 0; i < count; i++ )
+		if( table[i].id == id )
+			return &table[i];
+	return nullptr;
+}
+
+static void token_set( token_entry_t * table, int & count, peer_id_t id, uint32_t token )
+{
+	for( int i = 0; i < count; i++ )
+	{
+		if( table[i].id == id )
+		{
+			table[i].token = token;
+			return;
+		}
+	}
+	if( count < TOKENS_MAX )
+	{
+		table[ count ].id = id;
+		table[ count ].token = token;
+		count++;
+	}
+}
+
+static void judge_held( void );	// MY_ID claims waiting on the host (PacketMyId)
+
+// a fresh token, or 0 when the system gives no random bytes (the host then
+// cannot vouch, and the joiner falls back on addresses)
+static uint32_t draw_token( void )
+{
+	uint32_t token = 0;
+#ifdef __3DS__
+	if( ! platform_random_bytes( &token, sizeof( token ) ) )
+		return 0;
+#else
+	if( getrandom( &token, sizeof( token ), 0 ) != (ssize_t) sizeof( token ) )
+		return 0;
+#endif
+	return token != 0 ? token : 1;
 }
 
 static ENetPeer * find_peer_by_id( peer_id_t id )
@@ -262,6 +387,9 @@ static peer_id_t find_free_id( void )
 // the host (closing its socket), then ENet, then the socket service
 static void enet_cleanup( void )
 {
+	punch_id_count = 0;
+	vouch_count = 0;
+	identity_count = 0;
 	if( enet_host != nullptr )
 	{
 		enet_host_destroy( enet_host );
@@ -333,6 +461,8 @@ static network_return_t enet_setup( char* str_address, int port )
 		enet_cleanup();
 		return NETWORK_ERROR_BIND;
 	}
+	enet_host->maximumPacketSize = NETWORK_MAX_PACKET;
+	enet_host->maximumWaitingData = NET_MAX_WAITING;
 
 	DebugPrintf("network: enet setup initializing peers\n");
 
@@ -387,16 +517,25 @@ enum flush_t {
 	FLUSH = 2,
 };
 
-static void enet_send_packet( ENetPeer* peer, ENetPacket* packet, int channel, flush_t flush )
+// true when ENet queued the packet. ENet refuses one for a peer that is not
+// connected, over NETWORK_MAX_PACKET, or when it has no memory; the caller
+// then still owns the packet.
+static bool enet_send_packet( ENetPeer* peer, ENetPacket* packet, int channel, flush_t flush )
 {
 	if ( packet == nullptr )
 	{
 		DebugPrintf("network: enet send packet received null for packet\n");
-		return;
+		return false;
 	}
-	enet_peer_send( peer, channel, packet );
+	if( enet_peer_send( peer, (enet_uint8) channel, packet ) < 0 )
+	{
+		DebugPrintf("network: enet refused to send %u bytes on channel %d to %s\n",
+			(unsigned) packet->dataLength, channel, address_to_str(&peer->address) );
+		return false;
+	}
 	if ( flush )
 		enet_host_flush( enet_host );
+	return true;
 }
 
 static void enet_send(
@@ -405,7 +544,8 @@ static void enet_send(
 	)
 {
 	ENetPacket * packet = enet_packet_create( data, size, type );
-	enet_send_packet( peer, packet, channel, flush );
+	if( ! enet_send_packet( peer, packet, channel, flush ) && packet != nullptr && packet->referenceCount == 0 )
+		enet_packet_destroy( packet );
 }
 
 static network_player_t * find_player_with_lowest_id( void )
@@ -690,6 +830,8 @@ static size_t p2p_record_size( uint32_t type )
 	case CONNECT_PORT:				return sizeof( p2p_number_packet_t );
 	case NAT_PUNCH_THROUGH_LIST:	return sizeof( p2p_punch_packet_t );
 	case CAPABILITIES:				return sizeof( p2p_capabilities_packet_t );
+	case IDENTITY:
+	case VOUCH:						return sizeof( p2p_token_packet_t );
 	case ACK_ID:
 	case ACK_MY_ID:					return sizeof( p2p_packet_t );
 	case CONNECTED_TO:
@@ -711,6 +853,7 @@ union p2p_record_t {
 	p2p_id_packet_t			id;
 	p2p_punch_packet_t		punch;
 	p2p_capabilities_packet_t	capabilities;
+	p2p_token_packet_t		token;
 };
 
 static void disconnect_all( void )
@@ -735,6 +878,16 @@ static void new_connection( ENetPeer * peer )
 	// some reason connection list was getting dirty
 	// this makes sure it's clean before we commence
 	init_connected_list( peer_data );
+
+	// a player already in the game connecting to this joiner: the host
+	// listed its address with its id
+	if( ! i_am_host && peer != host && peer_data->id == NO_ID )
+	{
+		peer_data->id = punch_id_for( &peer->address );
+		if( peer_data->id != NO_ID )
+			DebugPrintf("network: the host listed %s as player %d\n",
+				address_to_str(&peer->address), peer_data->id );
+	}
 
 	// create the player structure
 	peer_data->player = create_player( peer );
@@ -784,7 +937,7 @@ static void new_connection( ENetPeer * peer )
 	{
 		p2p_capabilities_packet_t packet = {};
 		packet.type = CAPABILITIES;
-		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT;
+		packet.capabilities = P2P_CAP_SCORE_SNAPSHOT | P2P_CAP_PUNCH_IDS | P2P_CAP_VOUCH;
 		enet_send( peer, &packet, sizeof(packet),
 			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 	}
@@ -827,6 +980,7 @@ static void new_connection( ENetPeer * peer )
 			packet.type         = NAT_PUNCH_THROUGH_LIST;
 			packet.address      = wire_address( &_peer->address ); // ip and port as the host see's it
 			packet.connect_port = (uint16_t) PEER_CONNECT_PORT( _peer );
+			packet.id           = PEER_ID( _peer );
 			enet_send( peer, &packet, sizeof(packet),
 				convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
 			DebugPrintf("network: sent new player %d the ip/port (%s) and connect_port (%hu) for peer %hhu\n",
@@ -862,6 +1016,7 @@ static void new_connection( ENetPeer * peer )
 		{
 			DebugPrintf("network security: we didn't start this connection\n");
 			peer_data->state = CONNECTED;
+			peer_data->incoming = true;
 		}
 	}
 }
@@ -984,6 +1139,32 @@ static void lost_connection( ENetPeer * peer, enet_uint32 data )
 	}
 }
 
+/* The host, before telling `player` to connect to `joiner`: a token for that
+ * connection, to the player (VOUCH, when it takes one) and to the joiner
+ * (IDENTITY, when it takes one; token 0 when the player cannot present it). */
+static void vouch_for( ENetPeer * player, ENetPeer * joiner )
+{
+	const network_peer_data_t * player_data = (const network_peer_data_t *) player->data;
+	const network_peer_data_t * joiner_data = (const network_peer_data_t *) joiner->data;
+	if( ! ( joiner_data->capabilities & P2P_CAP_VOUCH ) )
+		return;
+	uint32_t token = ( player_data->capabilities & P2P_CAP_VOUCH ) ? draw_token() : 0;
+	p2p_token_packet_t packet = {};
+	if( token )
+	{
+		packet.type = VOUCH;
+		packet.token = token;
+		packet.id = PEER_ID( joiner );
+		enet_send( player, &packet, sizeof(packet),
+			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
+	}
+	packet.type = IDENTITY;
+	packet.token = token;
+	packet.id = PEER_ID( player );
+	enet_send( joiner, &packet, sizeof(packet),
+		convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
+}
+
 // other wise multiple players joining at once would block each other
 static void tell_peer_to_connect_to_synchers( network_player_t * player )
 {
@@ -996,6 +1177,7 @@ static void tell_peer_to_connect_to_synchers( network_player_t * player )
 		ENetPeer * peer = &enet_host->peers[x];
 		if( PEER_STATE(peer) == SYNCHING && player_peer != peer )
 		{
+			vouch_for( player_peer, peer );
 			p2p_connect_packet_t packet = {};
 			packet.type = CONNECT;
 			packet.id = PEER_ID(peer);
@@ -1078,6 +1260,8 @@ static void new_player( ENetPeer * peer )
 	{
 		DebugPrintf("network: we have joined the game\n");
 		network_state = NETWORK_CONNECTED;
+		punch_id_count = 0;
+		identity_count = 0;
 		network_event( NETWORK_JOIN, nullptr   );  // we joined the game
 		DebugPrintf("network: host will now send us new player events for all existing players\n");
 	}
@@ -1147,6 +1331,7 @@ static void pump_synchers( void )
 		{
 			my_id = packet->id;
 			DebugPrintf("network: host says my id is %d\n", my_id );
+			judge_held();
 			// ack my id
 			{
 				p2p_packet_t packet = {};
@@ -1164,30 +1349,163 @@ static void pump_synchers( void )
 	}
 }
 
-/* MY_ID */
-[[gnu::always_inline]] static inline void PacketMyId( const p2p_id_packet_t * packet, ENetPeer *& peer, network_peer_data_t *& peer_data )
+/* MY_ID
+ * A player's id decides who becomes host when the host leaves (the lowest
+ * id left, find_player_with_lowest_id), so a peer may only announce an id
+ * that contradicts nothing this machine knows: not NO_ID, not mine, not a
+ * different one from the id the host gave it (CONNECT, or the punch list
+ * while this machine joins) or it announced before, not LOWEST_ID unless
+ * it is the host (only the first host has it: find_free_id never gives it
+ * out), and not one another peer holds. */
+static const char * my_id_refused( const p2p_id_packet_t * packet, ENetPeer * peer, const network_peer_data_t * peer_data )
 {
+	ENetPeer * other = find_peer_by_id( packet->id );
+	if( packet->id == NO_ID ) return "no id";
+	if( packet->id == my_id ) return "my own id";
+	if( peer_data->id != NO_ID && peer_data->id != packet->id ) return "it already has another";
+	if( peer != host && packet->id == LOWEST_ID ) return "only the first host has it";
+	if( other != nullptr && other != peer ) return "another player has it";
+	return nullptr;
+}
+
+/* A MY_ID from a player connecting to this joiner (an incoming peer) is
+ * judged against what the host said, not taken from the first claimant:
+ * - with no host yet, nobody can have been told to connect here: refused;
+ * - before the host has given this machine its id (YOUR_ID, which follows
+ *   the host's CAPABILITIES), and, from a host with P2P_CAP_VOUCH, before
+ *   its IDENTITY for that id: held, judged when it comes (judge_held);
+ * - an IDENTITY with a token: the claim stands only if the connection
+ *   presented that token;
+ * - otherwise (an older host, or a player that cannot present a token): the
+ *   rules of my_id_refused, with the punch list's address binding.
+ * Returns: 1 accepted (or kept the id the host gave it), 0 held, -1 refused. */
+static int judge_my_id( peer_id_t claim, ENetPeer * peer, network_peer_data_t * peer_data )
+{
+	const char * refused = nullptr;
+	if( peer_data->incoming && peer != host )
 	{
-		if ( ! i_am_host )
+		const network_peer_data_t * host_data = host ? (const network_peer_data_t *) host->data : nullptr;
+		if( host == nullptr )
+			refused = "this machine has no host, so nobody was told to connect to it";
+		else if( my_id == NO_ID )
 		{
-			peer_data->id = packet->id;
-			DebugPrintf("network: %s says their id is %d\n",
-				address_to_str(&peer->address), peer_data->id );
-			// ack the player id
-			{
-				p2p_packet_t packet = {};
-				packet.type = ACK_ID;
-				enet_send( peer, &packet, sizeof(packet),
-					convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
-				DebugPrintf("network: acking his id\n");
-			}
+			peer_data->held_id = claim;
+			DebugPrintf("network: %s says their id is %d, held until the host has given me mine\n",
+				address_to_str(&peer->address), claim );
+			return 0;
 		}
 		else
 		{
-			DebugPrintf("network security: %s is telling me their id (%d) but I'm the host\n",
-				address_to_str(&peer->address), packet->id);
+			// the player the host's token names for this connection; an id
+			// its address was listed with stands only if the token agrees
+			for( int i = 0; i < identity_count && peer_data->token != 0; i++ )
+			{
+				if( identities[i].token == peer_data->token && peer_data->id == NO_ID )
+				{
+					peer_data->id = identities[i].id;
+					DebugPrintf("network: the host's token names %s player %d\n",
+						address_to_str(&peer->address), peer_data->id );
+				}
+			}
+			const token_entry_t * listed = token_find( identities, identity_count, peer_data->id );
+			if( peer_data->id != NO_ID && listed && listed->token != 0 && listed->token != peer_data->token )
+				peer_data->id = NO_ID;
+			const token_entry_t * named = token_find( identities, identity_count, claim );
+			if( ( host_data->capabilities & P2P_CAP_VOUCH ) && ! named && peer_data->id == NO_ID
+				&& network_state == NETWORK_CONNECTED )
+				refused = "this machine has joined, and no player connects to it now";
+			else if( ( host_data->capabilities & P2P_CAP_VOUCH ) && ! named && peer_data->id == NO_ID )
+			{
+				peer_data->held_id = claim;
+				DebugPrintf("network: %s says their id is %d, held until the host has said who that is\n",
+					address_to_str(&peer->address), claim );
+				return 0;
+			}
+			if( named && named->token != 0 && named->token != peer_data->token )
+				refused = "the host named another connection for that id";
 		}
 	}
+	peer_data->held_id = NO_ID;
+	if( refused == nullptr )
+	{
+		p2p_id_packet_t claim_packet = {};
+		claim_packet.type = MY_ID;
+		claim_packet.id = claim;
+		refused = my_id_refused( &claim_packet, peer, peer_data );
+	}
+	if( refused )
+	{
+		DebugPrintf("network security: %s says their id is %d, refused: %s (it is %d)\n",
+			address_to_str(&peer->address), claim, refused, peer_data->id );
+		// with the id the host gave it (CONNECT, the punch list), the
+		// handshake goes on with that one
+		if( peer_data->id == NO_ID )
+			return -1;
+	}
+	else
+	{
+		peer_data->id = claim;
+		DebugPrintf("network: %s says their id is %d\n",
+			address_to_str(&peer->address), peer_data->id );
+	}
+	// ack the player id
+	{
+		p2p_packet_t packet = {};
+		packet.type = ACK_ID;
+		enet_send( peer, &packet, sizeof(packet),
+			convert_flags(NETWORK_RELIABLE), system_channel, NO_FLUSH );
+		DebugPrintf("network: acking his id\n");
+	}
+	return 1;
+}
+
+// judge the claims held for want of YOUR_ID or of the host's IDENTITY
+static void judge_held( void )
+{
+	if( enet_host == nullptr ) return;
+	for( size_t x = 0; x < enet_host->peerCount; x++ )
+	{
+		ENetPeer * peer = &enet_host->peers[x];
+		network_peer_data_t * peer_data = (network_peer_data_t*) peer->data;
+		if( PEER_USED( peer ) && peer_data->held_id != NO_ID )
+			judge_my_id( peer_data->held_id, peer, peer_data );
+	}
+}
+
+[[gnu::always_inline]] static inline void PacketMyId( const p2p_id_packet_t * packet, ENetPeer *& peer, network_peer_data_t *& peer_data )
+{
+	if ( ! i_am_host )
+		judge_my_id( packet->id, peer, peer_data );
+	else
+		DebugPrintf("network security: %s is telling me their id (%d) but I'm the host\n",
+			address_to_str(&peer->address), packet->id);
+}
+
+/* IDENTITY: the host says which token the player with this id presents */
+[[gnu::always_inline]] static inline void PacketIdentity( const p2p_token_packet_t * packet, ENetPeer *& peer )
+{
+	if( i_am_host || peer != host )
+	{
+		DebugPrintf("network security: %s sent an identity but they are not the host\n",
+			address_to_str(&peer->address));
+		return;
+	}
+	token_set( identities, identity_count, packet->id, packet->token );
+	DebugPrintf("network: the host says player %d connects %s\n", packet->id,
+		packet->token ? "with a token" : "without a token" );
+	judge_held();
+}
+
+/* VOUCH: the host's token for this machine's connection to a joiner */
+[[gnu::always_inline]] static inline void PacketVouch( const p2p_token_packet_t * packet, ENetPeer *& peer )
+{
+	if( i_am_host || peer != host )
+	{
+		DebugPrintf("network security: %s sent a token but they are not the host\n",
+			address_to_str(&peer->address));
+		return;
+	}
+	token_set( vouches, vouch_count, packet->id, packet->token );
 }
 
 /* ACK_ID */
@@ -1225,7 +1543,11 @@ static void pump_synchers( void )
 			peer_data->id);
 		if( peer_data->connect_port )
 		{
-			// tell everyone to connect to new player
+			// a token for each player's connection to the new player, then
+			// tell everyone to connect to it
+			for( network_player_t * player = network_players.first; player; player = player->next )
+				if( player->data )
+					vouch_for( (ENetPeer *) player->data, peer );
 			p2p_connect_packet_t packet = {};
 			packet.type = CONNECT;
 			packet.id = peer_data->id;
@@ -1260,6 +1582,14 @@ static void pump_synchers( void )
 			ENetPeer * new_peer = find_peer_by_id( packet->id );
 			DebugPrintf("network: host sent us new player event for player %d\n",
 				packet->id);
+			const token_entry_t * named = token_find( identities, identity_count, packet->id );
+			if( new_peer && named && named->token != 0 && PEER_INCOMING( new_peer )
+				&& ( (network_peer_data_t *) new_peer->data )->token != named->token )
+			{
+				DebugPrintf("network security: player %d is not the connection the host named for it\n",
+					packet->id);
+				return;
+			}
 			if( new_peer )
 			{
 				new_player( new_peer );
@@ -1422,20 +1752,47 @@ static void pump_synchers( void )
 	}
 }
 
+/* A peer at an address that a new session now uses (a player that crashed
+ * and came back on its port before ENet timed the old session out) is
+ * stale: end it now, as its timeout would, and silently, so that nothing
+ * more goes from it to the new session's socket (whose peer slots and
+ * session numbers a fresh process hands out the same way, so ENet could
+ * take an old disconnect for the new one). Called when a connection is
+ * made, and before connecting where the host says a new player is. */
+static void drop_stale_peers( const ENetAddress * address, ENetPeer * except )
+{
+	for( size_t x = 0; x < enet_host->peerCount; x++ )
+	{
+		ENetPeer * peer = &enet_host->peers[x];
+		if( peer == except || ! PEER_USED( peer ) || peer->state == ENET_PEER_STATE_DISCONNECTED )
+			continue;
+		if( peer->address.host != address->host || peer->address.port != address->port )
+			continue;
+		DebugPrintf("network: %s is a new session; the stale one (player %d) ends\n",
+			address_to_str(&peer->address), PEER_ID( peer ) );
+		lost_connection( peer, 0 );
+		enet_peer_reset( peer );
+	}
+}
+
 /* CONNECT */
 [[gnu::always_inline]] static inline void PacketConnect( const p2p_connect_packet_t * packet, ENetPeer *& peer )
 {
 	{
 		ENetAddress connect_address = enet_address( &packet->address );
 		ENetAddress * address = &connect_address;
-		// host tells player to connect to a new connection
-		if( ! i_am_host )
+		// host tells player to connect to a new connection (only the host may:
+		// any other peer could make this machine connect wherever it likes)
+		if( ! i_am_host && peer == host )
 		{
 			ENetPeer* new_peer;
 			network_peer_data_t * new_peer_data;
 			DebugPrintf("network: host told us to connect to player %d address %s\n",
 				packet->id, address_to_str( address ));
-			new_peer = enet_host_connect( enet_host, address, max_channels, 0 );
+			drop_stale_peers( address, nullptr );
+			// the host's token for this joiner, if it gave one (VOUCH)
+			const token_entry_t * vouch = token_find( vouches, vouch_count, packet->id );
+			new_peer = enet_host_connect( enet_host, address, max_channels, vouch ? vouch->token : 0 );
 			if(!new_peer)
 			{
 				DebugPrintf("network: enet host connect returned NULL.\n");
@@ -1447,22 +1804,38 @@ static void pump_synchers( void )
 				new_peer_data->id = packet->id;
 			}
 		}
-		// I'm the host
+		// I'm the host, or the sender is not
 		else
 		{
-			DebugPrintf("network: %s just told me to connect to someone but I am the host!\n",
-				address_to_str(&peer->address));
+			DebugPrintf("network security: %s told me to connect to someone but %s\n",
+				address_to_str(&peer->address), i_am_host ? "I am the host" : "they are not the host" );
 		}
 	}
 }
 
 /* NAT_PUNCH_THROUGH_LIST */
-[[gnu::always_inline]] static inline void PacketNatPunchThroughList( const p2p_punch_packet_t * packet )
+[[gnu::always_inline]] static inline void PacketNatPunchThroughList( const p2p_punch_packet_t * packet, ENetPeer *& peer )
 {
+	// only the host sends the joiner this list; from anyone else it would make
+	// this machine send datagrams to any address it names
+	if( peer != host )
+	{
+		DebugPrintf("network security: %s sent a nat punch-through list but they are not the host\n",
+			address_to_str(&peer->address));
+		return;
+	}
 	{
 		ENetAddress seen_address = enet_address( &packet->address );
 		ENetAddress * address  = &seen_address;
 		ENetAddress address2 = seen_address;	// a copy: address keeps the port the host saw
+		const network_peer_data_t * host_data = (const network_peer_data_t *) peer->data;
+		if( ( host_data->capabilities & P2P_CAP_PUNCH_IDS ) && packet->id != NO_ID
+			&& punch_id_count < PUNCH_IDS_MAX && punch_id_for( &seen_address ) == NO_ID )
+		{
+			punch_ids[ punch_id_count ].address = seen_address;
+			punch_ids[ punch_id_count ].id = packet->id;
+			punch_id_count++;
+		}
 		address2.port = packet->connect_port;
 		ENetBuffer buffer;
 		buffer.data = nullptr;	// an empty datagram: nothing is read
@@ -1547,7 +1920,13 @@ static void new_packet( ENetEvent * event )
 				PacketConnect( &record.connect, peer );
 				break;
 			case NAT_PUNCH_THROUGH_LIST: // see explanation of this in new_connection()
-				PacketNatPunchThroughList( &record.punch );
+				PacketNatPunchThroughList( &record.punch, peer );
+				break;
+			case IDENTITY:
+				PacketIdentity( &record.token, peer );
+				break;
+			case VOUCH:
+				PacketVouch( &record.token, peer );
 				break;
 			case CAPABILITIES:
 				peer_data->capabilities = record.capabilities.capabilities;
@@ -1725,6 +2104,8 @@ static void handle_event( ENetEvent * event )
 	switch (event->type)
 	{
 	case ENET_EVENT_TYPE_CONNECT:
+		drop_stale_peers( &event->peer->address, event->peer );
+		( (network_peer_data_t *) event->peer->data )->token = event->data;
 		new_connection( event->peer );
 		break;
 	case ENET_EVENT_TYPE_DISCONNECT:
