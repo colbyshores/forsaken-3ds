@@ -10071,6 +10071,13 @@ bool Object_Load( FILE * fp , OBJECT * Obj )
 		( HowManyGuns && ( ( HowManyGuns != Obj->HowManyGuns ) || !Obj->FirstGun ) ) )
 		return false;
 	Obj->HowManyGuns = HowManyGuns;
+	/* a dead enemy has none left, as when it was killed: its bullets in
+	 * flight then follow the enemy, not a gun */
+	if( !Obj->HowManyGuns && Obj->FirstGun )
+	{
+		free( Obj->FirstGun );
+		Obj->FirstGun = nullptr;
+	}
 
 	if( Obj->HowManyGuns )
 	{
