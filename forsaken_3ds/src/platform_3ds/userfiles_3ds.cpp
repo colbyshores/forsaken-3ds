@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <errno.h>
 
 #include "util/platform.h"
 #include "util/util.h"
@@ -47,9 +48,41 @@ bool card_exists( const char *path )
 	return stat( path, &st ) == 0;
 }
 
+/* The folders make_card_folder has made or found (one instance,
+ * g_made_folders): every save asks for the same few (sdmc:/3ds,
+ * sdmc:/3ds/forsaken and the player file's folder), so after the first
+ * time no mkdir is needed. A folder deleted while the game runs is not
+ * made again until a restart. */
+class MadeFolders {
+	public:
+	bool known( const char *path ) const
+	{
+		for( int i = 0; i < count; i++ )
+			if( !strcmp( names[ i ], path ) )
+				return true;
+		return false;
+	}
+	void add( const char *path )
+	{
+		size_t n = strlen( path );
+		if( count < MAX && n < sizeof( names[ 0 ] ) )
+			memcpy( names[ count++ ], path, n + 1 );
+	}
+
+	private:
+	static constexpr int MAX = 8;
+	char names[ MAX ][ 64 ] = {};
+	int count = 0;
+};
+
+MadeFolders g_made_folders;
+
 void make_card_folder( const char *path )
 {
-	mkdir( path, 0777 );	/* an existing folder fails with EEXIST: fine */
+	if( g_made_folders.known( path ) )
+		return;
+	if( mkdir( path, 0777 ) == 0 || errno == EEXIST )	/* an existing folder is fine */
+		g_made_folders.add( path );
 }
 
 bool card_rename( const char *from, const char *to )
