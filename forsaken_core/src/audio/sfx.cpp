@@ -1,5 +1,7 @@
+#include <stddef.h>
 #include "game/main.h"
 #include "data/file.h"
+#include "data/save_check.h"
 #include "rendering/render.h"
 #include "audio/sound.h"
 #include "audio/sfx.h"
@@ -2772,6 +2774,20 @@ FILE *SfxPlayer::save( FILE *fp )
 	return( fp );
 }
 
+/* A record is saved as it lies in memory. Its sound is played again from it
+ * (ReTriggerSfx), so the sound and a fixed sound's group must exist. */
+static bool load_looping_sfx( FILE * fp, SPOT_SFX_LIST & rec )
+{
+	unsigned char	Bytes[ sizeof( SPOT_SFX_LIST ) ];
+
+	if( fread( Bytes, sizeof( Bytes ), 1, fp ) != 1 )
+		return false;
+	Bytes[ offsetof( SPOT_SFX_LIST, used ) ] = ( Bytes[ offsetof( SPOT_SFX_LIST, used ) ] != 0 );
+	memcpy( &rec, Bytes, sizeof( rec ) );
+	return ( rec.sfxindex >= 0 ) && ( rec.sfxindex < MAX_SFX ) &&
+		( ( rec.type != LOOPING_SFX_FixedGroup ) || ( rec.fixedgroup < MAXGROUPS ) );
+}
+
 /* A save written before owner references holds the raw pointers; they are
  * kept only when they are still one SpotFX's or model's Pos and Group in
  * this build (the same build wrote it). Any other sfx is dropped rather than
@@ -2784,7 +2800,11 @@ FILE *SfxPlayer::restore( FILE *fp )
 	if( fp )
 	{
 		// work out number of sfx to load...
-		file_read( &num_active_sfx, sizeof( u_int16_t ), 1, fp );
+		if( !save_read_range( fp, num_active_sfx, 0, MAX_LOOPING_SFX + 1 ) )
+		{
+			fclose( fp );
+			return( nullptr );
+		}
 
 		// invalidate existing sfx data, stopping any current sfx...
 		for ( i = 0; i < MAX_LOOPING_SFX; i++ )
@@ -2798,7 +2818,13 @@ FILE *SfxPlayer::restore( FILE *fp )
 		for ( i = 0; i < num_active_sfx; i++ )
 		{
 			SPOT_SFX_LIST &rec = SpotSfxList[ i ];
-			file_read( &rec, sizeof( SPOT_SFX_LIST ), 1, fp );
+
+			if( !load_looping_sfx( fp, rec ) )
+			{
+				rec.used = false;
+				fclose( fp );
+				return( nullptr );
+			}
 			rec.source = nullptr;
 			if ( rec.used && rec.type == LOOPING_SFX_VariableGroup
 				&& !sfx_owner_pointers( (uintptr_t)rec.pos, &rec.pos, &rec.group )
