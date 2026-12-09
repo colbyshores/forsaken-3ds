@@ -247,7 +247,7 @@ void FixUV( TRIANGLE *Tri, LVERTEX *Vert, u_int16_t Tpage, LVERTEX *Orig_Vert )
 
 
 void
-FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert )
+FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert, int NumVerts )
 {
 	int vnum, frame, vi;
 	TANIMUV *UV;
@@ -258,8 +258,13 @@ FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert )
 		for ( vnum = 0; vnum < PolyAnim->vertices; vnum++ )
 		{
 			vi = PolyAnim->vert[ vnum ];
-			UV->u += Vert[ vi ].tu - Orig_Vert[ vi ].tu;
-			UV->v += Vert[ vi ].tv - Orig_Vert[ vi ].tv;
+			/* the vertex numbers come from the file: one past the mesh's
+			 * vertices (temple has them) has nothing to adjust */
+			if( vi >= 0 && vi < NumVerts )
+			{
+				UV->u += Vert[ vi ].tu - Orig_Vert[ vi ].tu;
+				UV->v += Vert[ vi ].tv - Orig_Vert[ vi ].tv;
+			}
 			UV++;
 		}
 	}
@@ -743,7 +748,7 @@ FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert )
 							TanimUV->v = in.f32();
 							TanimUV++;
 						}
-						FixUV_Anim( PolyAnim, LVert, Mloadheader->Group[group].originalVerts[mesh] );
+						FixUV_Anim( PolyAnim, LVert, Mloadheader->Group[group].originalVerts[mesh], Mloadheader->Group[group].num_verts_per_mesh[mesh] );
 						PolyAnim++;
 					}
 
