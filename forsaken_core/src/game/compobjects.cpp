@@ -193,7 +193,7 @@ COMP_OBJ * LoadCompObj( int8_t * path, VECTOR * Pos, VECTOR * Dir, u_int16_t Gro
 			return( nullptr );
 		}
 
-		CompsPtr = (COMP_OBJ*)malloc( sizeof( COMP_OBJ ) );
+		CompsPtr = (COMP_OBJ*)calloc( 1, sizeof( COMP_OBJ ) );
 
 		if( CompsPtr )
 		{
@@ -754,7 +754,7 @@ FILE * LoadCompObjChildren( FILE * fp, COMP_OBJ * Comp, int16_t NumComp,
 
 		if( Comp->NumChildren )
 		{
-			CompsPtr = (COMP_OBJ*)malloc( ( sizeof( COMP_OBJ ) * Comp->NumChildren ) );
+			CompsPtr = (COMP_OBJ*)calloc( Comp->NumChildren, sizeof( COMP_OBJ ) );
 
 			if( CompsPtr )
 			{
@@ -2080,14 +2080,15 @@ FILE * LoadAllCompObj( FILE * fp, COMP_OBJ * Children, int16_t NumChildren )
 			file_read( &Children->UserAngle, sizeof( float ), 1, fp );
 			Ok &= save_read_index( fp, Children->ModelIndex, MAXNUMOFMODELS );
 
-			/* the frames are copied into the component's model */
+			/* the frames are copied into the component's model, and every
+			 * update of the component rewrites them: out of range, they
+			 * start again at 0 */
 			if( ( Model < MAXNUMOFMODELS ) &&
 				!( SavedModelFrameOk( Models[ Model ].ModelNum, Children->Frame ) &&
 				   SavedModelFrameOk( Models[ Model ].ModelNum, Children->InterpFrame ) ) )
 			{
 				Children->Frame = 0;
 				Children->InterpFrame = 0;
-				Ok = false;
 			}
 			if( !Ok || !file_read_ok( fp ) )
 				return( nullptr );
