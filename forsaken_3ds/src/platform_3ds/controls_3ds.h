@@ -4,7 +4,7 @@
  *
  * controls_3ds.cpp owns one process-lifetime controls_3ds_t: platform
  * defaults (OG hardware lacks ZL/ZR, so nitro moves to SELECT) overlaid
- * by sdmc:/3ds/forsaken/controls.cfg, a hand-editable action=BUTTON file.
+ * by the main settings (configs/main.txt on the SD card, Ctl3ds_* keys).
  * Each controls_action_t value is also the engine joystick-button slot
  * that input_3ds.cpp writes and config.cpp's DefaultJoystickSettings
  * binds; the two must stay in lockstep. The remap menu is not modal: the
@@ -65,7 +65,7 @@ struct controls_3ds_t {
 	 * and the C-stick looks). */
 	int swap_sticks;         /* 1 = circle pad and C-stick exchange roles */
 
-	/* Invert Look Pitch (controls.cfg invert_look_pitch=0|1). Legacy means
+	/* Invert Look Pitch (setting Ctl3dsInvertLookPitch, "0" or "1"). Legacy means
 	 * neither the file nor the overlay has made a choice: the look pitch
 	 * follows the pilot's joystick Y-axis inverted flag, as it did before
 	 * the option existed (input/look_pitch.h). */
@@ -73,12 +73,13 @@ struct controls_3ds_t {
 };
 
 /* Initialize bindings: load defaults (platform-aware), then overlay
- * any saved customisations from sdmc:/3ds/forsaken/controls.cfg.
+ * any saved customisations from the main settings (an old
+ * sdmc:/3ds/forsaken/controls.cfg is carried over once).
  * Safe to call multiple times. Pass is_n3ds = result of
  * APT_CheckNew3DS so OG gets the SELECT-as-nitro fallback. */
 void controls_3ds_init(bool is_n3ds);
 
-/* Save current bindings to sdmc:/3ds/forsaken/controls.cfg. */
+/* Save current bindings to the main settings. */
 void controls_3ds_save(void);
 
 /* Restore the platform-default bindings (OG vs N3DS aware). Used by the
