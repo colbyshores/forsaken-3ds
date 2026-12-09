@@ -585,7 +585,8 @@ void PolyPool::init_tpages()
 {
 	u_int16_t	i;
 
-	for( i = 0; i < MAXTPAGESPERTLOAD; i++ )
+	/* one more than the pages: the list of polys without a page */
+	for( i = 0; i <= MAXTPAGESPERTLOAD; i++ )
 	{
 		PolyTPages[ i ].FirstPoly = INDEX_NONE;
 	}
