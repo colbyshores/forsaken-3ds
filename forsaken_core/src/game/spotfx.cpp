@@ -611,7 +611,7 @@ void SpotFXPool::setup()
 		SpotFX[ i ].NextUsed = nullptr;
 		SpotFX[ i ].PrevUsed = nullptr;
 		SpotFX[ i ].NextFree = &SpotFX[ i + 1 ];
-		SpotFX[ i ].PrevFree = &SpotFX[ i - 1 ];
+		SpotFX[ i ].PrevFree = ( i > 0 ) ? &SpotFX[ i - 1 ] : nullptr;
 		SpotFX[ i ].NextInGroup = nullptr;
 		SpotFX[ i ].PrevInGroup = nullptr;
 		SpotFX[ i ].Index = i;

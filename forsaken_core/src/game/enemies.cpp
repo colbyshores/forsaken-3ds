@@ -4096,7 +4096,7 @@ void EnemyPool::init()
 		Enemies[ i ].NextUsed = nullptr;
 		Enemies[ i ].PrevUsed = nullptr;
 		Enemies[ i ].NextFree = &Enemies[ i + 1 ];
-		Enemies[ i ].PrevFree = &Enemies[ i - 1 ];
+		Enemies[ i ].PrevFree = ( i > 0 ) ? &Enemies[ i - 1 ] : nullptr;
 
 		Enemies[ i ].NextInGroup = nullptr;
 		Enemies[ i ].PrevInGroup = nullptr;
