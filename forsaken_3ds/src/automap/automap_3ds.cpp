@@ -19,6 +19,11 @@
  * at most once (automap_free_gpu_data clears the pointer); loading a new
  * level releases a map still held first.
  *
+ * Map or HUD. The bottom screen starts as the HUD with its MAP tab, and the
+ * map is not drawn until the player asks for it. MAP and HUD store the choice
+ * as ShowMap in the main settings (configs/main.txt, on the SD card), which
+ * each level load reads.
+ *
  * View. Everything here is local to the console: orbit yaw / pitch, zoom
  * (world units per logical pixel), the touch owner, and whether the bottom
  * screen shows the map or the HUD. A different level resets the orbit and
@@ -71,6 +76,7 @@
 #include "math/new3d.h"
 #include "rendering/render.h"
 #include "rendering/text.h"
+#include "scripting/lua_config.h"
 #include "ui/title.h"
 #include "util/platform.h"
 #include "util/util.h"
@@ -93,6 +99,8 @@ constexpr float CLIP_SPAN = 1.25F;			/* fade spans of view depth drawn at all (n
 constexpr u64 REPEAT_DELAY_MS = 400;
 constexpr u64 REPEAT_MS = 110;
 constexpr long MAX_AMAP_BYTES = 4 * 1024 * 1024;
+/* The setting holding the player's choice of map or HUD on the bottom screen. */
+constexpr char SHOW_MAP_KEY[] = "ShowMap";
 
 constexpr float MAP_CX = AUTOMAP_W * 0.5F;
 constexpr float MAP_CY = ( AUTOMAP_MAP_TOP + AUTOMAP_MAP_BOTTOM ) * 0.5F;
@@ -173,6 +181,7 @@ class Automap {
 	void cull( AutomapFrame &fr, const float r[ 3 ], const float u[ 3 ], const float f[ 3 ], bool depth_limited ) const;
 	void update_lod();
 	void press( Button b );
+	void choose( bool show );
 	static const ButtonDef *button_def( Button b );
 	void zoom( float factor );
 	bool button_visible( Button b ) const;
@@ -192,7 +201,7 @@ class Automap {
 	/* each group's bounds in world units: centre xyz, half extent xyz */
 	float box[ amap::MAX_GROUPS ][ 6 ] = {};
 
-	bool map_mode = true;
+	bool map_mode = false;			/* off until the player turns it on */
 	float yaw = DEFAULT_YAW;
 	float pitch = DEFAULT_PITCH;
 	float upp = 8.0F;
@@ -270,6 +279,7 @@ void Automap::read_title( int level )
 
 void Automap::load( int level )
 {
+	map_mode = config_get_bool( SHOW_MAP_KEY, false ) != 0;
 	/* A map still held belongs to an earlier level: release it through the
 	 * level-cache boundary, which waits for the GPU first. */
 	if( file )
@@ -568,6 +578,15 @@ bool Automap::button_visible( Button b ) const
 	return true;
 }
 
+/* Saved as the button is pressed, so the choice survives however the game is
+ * closed. */
+void Automap::choose( bool show )
+{
+	map_mode = show;
+	config_set_bool( SHOW_MAP_KEY, show );
+	config_save();
+}
+
 const ButtonDef *Automap::button_def( Button b )
 {
 	if( b == Button::Map )
@@ -585,11 +604,11 @@ void Automap::press( Button b )
 	switch( b )
 	{
 	case Button::Hud:
-		map_mode = false;
+		choose( false );
 		break;
 	case Button::Map:
 		if( available )
-			map_mode = true;
+			choose( true );
 		break;
 	case Button::Center:
 		yaw = DEFAULT_YAW;
