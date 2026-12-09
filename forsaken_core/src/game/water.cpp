@@ -178,8 +178,11 @@ bool WaterSurfaces::load()
 	memset(FirstWaterObject, 0, NumOfWaterObjects * sizeof(WATEROBJECT));
 
 	WO = FirstWaterObject;
-	WO->Group = 0;
-	WO->AnimOncePerFrame = 0;
+	if( NumOfWaterObjects )
+	{
+		WO->Group = 0;
+		WO->AnimOncePerFrame = 0;
+	}
 	for( i = 0 ; i < NumOfWaterObjects ; i++ )
 	{
 		WO->Status = WaterStatus::Static;
