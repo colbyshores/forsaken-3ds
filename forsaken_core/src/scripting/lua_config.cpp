@@ -44,9 +44,20 @@ int config_save( void )
 #else
 	lua_pushstring(L1, "main");
 #endif
-	err = lua_pcall(L1, 1, 0, 0);
+	/* one result: the Lua config_save says whether the file was written */
+	err = lua_pcall(L1, 1, 1, 0);
 	if (err)
-		Msg("error lua init: %s\n", lua_tostring(L1, -1));
+	{
+		Msg("config save failed: %s\n", lua_tostring(L1, -1));
+		lua_pop(L1, 1);		/* the error message */
+		return err;
+	}
+	err = lua_toboolean(L1, -1) ? 0 : 1;
+	lua_pop(L1, 1);			/* the result, so the stack is as it was */
+	if (err)
+		/* the file was not written (the SD card write failed): the caller
+		 * has to know, or it acts as if the settings are on the card */
+		Msg("config save: the file was not written\n");
 	return err;
 }
 

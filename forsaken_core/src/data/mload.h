@@ -253,7 +253,7 @@ extern FILE *SaveTextureAnimations( FILE *f );
 /* Defined in mload.cpp; shared with the modules that use it. */
 extern float SoundInfo[ MAXGROUPS ][ MAXGROUPS ];
 void FixUV( TRIANGLE *Tri, LVERTEX *Vert, u_int16_t Tpage, LVERTEX *Orig_Vert );
-void FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert );
+void FixUV_Anim( POLYANIM *PolyAnim, LVERTEX *Vert, LVERTEX *Orig_Vert, int NumVerts );
 void InitSoundInfo( MLOADHEADER * Mloadheader );
 extern u_int16_t num_start_positions;
 extern GAMESTARTPOS StartPositions[ MAXSTARTPOSITIONS ];

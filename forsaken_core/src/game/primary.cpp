@@ -156,7 +156,9 @@ int8_t PrimaryToFireLookup[ MAXPRIMARYWEAPONS ] = {
 };
 
 
-PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
+/* Unsized on purpose: the static_assert below is then a real check, and a
+ * missing row is a compile error instead of a silent zero-fill. */
+PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[] = {
 
 /*===================================================================
 	Weapon 0, Pulsar
@@ -676,6 +678,12 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 	},
 #endif
 };
+
+/* One row per primary weapon: every index into this table is bounded by
+ * TOTALPRIMARYWEAPONS (the ships' weapons, the +1, the enemy weapons), so
+ * a row count that drifted from it means a weapon reads another's data. */
+static_assert( sizeof( PrimaryWeaponAttribs ) == TOTALPRIMARYWEAPONS * sizeof( PrimaryWeaponAttribs[0] ),
+	"PrimaryWeaponAttribs must hold exactly TOTALPRIMARYWEAPONS rows" );
 
 /*===================================================================
 	Procedure	:	Set up And Init all PrimBulls
@@ -3097,6 +3105,7 @@ static void ManmechLightningSpend( u_int16_t i )
 	GUNOBJECT	*	GunPtr;
 	FIREPOS		*	FirePosPnt;
 	PVSPOTFX	*	SpotFXPtr;
+	u_int16_t			NumSpotFX;
 
 	switch( PrimBulls[i].Weapon )
 	{
@@ -3170,13 +3179,15 @@ static void ManmechLightningSpend( u_int16_t i )
 			if( ModelNames[ Models[ PrimBulls[i].Owner ].ModelNum ].DoIMorph )
 			{
 				SpotFXPtr = MxaModelHeaders[ Models[ PrimBulls[i].Owner ].ModelNum ].SpotFX;
+				NumSpotFX = MxaModelHeaders[ Models[ PrimBulls[i].Owner ].ModelNum ].NumSpotFX;
 			}
 			else
 			{
 				SpotFXPtr = ModelHeaders[ Models[ PrimBulls[i].Owner ].ModelNum ].SpotFX;
+				NumSpotFX = ModelHeaders[ Models[ PrimBulls[i].Owner ].ModelNum ].NumSpotFX;
 			}
 
-			if( SpotFXPtr )
+			if( SpotFXPtr && PrimBulls[i].SpotFX >= 0 && (u_int16_t)PrimBulls[i].SpotFX < NumSpotFX )
 			{
 				SpotFXPtr += PrimBulls[i].SpotFX;
 
@@ -6150,6 +6161,7 @@ void PrimaryWeapons::create_laser_pulse( u_int16_t i, float Distance, VECTOR * D
 	u_int16_t	Range;
 	GUNOBJECT * GunPtr;		// the first gun...
 	PVSPOTFX * SpotFXPtr;
+	u_int16_t NumSpotFX;
 	QUAT	TempQuat;
 	MATRIX	TempMat;
 
@@ -6178,13 +6190,18 @@ void PrimaryWeapons::create_laser_pulse( u_int16_t i, float Distance, VECTOR * D
 		if( ModelNames[ Models[ PrimBulls[ i ].Owner ].ModelNum ].DoIMorph )
 		{
 			SpotFXPtr = ( MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 		else
 		{
 			SpotFXPtr = ( ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 
-		if( SpotFXPtr )
+		/* the index is a spot of the shooter's model: an owner slot reused
+		 * for a model with fewer spots (or a damaged index) would read
+		 * past the SpotFX array, which is NumSpotFX entries long */
+		if( SpotFXPtr && PrimBulls[i].SpotFX >= 0 && (u_int16_t)PrimBulls[i].SpotFX < NumSpotFX )
 		{
 			SpotFXPtr += PrimBulls[i].SpotFX;
 
@@ -6327,6 +6344,7 @@ void PrimaryWeapons::create_nme_laser_pulse( u_int16_t i, float Distance, VECTOR
 	u_int16_t	Range;
 	GUNOBJECT * GunPtr;		// the first gun...
 	PVSPOTFX * SpotFXPtr;
+	u_int16_t NumSpotFX;
 	QUAT	TempQuat;
 	MATRIX	TempMat;
 
@@ -6355,13 +6373,18 @@ void PrimaryWeapons::create_nme_laser_pulse( u_int16_t i, float Distance, VECTOR
 		if( ModelNames[ Models[ PrimBulls[ i ].Owner ].ModelNum ].DoIMorph )
 		{
 			SpotFXPtr = ( MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 		else
 		{
 			SpotFXPtr = ( ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 
-		if( SpotFXPtr )
+		/* the index is a spot of the shooter's model: an owner slot reused
+		 * for a model with fewer spots (or a damaged index) would read
+		 * past the SpotFX array, which is NumSpotFX entries long */
+		if( SpotFXPtr && PrimBulls[i].SpotFX >= 0 && (u_int16_t)PrimBulls[i].SpotFX < NumSpotFX )
 		{
 			SpotFXPtr += PrimBulls[i].SpotFX;
 
@@ -6500,6 +6523,7 @@ void PrimaryWeapons::create_nme_power_laser_pulse( u_int16_t i, float Distance, 
 	VECTOR	UpVector;
 	GUNOBJECT * GunPtr;		// the first gun...
 	PVSPOTFX * SpotFXPtr;
+	u_int16_t NumSpotFX;
 	QUAT	TempQuat;
 	MATRIX	TempMat;
 	VECTOR	EndPos;
@@ -6529,13 +6553,18 @@ void PrimaryWeapons::create_nme_power_laser_pulse( u_int16_t i, float Distance, 
 		if( ModelNames[ Models[ PrimBulls[ i ].Owner ].ModelNum ].DoIMorph )
 		{
 			SpotFXPtr = ( MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 		else
 		{
 			SpotFXPtr = ( ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 
-		if( SpotFXPtr )
+		/* the index is a spot of the shooter's model: an owner slot reused
+		 * for a model with fewer spots (or a damaged index) would read
+		 * past the SpotFX array, which is NumSpotFX entries long */
+		if( SpotFXPtr && PrimBulls[i].SpotFX >= 0 && (u_int16_t)PrimBulls[i].SpotFX < NumSpotFX )
 		{
 			SpotFXPtr += PrimBulls[i].SpotFX;
 
@@ -6649,6 +6678,7 @@ void CreateNmeLightningPulse( u_int16_t i, float Distance, VECTOR * Dir, u_int16
 	u_int16_t	Range;
 	GUNOBJECT * GunPtr;		// the first gun...
 	PVSPOTFX * SpotFXPtr;
+	u_int16_t NumSpotFX;
 	QUAT	TempQuat;
 	MATRIX	TempMat;
 
@@ -6684,13 +6714,18 @@ void CreateNmeLightningPulse( u_int16_t i, float Distance, VECTOR * Dir, u_int16
 		if( ModelNames[ Models[ PrimBulls[ i ].Owner ].ModelNum ].DoIMorph )
 		{
 			SpotFXPtr = ( MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = MxaModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 		else
 		{
 			SpotFXPtr = ( ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].SpotFX );
+			NumSpotFX = ModelHeaders[ Models[ PrimBulls[ i ].Owner ].ModelNum ].NumSpotFX;
 		}
 
-		if( SpotFXPtr )
+		/* the index is a spot of the shooter's model: an owner slot reused
+		 * for a model with fewer spots (or a damaged index) would read
+		 * past the SpotFX array, which is NumSpotFX entries long */
+		if( SpotFXPtr && PrimBulls[i].SpotFX >= 0 && (u_int16_t)PrimBulls[i].SpotFX < NumSpotFX )
 		{
 			SpotFXPtr += PrimBulls[i].SpotFX;
 

@@ -415,7 +415,7 @@ constexpr int MX_VERSION_NUMBER = 2;
 							TanimUV++;
 						}
 
-						FixUV_Anim( PolyAnim, LVert, Mxloadheader->Group[group].originalVerts[mesh] );
+						FixUV_Anim( PolyAnim, LVert, Mxloadheader->Group[group].originalVerts[mesh], Mxloadheader->Group[group].num_verts_per_mesh[mesh] );
 
 						PolyAnim++;
 					}

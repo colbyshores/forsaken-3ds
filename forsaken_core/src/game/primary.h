@@ -325,8 +325,11 @@ int8_t ConvPrimToNormWeapon( int8_t Primary );
 void TogglePrimaryWeapons( int8_t Primary );
 void KillPrimBullsByOwner(  u_int16_t OwnerType, u_int16_t Owner );
 
-/* Defined in primary.cpp; shared with the modules that use it. */
-extern PRIMARYWEAPONATTRIB PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ];
+/* Defined in primary.cpp; shared with the modules that use it. Unsized so
+ * the definition's row count comes from its initializer, which the
+ * static_assert in primary.cpp then checks against TOTALPRIMARYWEAPONS:
+ * with a bounded declaration here the assert could never see a short table. */
+extern PRIMARYWEAPONATTRIB PrimaryWeaponAttribs[];
 extern PRIMARYWEAPONBULLET PrimBulls[ MAXPRIMARYWEAPONBULLETS ];
 extern float NmeDamageModifier;
 extern int32_t ColPerspective;

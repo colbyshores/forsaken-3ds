@@ -205,6 +205,33 @@ int main( void )
 	/* the wrong types do occur in the table above, and only those changed */
 	CHECK( old_errors > 0 && old_errors == new_defaults, "old errors %d, new defaults %d", old_errors, new_defaults );
 
+	/* config_save passes on what the Lua config_save says: 0 only when the
+	 * file was written. The Lua side is scripts/config.lua (covered by
+	 * test_config_lua); here it is stubbed to give each answer. */
+	static const struct { const char *body; int want; } saves[] = {
+		{ "return true", 0 },			/* the file was written */
+		{ "return false", 1 },			/* the write failed */
+		{ "", 1 },					/* says nothing: not a written file */
+		{ "error('disk gone')", -1 },	/* a Lua error: non-zero */
+	};
+	for( const auto &s : saves )
+	{
+		char chunk[ 128 ];
+		snprintf( chunk, sizeof( chunk ), "config_save = function(name) %s end", s.body );
+		if( luaL_dostring( L1, chunk ) )
+		{
+			printf( "FAIL: %s: %s\n", chunk, lua_tostring( L1, -1 ) );
+			failures++;
+			lua_pop( L1, 1 );
+			continue;
+		}
+		int got = config_save();
+		CHECK( s.want < 0 ? got != 0 : got == s.want, "config_save %s: got %d, want %d",
+			s.body[0] ? s.body : "(no return)", got, s.want );
+		CHECK( lua_gettop( L1 ) == stack_top, "config_save %s: left the stack at %d, not %d",
+			s.body[0] ? s.body : "(no return)", lua_gettop( L1 ), stack_top );
+	}
+
 	lua_close( L1 );
 	if( failures )
 	{

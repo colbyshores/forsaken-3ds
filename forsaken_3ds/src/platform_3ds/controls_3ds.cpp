@@ -9,16 +9,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "platform_3ds/controls_3ds.h"
 #include "input/input.h"
 #include "ui/title.h"
 #include "rendering/text.h"
 #include "data/config.h"
+#include "scripting/lua_config.h"
 
-#define CFG_DIR  "sdmc:/3ds/forsaken"
+/* The file the bindings were kept in before they joined the main settings;
+ * read once to carry them over, then set aside as controls.cfg.old. */
 #define CFG_PATH "sdmc:/3ds/forsaken/controls.cfg"
+
+/* The bindings in the main settings (configs/main.txt, on the SD card): an
+ * action's key is its name behind KEY_PREFIX, its value a button name. */
+constexpr char KEY_PREFIX[] = "Ctl3ds_";
+constexpr char KEY_SAVED[]  = "Ctl3dsSaved";			/* set once the bindings are in the settings */
+constexpr char KEY_SWAP[]   = "Ctl3dsSwapSticks";
+constexpr char KEY_INVERT[] = "Ctl3dsInvertLookPitch";	/* "0" or "1"; absent = the pilot's own flag */
 
 namespace {
 
@@ -61,7 +69,8 @@ u32 button_mask_from_name(const char *name)
 }
 
 /* Stable text keys for each action. Used as the LHS of every line
- * in controls.cfg. Order MUST match controls_action_t. */
+ * in the settings (behind KEY_PREFIX) and in an old controls.cfg. Order MUST
+ * match controls_action_t. */
 const char * const k_action_names[CTRL_NUM_ACTIONS] = {
 	"fire_primary",
 	"fire_secondary",
@@ -102,11 +111,12 @@ const char * const k_action_labels[CTRL_NUM_ACTIONS] = {
 };
 
 /* The bindings in use (one instance, g_buttons), loaded from and saved to
- * CFG_PATH, and the platform whose defaults "Reset to Default" restores. */
+ * the main settings, and the platform whose defaults "Reset to Default"
+ * restores. */
 class ButtonMap {
 	public:
 	void init(bool is_n3ds);
-	void save() const;
+	bool save() const;
 	void reset_defaults() { apply_defaults(defaults_is_n3ds); }
 
 	u32  button(int action) const { return controls.button[action]; }
@@ -118,6 +128,8 @@ class ButtonMap {
 	private:
 	void apply_defaults(bool is_n3ds);
 	void parse_line(char *line);
+	void load_settings();
+	static void action_key(int action, char *key, size_t n);
 
 	controls_3ds_t controls = {};
 	bool defaults_is_n3ds = false;	/* platform captured at init */
@@ -194,6 +206,28 @@ void ButtonMap::parse_line(char *line)
 	else if (strcasecmp(key, "invert_look_pitch") == 0) look_pitch_parse(val, &controls.invert_look_pitch);
 }
 
+void ButtonMap::action_key(int action, char *key, size_t n)
+{
+	snprintf(key, n, "%s%s", KEY_PREFIX, k_action_names[action]);
+}
+
+void ButtonMap::load_settings()
+{
+	char key[48];
+	char val[32];
+
+	for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
+		action_key(i, key, sizeof(key));
+		config_get_strncpy(val, sizeof(val), key, "");
+		if (val[0]) controls.button[i] = button_mask_from_name(val);
+	}
+	/* read as int: a damaged "0" must not become true (Lua booleans are truthy). */
+	controls.swap_sticks = config_get_int(KEY_SWAP, 0) ? 1 : 0;
+	config_get_strncpy(val, sizeof(val), KEY_INVERT, "");
+	/* A malformed value leaves Legacy in place. */
+	if (val[0]) look_pitch_parse(val, &controls.invert_look_pitch);
+}
+
 void ButtonMap::init(bool is_n3ds)
 {
 	FILE *f;
@@ -201,36 +235,72 @@ void ButtonMap::init(bool is_n3ds)
 
 	defaults_is_n3ds = is_n3ds;
 	apply_defaults(is_n3ds);
-	/* No invert_look_pitch line (a file from before the option, or no
-	 * file) keeps the pilot's own look-pitch direction. */
+	/* No invert_look_pitch setting (none saved yet) keeps the pilot's own
+	 * look-pitch direction. */
 	controls.invert_look_pitch = LookPitchInvert::Legacy;
 
+	/* read as int: a damaged "0" must not count as saved. */
+	if (config_get_int(KEY_SAVED, 0) == 1) {
+		load_settings();
+		return;
+	}
+
+	/* Not in the settings yet: carry over what controls.cfg held, if the
+	 * file exists, and set it aside once the settings have it. */
 	f = fopen(CFG_PATH, "r");
-	if (!f) return;  /* no save → defaults persist */
+	if (!f) return;  /* nothing saved → defaults persist */
 	while (fgets(line, sizeof(line), f))
 		parse_line(line);
 	fclose(f);
+	if (save()) {
+		remove(CFG_PATH ".old");
+		rename(CFG_PATH, CFG_PATH ".old");
+	}
 }
 
-void ButtonMap::save() const
+/* Returns false if the settings file could not be written. */
+bool ButtonMap::save() const
 {
-	FILE *f;
-	size_t i;
+	char key[48];
+	char val[8];
+	/* what every key this save touches held before: a write that failed has
+	 * to leave the table as it was, so a later save of something else
+	 * cannot write settings that never reached the card (and a later
+	 * init() reads the settings that are really on the card, retrying the
+	 * migration from controls.cfg instead of skipping it). */
+	char was_button[CTRL_NUM_ACTIONS][32];
+	char was_invert[32];
+	config_get_strncpy(was_invert, sizeof(was_invert), KEY_INVERT, "");
+	const bool was_saved = config_get_int(KEY_SAVED, 0) == 1;
+	const int was_swap = config_get_int(KEY_SWAP, 0);
 
-	mkdir(CFG_DIR, 0777);  /* harmless if already exists */
-	f = fopen(CFG_PATH, "w");
-	if (!f) return;
-
-	fprintf(f, "# forsaken 3ds controls — edit by hand or use the in-game menu.\n");
-	for (i = 0; i < CTRL_NUM_ACTIONS; i++) {
-		fprintf(f, "%s=%s\n", k_action_names[i], button_name(controls.button[i]));
+	for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
+		action_key(i, key, sizeof(key));
+		config_get_strncpy(was_button[i], sizeof(was_button[i]), key, "");
+		config_set_str(key, button_name(controls.button[i]));
 	}
-	fprintf(f, "swap_sticks=%d\n", controls.swap_sticks);
+	config_set_bool(KEY_SWAP, controls.swap_sticks != 0);
 	/* Only a choice the player made: Legacy stays unwritten, so the look
 	 * pitch keeps following the pilot's flag. */
-	if (controls.invert_look_pitch != LookPitchInvert::Legacy)
-		fprintf(f, "invert_look_pitch=%d\n", (int)controls.invert_look_pitch);
-	fclose(f);
+	if (controls.invert_look_pitch != LookPitchInvert::Legacy) {
+		snprintf(val, sizeof(val), "%d", (int)controls.invert_look_pitch);
+		config_set_str(KEY_INVERT, val);
+	}
+	config_set_bool(KEY_SAVED, true);
+	if (config_save() != 0) {
+		/* the file was not written: put every key back, so nothing acts on
+		 * settings that are not on the card */
+		for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
+			action_key(i, key, sizeof(key));
+			config_set_str(key, was_button[i]);
+		}
+		config_set_bool(KEY_SWAP, was_swap != 0);
+		if (controls.invert_look_pitch != LookPitchInvert::Legacy)
+			config_set_str(KEY_INVERT, was_invert);
+		config_set_bool(KEY_SAVED, was_saved);
+		return false;
+	}
+	return true;
 }
 
 ButtonMap g_buttons;
@@ -254,8 +324,8 @@ ButtonMap g_buttons;
  * ROW_AIM_ASSIST adjusts Config.aim_assist_strength (0.00..1.00, 0.05
  * steps); Save & Exit persists it via write_config. ROW_SWAP toggles Swap
  * Sticks (circle pad <-> C-stick roles). ROW_INVERT_PITCH toggles Invert
- * Look Pitch (LEFT = Off, RIGHT = On). The stick rows persist to
- * controls.cfg. */
+ * Look Pitch (LEFT = Off, RIGHT = On). The stick rows persist to the
+ * main settings. */
 constexpr int ROW_AIM_ASSIST   = CTRL_NUM_ACTIONS + 0;
 constexpr int ROW_SWAP         = CTRL_NUM_ACTIONS + 1;
 constexpr int ROW_INVERT_PITCH = CTRL_NUM_ACTIONS + 2;
@@ -317,6 +387,7 @@ class RemapMenu {
 	int  selected = 0;
 	int  scroll = 0;        /* first visible row (menu scrolls to fit) */
 	bool rebinding = false;
+	bool save_failed = false;  /* the last Save & Exit could not write */
 	controls_3ds_t backup = {};
 	float aim_assist_backup = 0.0F;
 };
@@ -389,6 +460,8 @@ void RemapMenu::render() const
 	y += 12;
 	if (rebinding) {
 		Print4x5Text("PRESS A BUTTON TO BIND", 20, y, FG_HL);
+	} else if (save_failed) {
+		Print4x5Text("COULD NOT WRITE SETTINGS", 20, y, FG_HL);
 	} else {
 		Print4x5Text("DPAD: SELECT  A: SET", 20, y, FG);
 	}
@@ -464,10 +537,17 @@ bool RemapMenu::handle_input(u32 kDown)
 	return true;
 }
 
-/* Save & Exit (row or START): write controls.cfg and the main config. */
+/* Save & Exit (row or START): write the bindings into the settings, and the
+ * pilot's config. A settings file that could not be written keeps the menu
+ * up and says so: the bindings would otherwise live only until the game
+ * closes, and the player would have no way to know. */
 void RemapMenu::save_and_close()
 {
-	g_buttons.save();
+	if (!g_buttons.save()) {
+		save_failed = true;
+		return;
+	}
+	save_failed = false;
 	if (player_config) write_config(player_config, biker_config);
 	menu_open = false;
 }
@@ -487,6 +567,7 @@ void RemapMenu::open()
 	selected = 0;
 	scroll = 0;
 	rebinding = false;
+	save_failed = false;
 	menu_open = true;
 }
 

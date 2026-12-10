@@ -132,7 +132,7 @@ void BGObjectState::init()
 		BGObjects[ i ].NextUsed = nullptr;
 		BGObjects[ i ].PrevUsed = nullptr;
 		BGObjects[ i ].NextFree = &BGObjects[ i + 1 ];
-		BGObjects[ i ].PrevFree = &BGObjects[ i - 1 ];
+		BGObjects[ i ].PrevFree = ( i > 0 ) ? &BGObjects[ i - 1 ] : nullptr;
 	}
 
 	BGObjects[ 0 ].PrevFree = nullptr;
