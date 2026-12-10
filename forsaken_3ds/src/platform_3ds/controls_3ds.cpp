@@ -221,7 +221,8 @@ void ButtonMap::load_settings()
 		config_get_strncpy(val, sizeof(val), key, "");
 		if (val[0]) controls.button[i] = button_mask_from_name(val);
 	}
-	controls.swap_sticks = config_get_bool(KEY_SWAP, 0) ? 1 : 0;
+	/* read as int: a damaged "0" must not become true (Lua booleans are truthy). */
+	controls.swap_sticks = config_get_int(KEY_SWAP, 0) ? 1 : 0;
 	config_get_strncpy(val, sizeof(val), KEY_INVERT, "");
 	/* A malformed value leaves Legacy in place. */
 	if (val[0]) look_pitch_parse(val, &controls.invert_look_pitch);
@@ -238,7 +239,8 @@ void ButtonMap::init(bool is_n3ds)
 	 * look-pitch direction. */
 	controls.invert_look_pitch = LookPitchInvert::Legacy;
 
-	if (config_get_bool(KEY_SAVED, 0)) {
+	/* read as int: a damaged "0" must not count as saved. */
+	if (config_get_int(KEY_SAVED, 0) == 1) {
 		load_settings();
 		return;
 	}
@@ -261,9 +263,20 @@ bool ButtonMap::save() const
 {
 	char key[48];
 	char val[8];
+	/* what every key this save touches held before: a write that failed has
+	 * to leave the table as it was, so a later save of something else
+	 * cannot write settings that never reached the card (and a later
+	 * init() reads the settings that are really on the card, retrying the
+	 * migration from controls.cfg instead of skipping it). */
+	char was_button[CTRL_NUM_ACTIONS][32];
+	char was_invert[32];
+	config_get_strncpy(was_invert, sizeof(was_invert), KEY_INVERT, "");
+	const bool was_saved = config_get_int(KEY_SAVED, 0) == 1;
+	const int was_swap = config_get_int(KEY_SWAP, 0);
 
 	for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
 		action_key(i, key, sizeof(key));
+		config_get_strncpy(was_button[i], sizeof(was_button[i]), key, "");
 		config_set_str(key, button_name(controls.button[i]));
 	}
 	config_set_bool(KEY_SWAP, controls.swap_sticks != 0);
@@ -274,7 +287,20 @@ bool ButtonMap::save() const
 		config_set_str(KEY_INVERT, val);
 	}
 	config_set_bool(KEY_SAVED, true);
-	return config_save() == 0;
+	if (config_save() != 0) {
+		/* the file was not written: put every key back, so nothing acts on
+		 * settings that are not on the card */
+		for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
+			action_key(i, key, sizeof(key));
+			config_set_str(key, was_button[i]);
+		}
+		config_set_bool(KEY_SWAP, was_swap != 0);
+		if (controls.invert_look_pitch != LookPitchInvert::Legacy)
+			config_set_str(KEY_INVERT, was_invert);
+		config_set_bool(KEY_SAVED, was_saved);
+		return false;
+	}
+	return true;
 }
 
 ButtonMap g_buttons;
@@ -361,6 +387,7 @@ class RemapMenu {
 	int  selected = 0;
 	int  scroll = 0;        /* first visible row (menu scrolls to fit) */
 	bool rebinding = false;
+	bool save_failed = false;  /* the last Save & Exit could not write */
 	controls_3ds_t backup = {};
 	float aim_assist_backup = 0.0F;
 };
@@ -433,6 +460,8 @@ void RemapMenu::render() const
 	y += 12;
 	if (rebinding) {
 		Print4x5Text("PRESS A BUTTON TO BIND", 20, y, FG_HL);
+	} else if (save_failed) {
+		Print4x5Text("COULD NOT WRITE SETTINGS", 20, y, FG_HL);
 	} else {
 		Print4x5Text("DPAD: SELECT  A: SET", 20, y, FG);
 	}
@@ -509,10 +538,16 @@ bool RemapMenu::handle_input(u32 kDown)
 }
 
 /* Save & Exit (row or START): write the bindings into the settings, and the
- * pilot's config. */
+ * pilot's config. A settings file that could not be written keeps the menu
+ * up and says so: the bindings would otherwise live only until the game
+ * closes, and the player would have no way to know. */
 void RemapMenu::save_and_close()
 {
-	g_buttons.save();
+	if (!g_buttons.save()) {
+		save_failed = true;
+		return;
+	}
+	save_failed = false;
 	if (player_config) write_config(player_config, biker_config);
 	menu_open = false;
 }
@@ -532,6 +567,7 @@ void RemapMenu::open()
 	selected = 0;
 	scroll = 0;
 	rebinding = false;
+	save_failed = false;
 	menu_open = true;
 }
 

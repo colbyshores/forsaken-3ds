@@ -2620,7 +2620,9 @@ FILE * FmPolyPool::restore( FILE * fp )
 		 * in use of that page, once each, linked back as they link forward,
 		 * and a poly in use in no chain has no links. The extra list for
 		 * polys without a page starts empty like the others (init_tpages),
-		 * and is walked below. */
+		 * but a save from a build before that reset carries the head it had
+		 * then, which pointed at a poly of an earlier level: its walk only
+		 * has to end, so it is not checked against the polys in use. */
 		for( TPage = 0; TPage < MAXTPAGESPERTLOAD; TPage++ )
 		{
 			Newer = INDEX_NONE;

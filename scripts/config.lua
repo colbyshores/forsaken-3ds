@@ -94,15 +94,22 @@ local function config_text()
 	return table.concat(lines)
 end
 
+-- Saves the config table. Returns true when the file was written, false
+-- when it was not (the SD card write failed, or the file could not be
+-- opened): the caller has to be able to tell a written file from a lost
+-- one, or it will act as if the settings are on the card when they are not.
 function config_save(name)
 	local path = config_path(name)
 	if user_file_write then
-		user_file_write(path, config_text())
-		return
+		return user_file_write(path, config_text())
 	end
 	local f = io.open(path, 'wb')
-	if not f then return end
-	f:write(config_text())
-	f:close()
+	if not f then return false end
+	local ok = f:write(config_text())
+	-- the buffered bytes only reach the file on close: a write that fails
+	-- (a full disk) can surface there rather than in write
+	local closed = f:close()
+	if not ok or not closed then return false end
+	return true
 end
 

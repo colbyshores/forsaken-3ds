@@ -61,12 +61,16 @@ check(new.PlayerName == 'Bob "B"' and new.Invert3D == true and new.Gamma == 70, 
 -- save: the same bytes as the old code
 config = { Gamma = 70, Invert3D = true, PlayerName = 'Bob "B"', SfxVolume = 12,
 	WallDetail = false, MaxMessageTime = 5.5, HostAddress = "", TrackerPort = 47624 }
-config_save("main")
+local saved = config_save("main")
+check(saved == true, "PC save: true when the file was written")
 local new_bytes = read("configs/main.txt")
 old_config_save("main")
 local old_bytes = read("configs/main.txt")
 check(new_bytes == old_bytes, "PC save: same bytes as before")
 check(not exists("card/configs/main.txt"), "PC save: nothing on the card")
+
+-- a file that cannot be opened says so (the folder does not exist)
+check(config_save("no/such/dir/main") == false, "PC save: false when the file cannot be opened")
 
 -- numbers with no Lua literal (NaN, infinities) are left out of the file,
 -- which then loads back; the old save wrote them and its file did not load
@@ -174,5 +178,14 @@ config = {}
 config_load("main")
 check(config.Invert3D == true and config.WallDetail == false and config.MaxMessageTime == 5.5,
 	"3DS: saved settings load back")
+
+-- a card write that fails says so and leaves the card copy as it was
+local card_before = read("card/configs/main.txt")
+local real_write = user_file_write
+user_file_write = function(path, text) return false end
+config = { Gamma = 99 }
+check(config_save("main") == false, "3DS save: false when the card write fails")
+check(read("card/configs/main.txt") == card_before, "3DS save: a failed write leaves the card copy alone")
+user_file_write = real_write
 
 return failures

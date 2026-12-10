@@ -1322,8 +1322,10 @@ FILE * PolyPool::restore( FILE * fp )
 		/* The texture page chains are walked to draw. Each page's holds polys
 		 * in use of that page, once each, linked back as they link forward,
 		 * and a poly in use in no chain has no links. The extra list for
-		 * polys without a page is never reset (init_tpages), so its head can
-		 * point anywhere; its walk only has to end. */
+		 * polys without a page starts empty like the others (init_tpages),
+		 * but a save from a build before that reset carries the head it had
+		 * then, which pointed at a poly of an earlier level: its walk only
+		 * has to end, so it is not checked against the polys in use. */
 		for( TPage = 0; TPage < MAXTPAGESPERTLOAD; TPage++ )
 		{
 			Newer = INDEX_NONE;

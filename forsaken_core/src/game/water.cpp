@@ -158,24 +158,27 @@ bool WaterSurfaces::load()
 	}
 
 
-	FirstWaterObject = (WATEROBJECT*) malloc( NumOfWaterObjects * sizeof(WATEROBJECT) );
-	if( !FirstWaterObject )
+	if( NumOfWaterObjects )
 	{
-		Msg( "Water Load : Unable to allocate buffer" );
-		return( false );
-	}
+		FirstWaterObject = (WATEROBJECT*) malloc( NumOfWaterObjects * sizeof(WATEROBJECT) );
+		if( !FirstWaterObject )
+		{
+			Msg( "Water Load : Unable to allocate buffer" );
+			return( false );
+		}
 
-	/* Bug fix: sizeof(FirstWaterObject) is sizeof(pointer) = 4 bytes,
-	 * not sizeof(WATEROBJECT). The original line zeroed only ~N×4 bytes
-	 * of the N×sizeof(WATEROBJECT) buffer, leaving each element's
-	 * embedded RENDEROBJECT (normalBuffer / indexBuffer /
-	 * numTextureGroups / textureGroups[]) full of malloc residue.
-	 * FSReleaseRenderObject then linearFree'd those garbage pointers
-	 * and iterated `for (i=0; i<numTextureGroups; i++)` with a garbage
-	 * count, hanging WaterRelease somewhere around the 20th level
-	 * transition (when the heap had accumulated enough residue for the
-	 * fields to read non-zero). */
-	memset(FirstWaterObject, 0, NumOfWaterObjects * sizeof(WATEROBJECT));
+		/* Bug fix: sizeof(FirstWaterObject) is sizeof(pointer) = 4 bytes,
+		 * not sizeof(WATEROBJECT). The original line zeroed only ~N×4 bytes
+		 * of the N×sizeof(WATEROBJECT) buffer, leaving each element's
+		 * embedded RENDEROBJECT (normalBuffer / indexBuffer /
+		 * numTextureGroups / textureGroups[]) full of malloc residue.
+		 * FSReleaseRenderObject then linearFree'd those garbage pointers
+		 * and iterated `for (i=0; i<numTextureGroups; i++)` with a garbage
+		 * count, hanging WaterRelease somewhere around the 20th level
+		 * transition (when the heap had accumulated enough residue for the
+		 * fields to read non-zero). */
+		memset(FirstWaterObject, 0, NumOfWaterObjects * sizeof(WATEROBJECT));
+	}
 
 	WO = FirstWaterObject;
 	if( NumOfWaterObjects )
