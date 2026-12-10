@@ -89,8 +89,10 @@ bool automap_holds_gpu_data( void );
 void automap_free_gpu_data( void );
 
 /* input_3ds.cpp: one frame of HID state. blocked: another overlay owns
- * input this frame (the controls remap menu, a game menu); the map drops
- * any touch it holds and ignores the stylus until it is lifted. */
+ * the stylus this frame (the controls remap menu, the text editor); the
+ * map drops any touch it holds and ignores the stylus until it is
+ * lifted. A game menu does not block it: the menu takes the buttons and
+ * the top screen, and the map stays usable behind a paused game. */
 void automap_handle_touch( u32 kDown, u32 kHeld, const touchPosition &touch, bool blocked );
 
 /* The chat slot of the toolbar (seam for the live chat editor,
