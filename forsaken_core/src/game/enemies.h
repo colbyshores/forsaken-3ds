@@ -340,6 +340,7 @@ enum
 	GUN_Manmech,			// 23 — Boss_Manmech arm: lightning straight at the target (KEX Gun_Manmech)
 	GUN_ManmechCannon,		// 24 — Boss_Manmech top cannon: Solaris missiles (KEX Gun_ManmechCannon)
 #endif
+	NUM_GUN_TYPES				/* count of gun types; keeps GunTypes[] honest */
 };
 
 

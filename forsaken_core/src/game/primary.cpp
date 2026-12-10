@@ -156,7 +156,9 @@ int8_t PrimaryToFireLookup[ MAXPRIMARYWEAPONS ] = {
 };
 
 
-PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
+/* Unsized on purpose: the static_assert below is then a real check, and a
+ * missing row is a compile error instead of a silent zero-fill. */
+PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[] = {
 
 /*===================================================================
 	Weapon 0, Pulsar
@@ -676,6 +678,12 @@ PRIMARYWEAPONATTRIB	PrimaryWeaponAttribs[ TOTALPRIMARYWEAPONS ] = {
 	},
 #endif
 };
+
+/* One row per primary weapon: every index into this table is bounded by
+ * TOTALPRIMARYWEAPONS (the ships' weapons, the +1, the enemy weapons), so
+ * a row count that drifted from it means a weapon reads another's data. */
+static_assert( sizeof( PrimaryWeaponAttribs ) == TOTALPRIMARYWEAPONS * sizeof( PrimaryWeaponAttribs[0] ),
+	"PrimaryWeaponAttribs must hold exactly TOTALPRIMARYWEAPONS rows" );
 
 /*===================================================================
 	Procedure	:	Set up And Init all PrimBulls

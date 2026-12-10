@@ -608,6 +608,11 @@ GUNTYPE	GunTypes[] = {
 
 };
 
+/* One row per GUN_ type: an enemy def naming a gun type the table lacks
+ * would index past its end. */
+static_assert( sizeof( GunTypes ) == NUM_GUN_TYPES * sizeof( GunTypes[0] ),
+	"GunTypes must hold exactly one row per GUN_ type" );
+
 //	bool	OnlyOnce = true;// Use this to display an enemy...
 
 ENEMY		Enemies[ MAXENEMIES ];
