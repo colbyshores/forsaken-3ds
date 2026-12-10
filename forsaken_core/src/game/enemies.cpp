@@ -5561,8 +5561,15 @@ bool EnemyPool::load()
 					{
 						Enemy->CompCollision = EnemyTypes[ EnemyType ].CompCollision;
 
+						/* Sample across the component animation, as compobjects.h
+						 * intends (100 samples over OverallTime). The slot was
+						 * just zeroed by the pool init and Object.OverallTime is
+						 * only stored below, so passing it here sampled once at
+						 * the bind pose - the box missed every key after time 0.
+						 * The local is the time LoadCompObj just reported for
+						 * this enemy; it is what the line below stores. */
 						GetCompObjBoundingBox( &MATRIX_Identity, &TempVector, Enemy->Object.Components, 1,
-											   Enemy->Object.OverallTime, &Enemy->Object.TopLeft, &Enemy->Object.BottomRight );
+											   OverallTime, &Enemy->Object.TopLeft, &Enemy->Object.BottomRight );
 
 						MaximizeBoundingBox( &Enemy->Object.TopLeft, &Enemy->Object.BottomRight );
 
