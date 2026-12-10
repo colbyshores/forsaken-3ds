@@ -2674,7 +2674,12 @@ void CountdownClock::save( FILE * fp )
 bool CountdownClock::restore( FILE * fp )
 {
 	/* hundredths of a second left; the digits are cut from it, and
-	 * StartCountDown takes its minutes as an int16_t */
+	 * StartCountDown takes its minutes as an int16_t. The range covers
+	 * everything the game can produce (the time-limit slider is 0..30
+	 * minutes, the level limit is int16 minutes, and the bomb-tag trigger
+	 * and the host's network time stay inside it): a saved time outside
+	 * the range is damage, and the save is refused like any other damaged
+	 * value. */
 	return save_read_bool( fp, CountDownOn ) &&
 		save_read_float( fp, Countdown_Float, 0.0F, 32767.0F * 6000.0F );
 }
