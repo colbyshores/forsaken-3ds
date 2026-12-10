@@ -239,8 +239,12 @@ bool HidPoller::poll()
 
 	/* Bottom-screen map: orbit / zoom / buttons on the touch screen. It
 	 * consumes only the stylus; buttons and sticks below still fly the
-	 * bike. A game menu owns input while it is up. */
-	automap_handle_touch(kDown, kHeld, touch, _3ds_is_menu_open() != 0);
+	 * bike. A game menu owns the buttons while it is up, but not the
+	 * stylus: the menu draws on the top screen and is driven by buttons,
+	 * so the map behind it stays usable while the game is paused. The
+	 * overlays that do need the stylus (the controls menu, the text
+	 * editor) took it above and never reach here. */
+	automap_handle_touch(kDown, kHeld, touch, false);
 
 	/* check for quit (Start + Select together) — N3DS only.
 		 * On OG 3DS, SELECT is the nitro button so this chord would
