@@ -4,7 +4,7 @@
  * closes back to SCAN when the player is lost. AI_UPDATEGUNS, called by most
  * modes, aims each GUNOBJECT at the target with look-ahead and fires it on
  * reload (single shots or bursts); it fires only while AI_ICANSEEPLAYER is
- * set, except for SPLINE and JUMP_AI enemies. A shot leaves along the gun's
+ * set, except for SPLINE enemies. A shot leaves along the gun's
  * forward; Remaster guns can instead fire straight at the target (AutoAim)
  * or along their FIREPOS direction (GunShotDir).
  */
