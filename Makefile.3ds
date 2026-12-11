@@ -590,6 +590,10 @@ endif
 
 # The makerom RSF is generated, not tracked: ProductCode and UniqueId come
 # from the canonical assets/titleid.cfg so no artifact can drift from it.
+# .SECONDARY keeps make from deleting it as an intermediate file when the
+# run exits (found 2026-12-11: the release built fine, then the RSF was
+# gone and a manual makerom re-run failed).
+.SECONDARY: $(RSF_FILE)
 $(RSF_FILE): $(RSF_TEMPLATE) $(TITLEID_CFG) | $(BUILD)
 	@mkdir -p $(BUILD)
 	sed -e 's/@PRODUCT_CODE@/$(PRODUCT_CODE)/' -e 's/@UNIQUE_ID@/$(UNIQUE_ID)/' $< > $@
