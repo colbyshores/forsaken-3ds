@@ -1,28 +1,24 @@
-# RSF for the HIMEM "use-at-your-own-risk" Forsaken 3DS CIA variant.
-#
-# This is the opt-in advanced build for OG 3DS users who want full
-# 512² textures and have a HOME menu that successfully grants the
-# `SystemMode: 96MB` allocation.
-#
-# Same source ELF as the unified forsaken.rsf — only the memory grant
-# request and UniqueId differ. The engine's __system_allocateHeaps
-# override (main_3ds.c) auto-detects the granted region size and picks
-# the right heap. The render_c3d.c texture loader auto-selects 512² vs
-# 256² based on the same signal.
-#
-# Failure mode if the menu rejects the HIMEM grant: HOME menu crashes
-# before our code runs (NULL pointer write in the menu process). User
-# uninstalls this CIA and falls back to the unified or LOMEM variant.
+# RSF for Forsaken 3DS — CIA build config consumed by makerom v0.18.4.
+# Adapted from the AtlanticBit/3DSHomebrewTemplate canonical template.
+# Notes:
+#   - `Logo: Nintendo` is the only valid value for homebrew (Logo allowed
+#     values are Nintendo/Licensed/Distributed/iQue/iQueForSystem; the
+#     "Homebrew" string we tried earlier is rejected).
+#   - 64-bit Dependency entries use the trailing `L` suffix.
+#   - $(APP_ROMFS) is substituted from the makerom -DAPP_ROMFS= argument.
+#   - This is a TEMPLATE. ProductCode and UniqueId are substituted from
+#     assets/titleid.cfg (the canonical Title ID) by the $(RSF_FILE) rule
+#     in Makefile.3ds; never hardcode identity values here.
 
 BasicInfo:
   Title                   : "Forsaken"
   CompanyCode             : "00"
-  ProductCode             : "CTR-P-FRSK"
+  ProductCode             : "@PRODUCT_CODE@"
   ContentType             : Application
   Logo                    : Nintendo
 
 TitleInfo:
-  UniqueId                : 0xff4be
+  UniqueId                : @UNIQUE_ID@
   Category                : Application
 
 CardInfo:
@@ -64,13 +60,15 @@ AccessControlInfo:
   ReleaseKernelMajor            : "02"
   ReleaseKernelMinor            : "33"
   MemoryType                    : Application
-  SystemMode                    : 96MB    # OG-HIMEM grant — DELIBERATE.
-                                          # This is the opt-in advanced build;
-                                          # the unified forsaken.rsf has this
-                                          # line removed to sidestep the grant
-                                          # entirely. OG users who can run
-                                          # HIMEM get 512² textures + 32+32 MB
-                                          # heap auto-detected by the runtime.
+  # SystemMode (OG-HIMEM 96MB) intentionally omitted. The HIMEM grant
+  # crashes some OG HOME menus (NULL pointer write in the menu process,
+  # before our code runs) — observed on multiple OG units across EUR
+  # and USA regions. Without the grant, OG runs in standard 64 MB
+  # Application mode. The unified CIA ships both hd_textures/ (512²,
+  # for N3DS) and hd_textures_lomem/ (256², for OG) packs in romfs;
+  # render_c3d.c picks the right one at runtime via APT_CheckNew3DS,
+  # so N3DS users still get full visual quality while OG users get
+  # a working install.
   SystemModeExt                 : 124MB   # New 3DS — full app slice (124MB)
   HandleTableSize               : 512
 
