@@ -493,7 +493,7 @@ $(BUILD)/%.o: %.cpp $(STAMP)
 
 clean:
 	@echo "Cleaning 3DS build..."
-	@rm -rf $(BUILD) $(OUTPUT_ELF) $(OUTPUT_3DSX) $(OUTPUT_SMDH) $(OUTPUT_CIA_SMDH) $(OUTDIR)/$(TARGET).map $(OUTPUT_BNR) $(OUTPUT_CIA) $(OUTPUT_CIA_ALT) $(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT)
+	@rm -rf $(BUILD) $(OUTPUT_ELF) $(OUTPUT_3DSX) $(OUTPUT_SMDH) $(OUTPUT_CIA_SMDH) $(OUTDIR)/$(TARGET).map $(OUTPUT_BNR) $(OUTPUT_CIA)
 
 romfs-clean:
 	@echo "Cleaning romfs staging..."
@@ -510,7 +510,9 @@ romfs-clean:
 #                              assets/banner.png is used.)
 #   - assets/banner.png       (256x128 home-menu banner, fallback)
 #   - assets/banner.wav       (silent or short clip, used as banner audio)
-#   - assets/forsaken.rsf     (makerom config)
+#   - assets/forsaken.rsf.in  (makerom config template; identity values
+#                              come from assets/titleid.cfg)
+#   - assets/titleid.cfg      (canonical Title ID — single source of truth)
 #   - romfs/dspfirm.cdc       (extracted to sdmc:/3ds/ on first boot by
 #                              sound_init() so users don't need to dump it
 #                              separately. Personal-use only — Nintendo
@@ -525,7 +527,30 @@ ICON_PNG     := $(ASSETS_DIR)/icon.png
 BANNER_CGFX  := $(ASSETS_DIR)/banner.cgfx
 BANNER_PNG   := $(ASSETS_DIR)/banner.png
 BANNER_WAV   := $(ASSETS_DIR)/banner.wav
-RSF_FILE     := $(ASSETS_DIR)/forsaken.rsf
+RSF_TEMPLATE := $(ASSETS_DIR)/forsaken.rsf.in
+TITLEID_CFG  := $(ASSETS_DIR)/titleid.cfg
+
+# Canonical Title ID: parsed from assets/titleid.cfg, validated at parse
+# time, and consumed by the generated RSF below and by
+# tools/validate_titleid.py after every release build. One project, one
+# Title ID; a malformed or missing cfg stops every build, not just releases.
+TITLE_ID     := $(shell sed -n 's/^TITLE_ID[[:space:]]*=[[:space:]]*//p' $(TITLEID_CFG) | tr 'a-f' 'A-F')
+PRODUCT_CODE := $(shell sed -n 's/^PRODUCT_CODE[[:space:]]*=[[:space:]]*//p' $(TITLEID_CFG))
+ifeq ($(words $(TITLE_ID)),1)
+ifeq ($(shell echo '$(TITLE_ID)' | grep -cE '^[0-9A-F]{16}$$'),1)
+ifeq ($(shell echo '$(PRODUCT_CODE)' | grep -cE '^[A-Z0-9-]{4,16}$$'),1)
+TITLEID_OK := 1
+endif
+endif
+endif
+ifeq ($(TITLEID_OK),)
+$(error $(TITLEID_CFG): missing or malformed TITLE_ID (16 hex digits, 00040000 range) / PRODUCT_CODE — got '$(TITLE_ID)' / '$(PRODUCT_CODE)')
+endif
+# UniqueId = the 6 digits after the category word (Title ID bytes 4..6),
+# lowercase to match the historical RSF text.
+UNIQUE_ID := 0x$(shell echo '$(TITLE_ID)' | cut -c9-14 | tr 'A-F' 'a-f' | sed 's/^0*\(.\)/\1/')
+
+RSF_FILE := $(BUILD)/forsaken.rsf
 
 OUTPUT_BNR   := $(OUTDIR)/$(TARGET).bnr
 OUTPUT_CIA   := $(OUTDIR)/$(TARGET).cia
@@ -563,6 +588,17 @@ $(OUTPUT_BNR): $(BANNER_PNG) $(BANNER_WAV) | tools-fetch
 	$(BANNERTOOL) makebanner -i $(BANNER_PNG) -a $(BANNER_WAV) -o $@
 endif
 
+# The makerom RSF is generated, not tracked: ProductCode and UniqueId come
+# from the canonical assets/titleid.cfg so no artifact can drift from it.
+# .SECONDARY keeps make from deleting it as an intermediate file when the
+# run exits (found 2026-12-11: the release built fine, then the RSF was
+# gone and a manual makerom re-run failed).
+.SECONDARY: $(RSF_FILE)
+$(RSF_FILE): $(RSF_TEMPLATE) $(TITLEID_CFG) | $(BUILD)
+	@mkdir -p $(BUILD)
+	sed -e 's/@PRODUCT_CODE@/$(PRODUCT_CODE)/' -e 's/@UNIQUE_ID@/$(UNIQUE_ID)/' $< > $@
+	@echo "[rsf] generated from $(TITLEID_CFG): Title ID $(TITLE_ID), ProductCode $(PRODUCT_CODE)"
+
 $(OUTPUT_CIA): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE) $(CIA_ROMFS_STAMP) | tools-fetch
 	@echo "Building CIA..."
 	$(MAKEROM) -f cia -o $@ \
@@ -591,18 +627,14 @@ $(if $(STALE_DFILES),$(shell rm -f $(STALE_DFILES)))
 
 # ─── Release pipeline ────────────────────────────────────────────────
 #
-# `make -f Makefile.3ds release` produces five artifacts ready to
-# upload to archive.org, all from a clean tree:
+# `make -f Makefile.3ds release` produces the single shipping artifact
+# from a clean tree:
 #
-#   forsaken3ds.cia            — UniqueId 0xff4ba, unified primary (runtime
-#                                memory-tier detection picks heap + textures)
-#   forsaken3ds_alt.cia        — UniqueId 0xff4bb, same build; for users with
-#                                another homebrew already on 0xff4ba
-#   forsaken3ds_himem.cia      — UniqueId 0xff4be, requests OG HIMEM (512²
-#                                textures on OGs whose HOME menu grants it)
-#   forsaken3ds_himem_alt.cia  — UniqueId 0xff4bf, title-slot fallback
-#   forsaken3ds.3dsx           — Homebrew Launcher build, romfs without
-#                                dspfirm.cdc (safe to redistribute)
+#   forsaken3ds.cia — the unified CIA (Title ID from assets/titleid.cfg,
+#                     runtime memory-tier detection picks heap + textures:
+#                     N3DS 512², OG 256²). It is the only file published;
+#                     the old alt / HIMEM / 3dsx release files were retired
+#                     2026-12-11 — the unified CIA covers every console.
 #
 # Release builds are clean, full builds with the shipping flag set only:
 #   1. release-check refuses to run if VERIFY_CFLAGS (the verification-only
@@ -615,10 +647,7 @@ $(if $(STALE_DFILES),$(shell rm -f $(STALE_DFILES)))
 
 FORBIDDEN_FLAGS := VERIFY_CFLAGS
 
-OUTPUT_CIA_ALT      := $(OUTDIR)/$(TARGET)_alt.cia
-RSF_FILE_ALT        := $(BUILD)/forsaken_alt.rsf
-
-.PHONY: release release-check $(OUTPUT_CIA_ALT)
+.PHONY: release release-check release-titleid-check
 
 release-check:
 	@echo "[release] Verifying the flag environment..."
@@ -633,86 +662,12 @@ release-check:
 	done
 	@echo "[release] Clean flag environment confirmed."
 
-# Generate alt RSF by substituting the UniqueId. Idempotent — the
-# rule re-runs whenever the source RSF changes.
-$(RSF_FILE_ALT): $(RSF_FILE) | $(BUILD)
-	@mkdir -p $(BUILD)
-	@sed 's/UniqueId\s*:\s*0xff4ba/UniqueId                : 0xff4bb/' \
-		$(RSF_FILE) > $(RSF_FILE_ALT)
-	@echo "[release] Generated alt RSF with UniqueId 0xff4bb"
-
-# Alt CIA: same ELF + assets as the primary CIA, just a different
-# UniqueId. Builds standalone — does not depend on the primary CIA
-# rule, so `make release` can build both in parallel.
-$(OUTPUT_CIA_ALT): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE_ALT) $(CIA_ROMFS_STAMP) | tools-fetch
-	@echo "[release] Building alt CIA (UniqueId 0xff4bb)..."
-	$(MAKEROM) -f cia -o $@ \
-		-rsf $(RSF_FILE_ALT) \
-		-target t -exefslogo \
-		-elf $(OUTPUT_ELF) \
-		-icon $(OUTPUT_CIA_SMDH) \
-		-banner $(OUTPUT_BNR) \
-		-DAPP_ROMFS=$(CIA_ROMFS)
-	@echo "[release] Alt CIA written: $@"
-
-
 #---------------------------------------------------------------------------------
-# HIMEM build: opt-in "use-at-your-own-risk" CIA that requests the OG
-# HIMEM grant (`SystemMode: 96MB`).  For users with HIMEM-capable HOME
-# menus who want full 512² textures on OG.  Uses the SAME ELF + romfs
-# as the unified primary — only the RSF differs (and the UniqueId).
-# Auto-detection in main_3ds.cpp / render_c3d.cpp picks the right heap
-# sizes + texture pack based on the granted region.
-# UniqueIds 0xff4be (primary) / 0xff4bf (alt).
-#---------------------------------------------------------------------------------
-OUTPUT_CIA_HIMEM     := $(OUTDIR)/$(TARGET)_himem.cia
-OUTPUT_CIA_HIMEM_ALT := $(OUTDIR)/$(TARGET)_himem_alt.cia
-RSF_FILE_HIMEM       := $(ASSETS_DIR)/forsaken_himem.rsf
-RSF_FILE_HIMEM_ALT   := $(BUILD)/forsaken_himem_alt.rsf
-
-.PHONY: $(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT)
-
-# Generate the HIMEM alt RSF by substituting the UniqueId — same
-# pattern as the LOMEM and unified-alt rules.
-$(RSF_FILE_HIMEM_ALT): $(RSF_FILE_HIMEM) | $(BUILD)
-	@mkdir -p $(BUILD)
-	@sed 's/UniqueId\s*:\s*0xff4be/UniqueId                : 0xff4bf/' \
-		$(RSF_FILE_HIMEM) > $(RSF_FILE_HIMEM_ALT)
-	@echo "[release] Generated HIMEM alt RSF with UniqueId 0xff4bf"
-
-# HIMEM primary CIA — UniqueId 0xff4be.  Reuses the unified ELF + the
-# unified CIA_ROMFS staging (both texture packs); the engine picks
-# 512² at runtime because the HIMEM grant lifts region_size into the
-# 96 MB tier.
-$(OUTPUT_CIA_HIMEM): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE_HIMEM) $(CIA_ROMFS_STAMP) | tools-fetch
-	@echo "[release] Building HIMEM CIA (UniqueId 0xff4be — opt-in)..."
-	$(MAKEROM) -f cia -o $@ \
-		-rsf $(RSF_FILE_HIMEM) \
-		-target t -exefslogo \
-		-elf $(OUTPUT_ELF) \
-		-icon $(OUTPUT_CIA_SMDH) \
-		-banner $(OUTPUT_BNR) \
-		-DAPP_ROMFS=$(CIA_ROMFS)
-	@echo "[release] HIMEM CIA written: $@"
-
-# HIMEM alt CIA — UniqueId 0xff4bf, same ELF + assets.
-$(OUTPUT_CIA_HIMEM_ALT): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE_HIMEM_ALT) $(CIA_ROMFS_STAMP) | tools-fetch
-	@echo "[release] Building HIMEM alt CIA (UniqueId 0xff4bf)..."
-	$(MAKEROM) -f cia -o $@ \
-		-rsf $(RSF_FILE_HIMEM_ALT) \
-		-target t -exefslogo \
-		-elf $(OUTPUT_ELF) \
-		-icon $(OUTPUT_CIA_SMDH) \
-		-banner $(OUTPUT_BNR) \
-		-DAPP_ROMFS=$(CIA_ROMFS)
-	@echo "[release] HIMEM alt CIA written: $@"
-
-
-# Production 3dsx: rebuilds $(OUTPUT_3DSX) using CIA_ROMFS (no
+# Production 3dsx (dev/emulator iteration — NOT part of the release set
+# since 2026-12-11): rebuilds $(OUTPUT_3DSX) using CIA_ROMFS (no
 # dspfirm.cdc, full game assets) so the file is safe to
 # redistribute. The dev default (make) still bundles dspfirm
-# for emulator convenience; the release target overwrites that
-# as a deliberate terminal step inside the clean tree.
+# for emulator convenience.
 .PHONY: release-3dsx
 release-3dsx: $(OUTPUT_ELF) $(OUTPUT_SMDH) $(CIA_ROMFS_STAMP)
 	@echo "[release] Re-creating 3dsx with CIA romfs (no dspfirm)..."
@@ -734,37 +689,26 @@ release-amap-check:
 		echo "[release] ABORT: levels without a map, see $(AMAP_REPORT)"; exit 1; fi
 	@echo "[release] every staged level has its map ($$(wc -l < $(AMAP_REPORT)) levels)"
 
+# Every built CIA must carry the canonical Title ID exactly.
+release-titleid-check:
+	@python3 $(SRCDIR)/tools/validate_titleid.py $(TITLEID_CFG) $(OUTPUT_CIA)
+
 release: release-check
 	@echo "[release] Running 'make clean' to guarantee fresh .o files..."
 	@$(MAKE) -f Makefile.3ds clean
-	@echo "[release] Building unified primary + alt CIA + dspfirm-less 3dsx..."
-	@$(MAKE) -f Makefile.3ds EDITION=remaster \
-		$(OUTPUT_CIA) $(OUTPUT_CIA_ALT) release-3dsx
+	@echo "[release] Building the unified CIA (Title ID $(TITLE_ID))..."
+	@$(MAKE) -f Makefile.3ds EDITION=remaster $(OUTPUT_CIA)
 	@$(MAKE) -f Makefile.3ds release-amap-check
-	@echo "[release] Building HIMEM opt-in CIAs (primary + alt)..."
-	@$(MAKE) -f Makefile.3ds EDITION=remaster \
-		$(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT)
+	@$(MAKE) -f Makefile.3ds release-titleid-check
 	@echo
 	@echo "============================================================"
-	@echo "[release] DONE — five artifacts ready for archive.org:"
-	@ls -lh $(OUTPUT_3DSX) \
-		$(OUTPUT_CIA) $(OUTPUT_CIA_ALT) \
-		$(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT) 2>/dev/null
+	@echo "[release] DONE — the artifact for archive.org + the GitHub release:"
+	@ls -lh $(OUTPUT_CIA)
 	@echo
-	@echo "[release] SHA1 sums:"
-	@sha1sum $(OUTPUT_3DSX) \
-		$(OUTPUT_CIA) $(OUTPUT_CIA_ALT) \
-		$(OUTPUT_CIA_HIMEM) $(OUTPUT_CIA_HIMEM_ALT) 2>/dev/null
+	@echo "[release] SHA1 sum:"
+	@sha1sum $(OUTPUT_CIA)
 	@echo
-	@echo "[release] Production 3dsx is dspfirm-free (Nintendo firmware blob"
-	@echo "[release] excluded — archive.org distribution safe)."
-	@echo
-	@echo "[release] Artifact roles:"
-	@echo "  forsaken3ds.cia          — UNIFIED primary (recommended default;"
-	@echo "                             auto-detects OG vs N3DS, picks 256² or 512²)"
-	@echo "  forsaken3ds_alt.cia      — UNIFIED alt (title-slot collision fallback)"
-	@echo "  forsaken3ds_himem.cia    — HIMEM opt-in (may not boot on all OG;"
-	@echo "                             OG users with working HIMEM grant get 512²)"
-	@echo "  forsaken3ds_himem_alt.cia — HIMEM alt"
-	@echo "  forsaken3ds.3dsx         — HBL (dev iteration, not for general install)"
+	@echo "[release] forsaken3ds.cia — UNIFIED primary: the only published"
+	@echo "[release] file. Auto-detects OG vs N3DS at runtime and picks 256²"
+	@echo "[release] or 512² textures. Title ID $(TITLE_ID) verified."
 	@echo "============================================================"
