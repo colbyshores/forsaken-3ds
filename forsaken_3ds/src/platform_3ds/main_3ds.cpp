@@ -19,7 +19,6 @@
 #include "util/util.h"
 #include "rendering/render.h"
 #include "util/hunk_alloc.h"
-#include "audio/sound_3ds.h"
 #include "game/debugview.h"
 
 
@@ -297,18 +296,6 @@ bool platform_init_video(void)
 	 * on osGet3DSliderState().  Initialise to false so the first frame is always
 	 * mono regardless of slider position at boot. */
 	gfxSet3D(false);
-
-	/* CIA installs don't bundle the Nintendo DSP firmware (legal blob), so
-	 * users who haven't run dsp1 separately will boot with no audio and no
-	 * explanation. Check now — while we still have a plain framebuffer that
-	 * the console library can render to — and show a friendly warning with
-	 * dsp1 instructions if the blob is missing. Dismissing the screen hands
-	 * the top screen back to citro3d as usual. */
-	{
-		if (!sound_check_dsp_firmware_available()) {
-			sound_show_missing_firmware_warning();
-		}
-	}
 
 	/* Initialize the Citro3D context */
 	c3d_context_init();

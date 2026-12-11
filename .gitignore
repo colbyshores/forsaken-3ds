@@ -131,12 +131,10 @@ tools/probe/build/
 !tools/net_test/**/*.c
 tools/perf/logs/
 
-# Nintendo DSP firmware blob. NOT bundled in the CIA — CFW users on real
-# hardware already have sdmc:/3ds/dspfirm.cdc from the standard DSP1 dump
-# (zoogie's tool). It IS bundled in the .3dsx so emulator testing has
-# audio out of the box; ensure_dspfirm_on_sd() auto-copies it to the
-# virtual SD on first launch. Dump from your own 3DS and place at this
-# path before building the .3dsx. Never commit this file to any
+# Nintendo DSP firmware blob. No longer used: the DSP backend is OpenDSP, an
+# open-source firmware linked into the executable (see Makefile.3ds), so the
+# game never reads or installs dspfirm.cdc. This ignore line only prevents a
+# stray dump from being committed by accident. Never commit this file to any
 # repository — public or otherwise.
 assets/dspfirm.cdc
 
@@ -193,3 +191,4 @@ tests/*
 !/banner/**/*.png
 !/banner/**/*.sh
 !/banner/*.bnr
+/screenshots/

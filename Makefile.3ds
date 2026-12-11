@@ -123,8 +123,13 @@ LDFLAGS := $(ARCH) -specs=3dsx.specs \
 	-L$(PORTLIBS)/lib \
 	-L$(DEVKITPRO)/libctru/lib
 
+# -lopendsp MUST precede -lctru: libopendsp's ndsp_bounded.o replaces libctru's
+# ndsp.o (ndspInit/ndspExit/aux/master/thread), while ndspChn* still come from
+# libctru's separate ndsp-channel.o. Linking OpenDSP first makes the linker bind
+# the ndsp service to OpenDSP's open firmware instead of libctru's, which needs
+# Nintendo's dspfirm.cdc. See the OpenDSP section below.
 LIBS := -lcitro3d
-LIBS += -lctru -lpng -lz -llua5.1 -lm
+LIBS += -lopendsp -lctru -lpng -lz -llua5.1 -lm
 
 #---------------------------------------------------------------------------------
 # ENet (multiplayer transport), pinned. Third-party C, built here as C with
@@ -152,6 +157,35 @@ ENET_CFLAGS  := $(ARCH) -O2 -std=gnu99 -ffunction-sections -fdata-sections \
 
 # the engine is built against the same headers and links the library
 CFLAGS += -DNET_ENET_2 -I$(ENET_SRC)/include
+
+#---------------------------------------------------------------------------------
+# OpenDSP (self-contained DSP firmware), pinned. An open-source replacement for
+# the DSP firmware libctru's ndsp loads from sdmc:/3ds/dspfirm.cdc, so users no
+# longer dump or install Nintendo's proprietary dspfirm.cdc. Fetched once into
+# tools/opendsp-build/ (gitignored, like enet/makerom) at the pinned tag below;
+# `make -f Makefile.3ds opendsp-fetch` does it by hand. Its library
+# (libopendsp.a) embeds the open DSP firmware image (firmware/banked/opendsp.cdc)
+# into the linked ELF, so the .3dsx and the CIA are self-contained with no SD
+# firmware dependency. Only the library is built (the prebuilt firmware ships);
+# that needs devkitARM + libctru only, not the teak-llvm DSP compiler.
+# The engine includes <opendsp.h> and calls opendspInit()/opendspExit() in place
+# of ndspInit()/ndspExit(); every other ndsp call is unchanged.
+# License: BSD-2-Clause (LICENSE.OpenDSP); its ndsp_bounded.c keeps libctru's
+# zlib license.
+#---------------------------------------------------------------------------------
+
+OPENDSP_VERSION := 1.3.1
+OPENDSP_COMMIT  := f115ee7564f1d09a3110bda4bdbd70a8d4cb7a63
+OPENDSP_REPO    := https://github.com/Cellenseres/OpenDSP.git
+OPENDSP_SRC     := $(SRCDIR)/tools/opendsp-build/OpenDSP
+OPENDSP_PINNED  := $(OPENDSP_SRC)/.pinned
+OPENDSP_LIBDIR  := $(OPENDSP_SRC)/library/lib
+OPENDSP_LIB     := $(OPENDSP_LIBDIR)/libopendsp.a
+OPENDSP_INC     := $(OPENDSP_SRC)/library/include
+
+# the engine includes <opendsp.h> and links against the built library
+CFLAGS  += -I$(OPENDSP_INC)
+LDFLAGS += -L$(OPENDSP_LIBDIR)
 
 #---------------------------------------------------------------------------------
 # SMDH metadata
@@ -188,13 +222,12 @@ OUTPUT_CIA_SMDH := $(OUTDIR)/$(TARGET)_cia.smdh
 ROMFS_STAGING := $(OUTDIR)/romfs
 ROMFS_STAMP   := $(ROMFS_STAGING)/.stamp
 
-# CIA-specific romfs staging excludes dspfirm.cdc. Nintendo's DSP
-# firmware blob is bundled into the .3dsx for emulator convenience
-# (ensure_dspfirm_on_sd() in sound_3ds.cpp auto-copies it to the virtual
-# SD on first launch), but we don't ship it inside the CIA — CFW users
-# installing on real hardware already have dspfirm.cdc on their SD from
-# the standard DSP1 dump step, and shipping the blob in a redistributable
-# archive is a licensing grey area.
+# CIA romfs staging. Historically this was ROMFS_STAGING minus Nintendo's
+# dspfirm.cdc blob (bundled in the .3dsx for emulator convenience but never
+# shipped in the redistributable CIA). Under OpenDSP the DSP firmware is open
+# and embedded in the ELF, so dspfirm.cdc is gone from both trees (the main
+# staging excludes it too). The split is kept as the release romfs mirror so the
+# release pipeline's CIA rules are unchanged.
 # Hardlinked from ROMFS_STAGING so there's ~zero disk overhead.
 CIA_ROMFS       := $(OUTDIR)/romfs_cia
 CIA_ROMFS_STAMP := $(CIA_ROMFS)/.stamp
@@ -330,7 +363,7 @@ $(ROMFS_STAMP): $(ROMFS_STAGING)/.edition
 	@python3 $(SRCDIR)/tools/texture/png_t3x_twins.py $(SRCDIR)/romfs > $(BUILD)/png_t3x_twins.txt
 	@rsync -aL --delete --delete-excluded --filter='protect /.stamp' --filter='protect /.edition' \
 		--exclude='/.stamp' --exclude='/.edition' --exclude-from=$(BUILD)/png_t3x_twins.txt \
-		--exclude='*.bmp' --exclude='*.BMP' \
+		--exclude='*.bmp' --exclude='*.BMP' --exclude='dspfirm.cdc' \
 		$(SRCDIR)/romfs/ $(ROMFS_STAGING)/
 	@echo "Converting BMP textures to PNG (level-specific + global)..."
 	@# The 3DS texture loader (render_c3d.cpp::FSCreateTexture) substitutes
@@ -423,13 +456,13 @@ $(AMAP_STAMP): $(ROMFS_STAMP) $(AMAP_DEPS)
 	@python3 $(AMAP_GEN) stage $(ROMFS_STAGING) --cache $(AMAP_CACHE) --report $(AMAP_REPORT)
 	@touch $@
 
-# CIA romfs: hardlinked mirror of the main staging minus dspfirm.cdc.
+# CIA romfs: hardlinked mirror of the main staging.
 # --link-dest plus --delete make this idempotent and near-free.
 $(CIA_ROMFS_STAMP): $(AMAP_STAMP)
-	@echo "Staging CIA romfs (excludes dspfirm.cdc)..."
+	@echo "Staging CIA romfs (mirror of the release romfs)..."
 	@mkdir -p $(CIA_ROMFS)
 	@rsync -a --delete --link-dest=$(ROMFS_STAGING) \
-		--exclude='.stamp' --exclude='dspfirm.cdc' \
+		--exclude='.stamp' \
 		$(ROMFS_STAGING)/ $(CIA_ROMFS)/
 	@touch $(CIA_ROMFS_STAMP)
 
@@ -446,7 +479,7 @@ $(OUTPUT_3DSX): $(OUTPUT_ELF) $(OUTPUT_SMDH) $(AMAP_STAMP)
 	@echo "Creating 3DSX..."
 	3dsxtool $< $@ --smdh=$(OUTPUT_SMDH) --romfs=$(ROMFS_STAGING)
 
-$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB)
+$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(OPENDSP_LIB)
 	@echo "Linking $(notdir $@)..."
 	@mkdir -p $(OUTDIR)
 	$(LINK_CC) $(LDFLAGS) $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(LIBS) -o $@
@@ -481,6 +514,32 @@ $(ENET_LIB): $(ENET_OFILES)
 # every engine object may include enet/enet.h
 $(addprefix $(BUILD)/,$(OFILES)): | $(ENET_PINNED)
 
+# --- OpenDSP ------------------------------------------------------------------
+.PHONY: opendsp-fetch
+opendsp-fetch: $(OPENDSP_PINNED)
+
+# Clone the release tag, then refuse anything but the pinned commit.
+$(OPENDSP_PINNED):
+	@if [ ! -d $(OPENDSP_SRC)/.git ]; then \
+		echo "Fetching OpenDSP $(OPENDSP_VERSION)..."; \
+		mkdir -p $(dir $(OPENDSP_SRC)) && \
+		git -c advice.detachedHead=false clone -q --depth 1 --branch v$(OPENDSP_VERSION) $(OPENDSP_REPO) $(OPENDSP_SRC) || exit 1; \
+	fi
+	@test "$$(git -C $(OPENDSP_SRC) rev-parse HEAD)" = "$(OPENDSP_COMMIT)" || \
+		{ echo "OpenDSP at $(OPENDSP_SRC) is not commit $(OPENDSP_COMMIT)"; exit 1; }
+	@touch $@
+
+# Build libopendsp.a with OpenDSP's own Makefile (devkitARM + libctru only; the
+# open DSP firmware is prebuilt and embedded). Its objects land in OpenDSP's tree,
+# not $(BUILD), so `clean` leaves the pinned dependency in place like the ENet
+# source; the pinned commit guarantees a reproducible library.
+$(OPENDSP_LIB): $(OPENDSP_PINNED)
+	@echo "Building OpenDSP library (libopendsp.a)..."
+	@$(MAKE) -C $(OPENDSP_SRC)/library
+
+# every engine object may include <opendsp.h>
+$(addprefix $(BUILD)/,$(OFILES)): | $(OPENDSP_PINNED)
+
 # C++ translation units (phase 2). Same numeric flags as C -- the contract
 # applies to both -- plus the language flags AGENTS.md 9 requires. -std=gnu99
 # and -fcommon are C-only spellings: gnu99 would override the C++ standard
@@ -510,13 +569,10 @@ romfs-clean:
 #                              assets/banner.png is used.)
 #   - assets/banner.png       (256x128 home-menu banner, fallback)
 #   - assets/banner.wav       (silent or short clip, used as banner audio)
-#   - assets/forsaken.rsf.in  (makerom config template; identity values
-#                              come from assets/titleid.cfg)
-#   - assets/titleid.cfg      (canonical Title ID — single source of truth)
-#   - romfs/dspfirm.cdc       (extracted to sdmc:/3ds/ on first boot by
-#                              sound_init() so users don't need to dump it
-#                              separately. Personal-use only — Nintendo
-#                              firmware blob.)
+#   - assets/forsaken.rsf     (makerom config)
+#   - OpenDSP (fetched + built by the OpenDSP section above) embeds the open DSP
+#     firmware into the ELF, so the CIA is self-contained and needs no
+#     dspfirm.cdc on the SD card.
 
 TOOLS_DIR    := $(SRCDIR)/tools
 MAKEROM      := $(TOOLS_DIR)/makerom
@@ -630,11 +686,15 @@ $(if $(STALE_DFILES),$(shell rm -f $(STALE_DFILES)))
 # `make -f Makefile.3ds release` produces the single shipping artifact
 # from a clean tree:
 #
-#   forsaken3ds.cia — the unified CIA (Title ID from assets/titleid.cfg,
-#                     runtime memory-tier detection picks heap + textures:
-#                     N3DS 512², OG 256²). It is the only file published;
-#                     the old alt / HIMEM / 3dsx release files were retired
-#                     2026-12-11 — the unified CIA covers every console.
+#   forsaken3ds.cia            — UniqueId 0xff4ba, unified primary (runtime
+#                                memory-tier detection picks heap + textures)
+#   forsaken3ds_alt.cia        — UniqueId 0xff4bb, same build; for users with
+#                                another homebrew already on 0xff4ba
+#   forsaken3ds_himem.cia      — UniqueId 0xff4be, requests OG HIMEM (512²
+#                                textures on OGs whose HOME menu grants it)
+#   forsaken3ds_himem_alt.cia  — UniqueId 0xff4bf, title-slot fallback
+#   forsaken3ds.3dsx           — Homebrew Launcher build (OpenDSP firmware is
+#                                embedded in the ELF, safe to redistribute)
 #
 # Release builds are clean, full builds with the shipping flag set only:
 #   1. release-check refuses to run if VERIFY_CFLAGS (the verification-only
@@ -664,13 +724,12 @@ release-check:
 
 #---------------------------------------------------------------------------------
 # Production 3dsx (dev/emulator iteration — NOT part of the release set
-# since 2026-12-11): rebuilds $(OUTPUT_3DSX) using CIA_ROMFS (no
-# dspfirm.cdc, full game assets) so the file is safe to
-# redistribute. The dev default (make) still bundles dspfirm
-# for emulator convenience.
+# since 2026-12-11): rebuilds $(OUTPUT_3DSX) using CIA_ROMFS (full game assets)
+# so the file is safe to redistribute. The DSP firmware is OpenDSP, embedded in
+# the ELF, so no dspfirm.cdc ships in any romfs.
 .PHONY: release-3dsx
 release-3dsx: $(OUTPUT_ELF) $(OUTPUT_SMDH) $(CIA_ROMFS_STAMP)
-	@echo "[release] Re-creating 3dsx with CIA romfs (no dspfirm)..."
+	@echo "[release] Re-creating 3dsx with the release romfs..."
 	@rm -f $(OUTPUT_3DSX)
 	3dsxtool $(OUTPUT_ELF) $(OUTPUT_3DSX) --smdh=$(OUTPUT_SMDH) --romfs=$(CIA_ROMFS)
 	@echo "[release] Production 3dsx written: $(OUTPUT_3DSX)"
@@ -708,7 +767,15 @@ release: release-check
 	@echo "[release] SHA1 sum:"
 	@sha1sum $(OUTPUT_CIA)
 	@echo
-	@echo "[release] forsaken3ds.cia — UNIFIED primary: the only published"
-	@echo "[release] file. Auto-detects OG vs N3DS at runtime and picks 256²"
-	@echo "[release] or 512² textures. Title ID $(TITLE_ID) verified."
+	@echo "[release] DSP firmware is OpenDSP, embedded in the ELF — every"
+	@echo "[release] artifact is self-contained (no dspfirm.cdc on the SD)."
+	@echo
+	@echo "[release] Artifact roles:"
+	@echo "  forsaken3ds.cia          — UNIFIED primary (recommended default;"
+	@echo "                             auto-detects OG vs N3DS, picks 256² or 512²)"
+	@echo "  forsaken3ds_alt.cia      — UNIFIED alt (title-slot collision fallback)"
+	@echo "  forsaken3ds_himem.cia    — HIMEM opt-in (may not boot on all OG;"
+	@echo "                             OG users with working HIMEM grant get 512²)"
+	@echo "  forsaken3ds_himem_alt.cia — HIMEM alt"
+	@echo "  forsaken3ds.3dsx         — HBL (dev iteration, not for general install)"
 	@echo "============================================================"

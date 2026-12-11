@@ -13,24 +13,24 @@
  * belongs to music_3ds.cpp. Volume (millibels) and pan become the channel's
  * left/right mix. The listener calls are no-ops; sfx.cpp pans in software.
  *
- * sound_init first copies romfs:/dspfirm.cdc to sdmc:/3ds/dspfirm.cdc if the
- * SD copy is missing, because ndspInit loads the DSP firmware from there.
- * Only development .3dsx builds carry the romfs copy (see sound_3ds.h for the
- * boot-time warning when neither exists); without the firmware sound_init
- * fails and the game runs silent.
+ * sound_init brings up the DSP with opendspInit() (OpenDSP), an open-source DSP
+ * firmware linked into the executable, so no Nintendo dspfirm.cdc is read from
+ * the SD card or bundled in romfs — the game is self-contained. Every other ndsp
+ * call (channels, wave buffers, mixing) is unchanged: OpenDSP keeps the ndsp API
+ * and libctru's ndspChn* still drive it. If opendspInit fails the game runs
+ * silent, as before.
  */
 
 #ifdef __3DS__
 
 #include <3ds.h>
+#include <opendsp.h>      /* OpenDSP: opendspInit()/opendspExit() */
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <sys/stat.h>     /* mkdir() for dspfirm.cdc bootstrap */
 
 #include "game/main.h"
-#include "audio/sound_3ds.h"
 #include "audio/sound_cache.h"
 #include "util/util.h"
 #include "audio/sound.h"
@@ -101,8 +101,8 @@ class SoundSystem {
 	/* Record the source holding a channel alloc_channel returned. */
 	void set_owner(int ch, sound_source_t *src) { channel_owner[ch] = src; }
 
-	private:
-	bool       ndsp_initialized = false;
+ 	private:
+	bool       dsp_initialized = false;
 	bool       channel_used[MAX_CHANNELS] = {};
 	u_int64_t  channel_alloc_time[MAX_CHANNELS] = {};
 	u_int64_t  alloc_seq = 0;
@@ -160,67 +160,38 @@ void SoundSystem::free_channel(int ch)
 
 /* ---- init / destroy ---- */
 
-/* ndspInit requires the DSP firmware blob at sdmc:/3ds/dspfirm.cdc.
- * Development .3dsx builds bundle a copy in romfs (the CIA and the release
- * .3dsx do not); copy it to the SD if the SD copy is missing or
- * zero-length, so emulator and dev runs need no separate dump step. */
-void ensure_dspfirm_on_sd(void)
-{
-	const char *sd_path  = "sdmc:/3ds/dspfirm.cdc";
-	const char *src_path = "romfs:/dspfirm.cdc";
-	FILE *test = fopen(sd_path, "rb");
-	if (test) {
-		fseek(test, 0, SEEK_END);
-		long sz = ftell(test);
-		fclose(test);
-		if (sz > 0) return;        /* already there */
-	}
-	FILE *src = fopen(src_path, "rb");
-	if (!src) return;              /* no bundled copy — user is on their own */
-
-	mkdir("sdmc:/3ds", 0777);      /* harmless if it already exists */
-
-	FILE *dst = fopen(sd_path, "wb");
-	if (!dst) { fclose(src); return; }
-	char buf[4096];
-	size_t n;
-	while ((n = fread(buf, 1, sizeof(buf), src)) > 0)
-		fwrite(buf, 1, n, dst);
-	fclose(dst);
-	fclose(src);
-	DebugPrintf("sound_init: extracted dspfirm.cdc to %s\n", sd_path);
-}
-
 bool SoundSystem::init()
 {
-	if (ndsp_initialized)
+	if (dsp_initialized)
 		return true;
 
-	ensure_dspfirm_on_sd();
-
-	Result rc = ndspInit();
+	/* OpenDSP loads its own open DSP firmware (linked into the executable),
+	 * so there is no dspfirm.cdc to install or read from the SD card. It keeps
+	 * the ndsp API, so every ndspChn* call elsewhere in this file works
+	 * unchanged. */
+	Result rc = opendspInit();
 	if (R_FAILED(rc))
 	{
-		DebugPrintf("sound_init: ndspInit failed (0x%08lx)\n", rc);
+		DebugPrintf("sound_init: opendspInit failed (0x%08lx)\n", rc);
 		return false;
 	}
 
 	ndspSetOutputMode(NDSP_OUTPUT_STEREO);
 	memset(channel_used, 0, sizeof(channel_used));
 
-	ndsp_initialized = true;
-	DebugPrintf("sound_init: ndsp initialized\n");
+	dsp_initialized = true;
+	DebugPrintf("sound_init: OpenDSP initialized\n");
 	return true;
 }
 
 void SoundSystem::destroy()
 {
-	if (!ndsp_initialized)
+	if (!dsp_initialized)
 		return;
 
-	ndspExit();
-	ndsp_initialized = false;
-	DebugPrintf("sound_destroy: ndsp shut down\n");
+	opendspExit();
+	dsp_initialized = false;
+	DebugPrintf("sound_destroy: OpenDSP shut down\n");
 }
 
 SoundSystem g_sound;
@@ -229,87 +200,6 @@ SoundSystem g_sound;
 SoundCache g_sound_cache;
 
 } // namespace
-
-/* Returns true if we expect ndspInit() to succeed later — either the
- * firmware blob is on the virtual SD already, or we have a copy in romfs
- * that ensure_dspfirm_on_sd() will install on first launch. Called at
- * startup (before c3d_context_init) so we can show a user-friendly warning if
- * the firmware is missing on a CIA install. */
-bool sound_check_dsp_firmware_available(void)
-{
-	FILE *f = fopen("sdmc:/3ds/dspfirm.cdc", "rb");
-	if (f)
-	{
-		fseek(f, 0, SEEK_END);
-		long sz = ftell(f);
-		fclose(f);
-		if (sz > 0) return true;
-	}
-	f = fopen("romfs:/dspfirm.cdc", "rb");
-	if (f)
-	{
-		fseek(f, 0, SEEK_END);
-		long sz = ftell(f);
-		fclose(f);
-		if (sz > 0) return true;       /* dev .3dsx build, will be auto-copied */
-	}
-	return false;
-}
-
-/* Top-screen console warning shown when neither firmware copy exists (a
- * CIA or release .3dsx on a console that never ran dsp1). Runs before
- * c3d_context_init so we can cleanly hand over the top screen to citro3d
- * once the user dismisses it.
- *
- * Requires gfxInit() to have run already. */
-void sound_show_missing_firmware_warning(void)
-{
-	consoleInit(GFX_TOP, nullptr);
-
-	printf("\x1b[2J");                 /* clear */
-	printf("\n  FORSAKEN 3DS: AUDIO DISABLED\n");
-	printf("  ----------------------------\n\n");
-	printf("  The 3DS DSP firmware is missing.\n\n");
-	printf("  Installing custom firmware on a 3DS\n");
-	printf("  does not automatically dump it -- there\n");
-	printf("  is a separate one-time tool for that.\n\n");
-	printf("  To enable audio:\n\n");
-	printf("    1. Download dsp1.3dsx from\n");
-	printf("         github.com/zoogie/DSP1\n");
-	printf("    2. Run it from the Homebrew Launcher\n");
-	printf("    3. Relaunch Forsaken\n\n");
-	printf("  Press A to continue without audio.\n");
-
-	/* Block until A is pressed. */
-	while (aptMainLoop())
-	{
-		hidScanInput();
-		u32 down = hidKeysDown();
-		if (down & KEY_A) break;
-		if (down & (KEY_START | KEY_SELECT)) break;
-		gspWaitForVBlank();
-	}
-
-	/* Clear the console so when citro3d takes over the top screen
-	 * there's no leftover text bleeding through the first frame. */
-	printf("\x1b[2J");
-	gfxFlushBuffers();
-	gfxSwapBuffers();
-	gspWaitForVBlank();
-
-	/* consoleInit disables double buffering on the target screen so text
-	 * writes don't flicker. citro3d assumes double-buffered output and
-	 * will race the display if we leave it single-buffered, producing
-	 * striped corruption on every frame. Restore the default format and
-	 * re-enable double buffering before handing the screen back. */
-	gfxSetScreenFormat(GFX_TOP, GSP_BGR8_OES);
-	gfxSetDoubleBuffering(GFX_TOP, true);
-	gfxFlushBuffers();
-	gfxSwapBuffers();
-	gspWaitForVBlank();
-	gfxSwapBuffers();
-	gspWaitForVBlank();
-}
 
 bool sound_init(void) { return g_sound.init(); }
 void sound_destroy(void) { g_sound.destroy(); }
