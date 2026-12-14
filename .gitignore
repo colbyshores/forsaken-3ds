@@ -102,7 +102,9 @@ picaGL/
 # CIA build pipeline — fetched binaries (run `make tools-fetch`)
 # Ignore everything in tools/ EXCEPT tracked Python helpers (the
 # fetched binaries — makerom, bannertool, the enet-build clone, etc.
-# — stay out of version control).
+# — stay out of version control). The 3DS updater is NOT here: it is a git
+# submodule under forsaken_3ds/third_party/3ds-updater, versioned with the
+# game so a build cannot pick up a different updater.
 tools/*
 !tools/build_matrix.sh
 !tools/verify_identical.sh

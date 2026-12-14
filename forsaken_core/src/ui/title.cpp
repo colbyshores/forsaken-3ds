@@ -45,6 +45,8 @@
 #include "net/net.h"
 #include "game/restart.h"
 #include "ui/version.h"
+#include "ui/update.h"
+#include "ui/product_version.h"
 #include "game/singleplayer.h"
 #include "util/util.h"
 #include "scripting/lua_config.h"
@@ -94,6 +96,21 @@ bool DeletePilot( LIST *l, int item );
 void MoveConfigFile( MENU *Menu );
 
 void ProcessTextItems (void);
+
+/* Update menu: one flat VDU panel shown from the title screen. The labels are
+ * rewritten each frame from the updater snapshot; only the two actions are
+ * selectable. */
+static char UpdateTitleText[32] = "update available";
+static char UpdateStatusText[64] = "";
+static char UpdatePrimaryText[32] = "install now";
+static char UpdateSecondaryText[32] = "not now";
+/* TEXTINFO::oldtext is MAX_TEXT_LENGTH bytes; keeping this buffer the same
+ * size prevents CheckForRefresh from restarting on every frame. */
+static char UpdateDetailText[MAX_TEXT_LENGTH] = "";
+static void UpdateMenuEntry( MENU * Menu );
+static void UpdatePrimaryAction( MENUITEM * Item );
+static void UpdateSecondaryAction( MENUITEM * Item );
+static void UpdateMenuRefresh( void );
 
 GameComplete GameCompleted = GameComplete::NotComplete;
 
@@ -868,6 +885,19 @@ MENU	MENU_NEW_Error = {
 	{
 		{ 0,   0, 200, 150, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_BottomY | TEXTFLAG_CentreX | TEXTFLAG_CentreY, (void *)ErrorMessage, nullptr, nullptr, DrawFlatMenuName, nullptr, 0  },
 		{ 0, 150, 200, 170, 0, (u_int8_t*)LT_MENU_NEW_Error0/*ok*/, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY,  nullptr, nullptr, MenuItemBackFromError, DrawFlatMenuItem, nullptr, 0  },
+
+		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
+	}
+};
+
+MENU	MENU_NEW_Update = {
+	(u_int8_t*)"", UpdateMenuEntry, nullptr, nullptr, 0,
+	{
+		{ 0,   0, 200,  20, 0, (u_int8_t*)"", FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateTitleText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
+		{ 0,  22, 200,  40, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateStatusText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
+		{ 0,  62, 200,  88, 0, (u_int8_t*)UpdatePrimaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, nullptr, nullptr, UpdatePrimaryAction, DrawFlatMenuItem, nullptr, 0 },
+		{ 0,  96, 200, 122, 0, (u_int8_t*)UpdateSecondaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, nullptr, nullptr, UpdateSecondaryAction, DrawFlatMenuItem, nullptr, 0 },
+		{ 0, 132, 200, 166, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateDetailText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
 
 		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
 	}
@@ -2620,25 +2650,30 @@ bool TitleOnceOnly = true;
 
 VECTOR View, Look, Up, DiscLookPos, DiscViewPos, StartLookPos, StartViewPos;
 
+/* The title screen has six discs. A menu item's y is the disc index only for
+ * the disc menus; the flat VDU menus (the update menu, the error message) use
+ * y as a screen coordinate, so their y must never index the disc arrays. */
+constexpr int TITLE_DISCS = 6;
+
 VECTOR OrigPos[NUMOFTITLEMODELS];
 
-float rot[6], rotspeed[6], RotPause[6], StackY[7];
+float rot[TITLE_DISCS], rotspeed[TITLE_DISCS], RotPause[TITLE_DISCS], StackY[7];
 
-int DiscStatus, StackStatus, StackMode, RotWiggle[6], CurrentTextures[6], CurrentDiscHighlight, CurrentVDUHighlight, CameraStatus;
+int DiscStatus, StackStatus, StackMode, RotWiggle[TITLE_DISCS], CurrentTextures[TITLE_DISCS], CurrentDiscHighlight, CurrentVDUHighlight, CameraStatus;
 RotateDisc DifficultyDir;
 
 constexpr int Judders = 7;
 
 float JudderAngle[Judders] = {180.0F, 182.0F, 178.0F, 181.0F, 179.0F, 180.0F, 180.0F};
 
-bool Turned[6], LastTurned[6], RotateSetup, DoHighlight, PanDone;
+bool Turned[TITLE_DISCS], LastTurned[TITLE_DISCS], RotateSetup, DoHighlight, PanDone;
 
 /* (extern declaration of ModelHeaders is at the top of this file —
  * the duplicate static definition that used to live here merged
  * with the real one in models.cpp only because of -fcommon, which
  * doesn't survive the array→pointer migration.) */
 
-POLYANIM *PolyAnim[6];
+POLYANIM *PolyAnim[TITLE_DISCS];
 MXLOADHEADER * Mxloadheader[6];
 
 u_int16_t BikerScrPoly;
@@ -4071,6 +4106,259 @@ static void DrawTitleTextEditor( void )
 }
 #endif
 
+/* ---- update menu ------------------------------------------------------- */
+
+/* MENUITEM flags drive cursor navigation. The live TEXTINFO copies are not
+ * touched here: VduClear() frees them without clearing the menu's pointers,
+ * so writing through Item->TextInfo[] would be a use-after-free. */
+static void UpdateSetAction( int index, bool selectable )
+{
+	MENUITEM * item = & MENU_NEW_Update.Item[index];
+	if( selectable )
+		item->highlightflags &= ~TEXTFLAG_Unselectable;
+	else
+		item->highlightflags |= TEXTFLAG_Unselectable;
+}
+
+static void UpdateMenuRefresh( void )
+{
+	UpdateState state = update_state();
+	const bool busy = update_busy();
+	bool primary = false;
+	bool secondary = false;
+
+	UpdateDetailText[0] = 0;
+
+	if( state == UpdateState::UpdateAvailable && busy )
+	{
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "starting update" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "preparing download..." );
+		UpdatePrimaryText[0] = 0;
+		UpdateSecondaryText[0] = 0;
+	}
+	else switch( state )
+	{
+	case UpdateState::UpdateAvailable:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update available" );
+		if( update_version_text()[0] )
+			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "version %s is ready", update_version_text() );
+		else
+			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "a newer build is ready" );
+		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "install now" );
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "not now" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "installs over this title" );
+		primary = true;
+		secondary = true;
+		break;
+
+	case UpdateState::Downloading:
+	{
+		uint64_t done = 0, total = 0;
+		update_progress( & done, & total );
+		if( total != 0 )
+		{
+			/* No 64-bit divide: on the ARM11 that is a runtime helper (AGENTS.md
+			 * R11). The CIA is far below 4 GB, so the counts go to 32 bits and
+			 * the percentage through float, which the VFP does in hardware.
+			 * 100% is only ever shown once the last byte is in. */
+			const uint32_t got = (uint32_t) done;
+			const uint32_t all = (uint32_t) total;
+			int percent = 100;
+			if( got < all )
+			{
+				percent = (int) ( 100.0F * ( (float) got / (float) all ) );
+				percent = percent > 99 ? 99 : percent;
+			}
+			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "downloading %d%%", percent );
+		}
+		else
+			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "downloading..." );
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "downloading update" );
+		UpdatePrimaryText[0] = 0;
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "cancel" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "cancel keeps your version" );
+		secondary = true;
+		break;
+	}
+
+	case UpdateState::Installing:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "installing update" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "writing the new version..." );
+		UpdatePrimaryText[0] = 0;
+		UpdateSecondaryText[0] = 0;
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "do not turn off the power" );
+		break;
+
+	case UpdateState::ReadyToRelaunch:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update installed" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "restart to finish" );
+		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "restart now" );
+		UpdateSecondaryText[0] = 0;
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "restart to use the new version" );
+		primary = true;
+		break;
+
+	case UpdateState::Failed:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update failed" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "%s",
+			update_error_text()[0] ? update_error_text() : "could not install the update" );
+		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "retry" );
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "check again, or go back" );
+		primary = true;
+		secondary = true;
+		break;
+
+	case UpdateState::Cancelled:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update cancelled" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "nothing was changed" );
+		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "retry" );
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "check again, or go back" );
+		primary = true;
+		secondary = true;
+		break;
+
+	case UpdateState::Checking:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "checking for updates" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "looking for a newer version..." );
+		UpdatePrimaryText[0] = 0;
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "no download has started" );
+		secondary = true;
+		break;
+
+	case UpdateState::UpToDate:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "up to date" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "version %s",
+			FORSAKEN_PRODUCT_VERSION_STRING );
+		UpdatePrimaryText[0] = 0;
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		secondary = true;
+		break;
+
+	case UpdateState::Idle:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "preparing update" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "starting the update checker..." );
+		UpdatePrimaryText[0] = 0;
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		secondary = true;
+		break;
+
+	case UpdateState::Unavailable:
+	default:
+		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update unavailable" );
+		snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "the updater is not running" );
+		UpdatePrimaryText[0] = 0;
+		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
+		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "you can still play normally" );
+		secondary = true;
+		break;
+	}
+
+	UpdateSetAction( 2, primary );
+	UpdateSetAction( 3, secondary );
+
+	if( CurrentMenu == &MENU_NEW_Update )
+	{
+		/* MenuChange picks the first item with a callback, which is the
+		 * primary action even when that action is disabled. Keep the cursor on
+		 * a live action; when a state has none (installing, pre-download),
+		 * park it on the menu's terminator so no empty line is highlighted
+		 * and A does nothing. */
+		MENUITEM * wanted = nullptr;
+		if( CurrentMenuItem == & MENU_NEW_Update.Item[2] && primary )
+			wanted = CurrentMenuItem;
+		else if( CurrentMenuItem == & MENU_NEW_Update.Item[3] && secondary )
+			wanted = CurrentMenuItem;
+		else if( primary )
+			wanted = & MENU_NEW_Update.Item[2];
+		else if( secondary )
+			wanted = & MENU_NEW_Update.Item[3];
+		else
+			wanted = & MENU_NEW_Update.Item[5];
+		CurrentMenuItem = wanted;
+		NoMenuBack = busy;
+	}
+}
+
+static void UpdateMenuEntry( MENU * /*Menu*/ )
+{
+	UpdateMenuRefresh();
+	NoMenuBack = update_busy();
+}
+
+static void UpdatePrimaryAction( MENUITEM * /*Item*/ )
+{
+	switch( update_state() )
+	{
+	case UpdateState::UpdateAvailable:
+		update_start_install();
+		break;
+
+	case UpdateState::Failed:
+	case UpdateState::Cancelled:
+		update_retry_check();
+		break;
+
+	case UpdateState::ReadyToRelaunch:
+		if( update_relaunch() )
+		{
+			LastMenu = CurrentMenu;
+			VduClear();
+			MyGameStatus = STATUS_QuittingFromTitles;
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	UpdateMenuRefresh();
+	NoMenuBack = update_busy();
+}
+
+static void UpdateSecondaryAction( MENUITEM * /*Item*/ )
+{
+	switch( update_state() )
+	{
+	case UpdateState::Downloading:
+		update_cancel();
+		break;
+
+	case UpdateState::ReadyToRelaunch:
+	case UpdateState::Installing:
+		break;
+
+	default:
+		update_dismiss();
+		MenuBack();
+		break;
+	}
+
+	UpdateMenuRefresh();
+}
+
+#ifdef __3DS__
+static void UpdateMaybePresent( void )
+{
+	if( MyGameStatus != STATUS_Title || CurrentMenu != &MENU_Start )
+		return;
+	if( ! update_offer_pending() )
+		return;
+
+	MENUITEM ChangeItem;
+	if( ( CameraStatus != CAMERA_AtLeftVDU ) && ( CameraStatus != CAMERA_AtRightVDU ) )
+		MENU_NEW_Update.MenuStatus = TITLE_TIMER_NormalPanToRightVDU;
+	else
+		MENU_NEW_Update.MenuStatus = CurrentMenu->MenuStatus;
+
+	memset( & ChangeItem, 0, sizeof( ChangeItem ) );
+	ChangeItem.Value = &MENU_NEW_Update;
+	MenuChange( & ChangeItem );
+}
+#endif
+
 /*===================================================================
 	Procedure	:		Title Display...
 
@@ -4095,7 +4383,7 @@ bool DisplayTitle(void)
 			PolyAnim[i]->State = TEXTUREANIM_Stop;
 		}
 
-		if ((CurrentDiscHighlight >= 0) && (CurrentDiscHighlight < 6))
+		if ((CurrentDiscHighlight >= 0) && (CurrentDiscHighlight < TITLE_DISCS))
 			HighlightDisc(CurrentDiscHighlight);
 
 	}
@@ -4114,6 +4402,11 @@ bool DisplayTitle(void)
 		WhoIAm = (u_int8_t) UNASSIGNED_SHIP;
 
 		InitScreenFonts();
+
+#ifdef __3DS__
+		/* One check per boot; the worker owns its own SOC buffer. */
+		update_init_and_check();
+#endif
 
 		if ( CurrentMenu == &MENU_NEW_Error )
 		{
@@ -4186,6 +4479,13 @@ bool DisplayTitle(void)
 		}
 	}
 
+
+#ifdef __3DS__
+	update_poll();
+	UpdateMaybePresent();
+	if( CurrentMenu == &MENU_NEW_Update )
+		UpdateMenuRefresh();
+#endif
 
 	// initialise sfx
 	for( i = 0 ; i < MAX_SFX ; i++ )
@@ -4808,6 +5108,9 @@ void MenuBack()
 	if ( MyGameStatus == STATUS_BetweenLevels )
 		return;
 
+	if ( CurrentMenu == &MENU_NEW_Update && ! update_busy() )
+		update_dismiss();
+
 	if ( NoMenuBack )
 		return;
 
@@ -4917,6 +5220,13 @@ void	MenuItemDrawCursor( MENUITEM * Item )
 	switch (CameraStatus)
 	{
 	case CAMERA_AtDiscs:
+		/* A menu item's y is the disc index only for the disc menus. The flat
+		 * VDU menus (the update menu, the error message) use y as a screen
+		 * coordinate, and taking it for a disc index both corrupts the disc
+		 * highlight and indexes PolyAnim[] out of range. */
+		if (Item->y < 0 || Item->y >= TITLE_DISCS)
+			break;
+
 		if (((CurrentDiscHighlight != Item->y) || DoHighlight) && (StackStatus == DISC_NOTHING))
 		{	if (CurrentDiscHighlight != -1)
 				ResetDisc(CurrentDiscHighlight);
@@ -8424,6 +8734,13 @@ bool TintOneVertex( u_int16_t Model, u_int16_t Group, u_int16_t Mesh, int Vertex
 ===================================================================*/
 void HighlightDisc(int disc)
 {
+	/* The disc index comes from a menu item's y, which for the flat VDU
+	 * menus is a screen coordinate and not a disc at all. Without this guard
+	 * a bad index reads a pointer past the end of PolyAnim[] and the write
+	 * below lands on unmapped memory. */
+	if (disc < 0 || disc >= TITLE_DISCS)
+		return;
+
 	if( PolyAnim[disc] )
 		PolyAnim[disc]->newframe = CurrentTextures[disc] + 1;
 
@@ -8436,7 +8753,13 @@ void HighlightDisc(int disc)
 ===================================================================*/
 void ResetDisc(int disc)
 {
-	PolyAnim[disc]->newframe = CurrentTextures[disc];
+	/* Same guard as HighlightDisc: this one had neither a range check nor a
+	 * null check, so an out-of-range disc wrote through a garbage pointer. */
+	if (disc < 0 || disc >= TITLE_DISCS)
+		return;
+
+	if( PolyAnim[disc] )
+		PolyAnim[disc]->newframe = CurrentTextures[disc];
 }
 
 /*===================================================================

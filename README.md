@@ -48,6 +48,23 @@ the game shows a reminder at start-up.
 | Select | Rear view *(New 3DS)*, turbo *(Old 3DS)* |
 | Start | Pause menu |
 
+### Updates
+
+With the updater built in, the game checks for a newer release when the title
+screen appears (the archive.org item
+[`forsaken3ds`](https://archive.org/details/forsaken3ds), and the
+[GitHub releases](https://github.com/colbyshores/forsaken-3ds/releases) when
+archive.org cannot be reached). A newer one is offered in a title-screen
+menu: **install now** downloads it and installs it over the installed `.cia`,
+**not now** skips it, and **restart now** restarts into it. The menu stays
+locked while an update is in progress, because a level load would release the
+updater and cancel the download or stop the install mid-write.
+
+The updater keeps its settings in `sdmc:/3ds/forsaken/updater.cfg` (seeded on
+the first boot, never rewritten afterwards); `checked=0` there turns the check
+off. `sdmc:/3ds/forsaken/updater_ca.pem` is the TLS root bundle it rewrites at
+every start.
+
 ## Building
 
 Requirements: [devkitPro](https://devkitpro.org/wiki/Getting_Started) with
@@ -56,6 +73,19 @@ and `3ds-liblua51`; Python 3; `p7zip`, `bchunk` and `ffmpeg` for asset
 extraction; `git` and network access once, for the 3DS build's ENet (the
 first `make -f Makefile.3ds` fetches ENet 1.3.18 into `tools/enet-build/`
 and checks the commit; `make -f Makefile.3ds enet-fetch` does it alone).
+
+The self-updater is a git submodule at
+`forsaken_3ds/third_party/3ds-updater`, pinned to the commit
+`052751ba` (the same one mdk-sdl uses). Check it out once:
+
+```bash
+git submodule update --init --recursive
+```
+
+The updater also needs the `3ds-curl` and `3ds-mbedtls` portlibs
+(`sudo dkp-pacman -S 3ds-curl 3ds-mbedtls`). Without them, or without the
+submodule, the build leaves the updater out and the game is otherwise the
+same; a release build refuses to run without it.
 
 **1. Game data** (not included — use a copy you own). Either:
 

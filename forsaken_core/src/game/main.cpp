@@ -14,6 +14,7 @@
 #include <search.h>
 #endif
 #include "ui/version.h"
+#include "ui/update.h"
 #include "rendering/render.h"
 #include "util/util.h"
 #include "data/file.h"
@@ -350,6 +351,9 @@ void CleanUpAndPostQuit(void)
 
 	// close up lua
 	lua_shutdown();
+
+	// join the updater worker before networking goes away
+	update_shutdown();
 
 	// cleanup networking
 	network_cleanup();

@@ -1,0 +1,3 @@
+[submodule "forsaken_3ds/third_party/3ds-updater"]
+	path = forsaken_3ds/third_party/3ds-updater
+	url = https://github.com/colbyshores/3ds-updater.git

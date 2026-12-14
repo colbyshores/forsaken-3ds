@@ -33,6 +33,7 @@
 #include "game/main.h"
 #include "util/util.h"
 #include "util/platform.h"
+#include "ui/update.h"
 
 namespace {
 
@@ -105,6 +106,9 @@ void SocService::release()
 
 bool platform_net_acquire( void )
 {
+	/* The updater owns its own SOC buffer while it is up. Release it (joins
+	 * its worker) before ENet takes the service and the heap. */
+	update_release( "network" );
 	return g_soc.acquire();
 }
 
