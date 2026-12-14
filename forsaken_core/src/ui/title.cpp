@@ -107,6 +107,9 @@ static char UpdateSecondaryText[32] = "not now";
 /* TEXTINFO::oldtext is MAX_TEXT_LENGTH bytes; keeping this buffer the same
  * size prevents CheckForRefresh from restarting on every frame. */
 static char UpdateDetailText[MAX_TEXT_LENGTH] = "";
+/* How long the update menu's text takes to fade up once the green panel has
+ * slid into place. */
+constexpr float UPDATE_TEXT_FADE_TIME = 0.35F;
 static void UpdateMenuEntry( MENU * Menu );
 static void UpdatePrimaryAction( MENUITEM * Item );
 static void UpdateSecondaryAction( MENUITEM * Item );
@@ -890,14 +893,35 @@ MENU	MENU_NEW_Error = {
 	}
 };
 
+/* The update menu lives on the VDU. While the camera is still on the discs
+ * the green panel is sliding in, and the text must not be on screen yet:
+ * MenuDraw draws the items of whichever menu is current whenever the camera
+ * is NOT at a VDU (that is the disc menus' rule), so without this the
+ * update menu's text would appear over the slide. The VDU path queues the
+ * text when the panel lands (ProcessVduItems), and by then the camera is
+ * at the VDU and these wrappers let it through. */
+static void UpdateDrawFlatMenuName( MENUITEM *Item )
+{
+	if( CameraStatus != CAMERA_AtRightVDU && CameraStatus != CAMERA_AtLeftVDU )
+		return;
+	DrawFlatMenuName( Item );
+}
+
+static void UpdateDrawFlatMenuItem( MENUITEM *Item )
+{
+	if( CameraStatus != CAMERA_AtRightVDU && CameraStatus != CAMERA_AtLeftVDU )
+		return;
+	DrawFlatMenuItem( Item );
+}
+
 MENU	MENU_NEW_Update = {
 	(u_int8_t*)"", UpdateMenuEntry, nullptr, nullptr, 0,
 	{
-		{ 0,   0, 200,  20, 0, (u_int8_t*)"", FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateTitleText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
-		{ 0,  22, 200,  40, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateStatusText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
-		{ 0,  62, 200,  88, 0, (u_int8_t*)UpdatePrimaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, nullptr, nullptr, UpdatePrimaryAction, DrawFlatMenuItem, nullptr, 0 },
-		{ 0,  96, 200, 122, 0, (u_int8_t*)UpdateSecondaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, nullptr, nullptr, UpdateSecondaryAction, DrawFlatMenuItem, nullptr, 0 },
-		{ 0, 132, 200, 166, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh, (void *)UpdateDetailText, nullptr, nullptr, DrawFlatMenuName, nullptr, 0 },
+		{ 0,   0, 200,  20, 0, (u_int8_t*)"", FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh | TEXTFLAG_FadeBrightness, (void *)UpdateTitleText, nullptr, nullptr, UpdateDrawFlatMenuName, nullptr, 0 },
+		{ 0,  22, 200,  40, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh | TEXTFLAG_FadeBrightness, (void *)UpdateStatusText, nullptr, nullptr, UpdateDrawFlatMenuName, nullptr, 0 },
+		{ 0,  62, 200,  88, 0, (u_int8_t*)UpdatePrimaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh | TEXTFLAG_FadeBrightness, nullptr, nullptr, UpdatePrimaryAction, UpdateDrawFlatMenuItem, nullptr, 0 },
+		{ 0,  96, 200, 122, 0, (u_int8_t*)UpdateSecondaryText, FONT_Medium, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh | TEXTFLAG_FadeBrightness, nullptr, nullptr, UpdateSecondaryAction, UpdateDrawFlatMenuItem, nullptr, 0 },
+		{ 0, 132, 200, 166, 0, (u_int8_t*)"", FONT_Small, TEXTFLAG_CentreX | TEXTFLAG_CentreY | TEXTFLAG_ForceFit | TEXTFLAG_Instant | TEXTFLAG_CheckForRefresh | TEXTFLAG_FadeBrightness, (void *)UpdateDetailText, nullptr, nullptr, UpdateDrawFlatMenuName, nullptr, 0 },
 
 		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
 	}
@@ -2781,6 +2805,11 @@ float RoomDarkness, OldRoomDarkness;
 
 bool VDU_Ready;
 
+/* The brightness the fading VDU text is drawn at (0 = dark, 1 = full). Only
+ * text with TEXTFLAG_FadeBrightness uses it: the update menu's text fades up
+ * after the green panel has slid into place. */
+float Title_TextFade = 1.0F;
+
 float HoloLightBrightness, OldHoloLightBrightness;
 
 float OldHoloPadHeight;
@@ -4139,6 +4168,7 @@ static void UpdateMenuRefresh( void )
 	else switch( state )
 	{
 	case UpdateState::UpdateAvailable:
+	{
 		snprintf( UpdateTitleText, sizeof( UpdateTitleText ), "update available" );
 		if( update_version_text()[0] )
 			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "version %s is ready", update_version_text() );
@@ -4146,10 +4176,19 @@ static void UpdateMenuRefresh( void )
 			snprintf( UpdateStatusText, sizeof( UpdateStatusText ), "a newer build is ready" );
 		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "install now" );
 		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "not now" );
-		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "installs over this title" );
+		/* The update needs room for the download AND for the installed title
+		 * (the install writes the new one over the old), so say how much
+		 * free space the card needs before the download starts. */
+		uint64_t size = update_artifact_size();
+		if( size != 0 )
+			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "keep %u MB free on the SD card",
+				(unsigned) ( ( size * 2 ) / ( 1024 * 1024 ) + 1 ) );
+		else
+			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "installs over this title" );
 		primary = true;
 		secondary = true;
 		break;
+	}
 
 	case UpdateState::Downloading:
 	{
@@ -4204,7 +4243,16 @@ static void UpdateMenuRefresh( void )
 			update_error_text()[0] ? update_error_text() : "could not install the update" );
 		snprintf( UpdatePrimaryText, sizeof( UpdatePrimaryText ), "retry" );
 		snprintf( UpdateSecondaryText, sizeof( UpdateSecondaryText ), "back" );
-		snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "check again, or go back" );
+		/* The install writes the new title over the old one, so a card that
+		 * is nearly full fails there. The library's own space check cannot
+		 * see the free space on a 3DS (statvfs reports 0), so say what the
+		 * player should do. */
+		if( update_error_code() == 5 /* UPDATER_ERR_INSTALL */ )
+			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "the sd card may be full" );
+		else if( update_error_code() == 6 /* UPDATER_ERR_NO_SPACE */ )
+			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "free up space on the sd card" );
+		else
+			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "check again, or go back" );
 		primary = true;
 		secondary = true;
 		break;
@@ -4259,6 +4307,18 @@ static void UpdateMenuRefresh( void )
 	UpdateSetAction( 2, primary );
 	UpdateSetAction( 3, secondary );
 
+	/* Fade the text up once the panel has landed. The ramp runs while the
+	 * camera is at the VDU, which is exactly when the text is on screen. */
+	if( VDU_Ready && ( CameraStatus == CAMERA_AtRightVDU || CameraStatus == CAMERA_AtLeftVDU ) )
+	{
+		if( Title_TextFade < 1.0F )
+		{
+			Title_TextFade += framelag / UPDATE_TEXT_FADE_TIME;
+			if( Title_TextFade > 1.0F )
+				Title_TextFade = 1.0F;
+		}
+	}
+
 	if( CurrentMenu == &MENU_NEW_Update )
 	{
 		/* MenuChange picks the first item with a callback, which is the
@@ -4284,6 +4344,9 @@ static void UpdateMenuRefresh( void )
 
 static void UpdateMenuEntry( MENU * /*Menu*/ )
 {
+	/* The text fades up once the green panel has slid into place, so it
+	 * starts dark and comes up with the VDU. */
+	Title_TextFade = 0.0F;
 	UpdateMenuRefresh();
 	NoMenuBack = update_busy();
 }
@@ -10706,6 +10769,15 @@ bool DisplayTextCharacter(TEXTINFO *TextInfo, int line, int pos, int font, float
 				ScrPolys[TempPoly].G = 100;
 				ScrPolys[TempPoly].B = 100;
 			}
+			else if (TextInfo->flags & TEXTFLAG_FadeBrightness)
+			{
+				/* The VDU text fades up when the panel lands: the glyphs are
+				 * the green font multiplied by this brightness. */
+				u8 brightness = (u8) ( 255.0F * Title_TextFade );
+				ScrPolys[TempPoly].R = brightness;
+				ScrPolys[TempPoly].G = brightness;
+				ScrPolys[TempPoly].B = brightness;
+			}
 			else
 			{
 				ScrPolys[TempPoly].R = 255;
@@ -11161,13 +11233,16 @@ void ProcessTextItems (void)
 	{
 		if (HighlightItem[i] && VDU_Ready)
 		{
+			/* A fading item's cursor box fades with its text, so the box
+			 * does not sit there at full brightness around dark letters. */
+			float fade = ( HighlightItem[i]->flags & TEXTFLAG_FadeBrightness ) ? Title_TextFade : 1.0F;
 			switch (HighlightStatus[i])
 			{
 			case HighlightType::Static:
-				DrawHighlightBox(HighlightItem[i], 64, 255, 64);
+				DrawHighlightBox(HighlightItem[i], (u_int8_t) ( 64.0F * fade ), 255, (u_int8_t) ( 64.0F * fade ) );
 				break;
 			default:
-				DrawHighlightBox(HighlightItem[i], r, g, b);
+				DrawHighlightBox(HighlightItem[i], (u_int8_t) ( r * fade ), (u_int8_t) ( g * fade ), (u_int8_t) ( b * fade ) );
 				break;
 			}
 		}

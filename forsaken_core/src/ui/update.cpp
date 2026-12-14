@@ -21,6 +21,7 @@ struct Snapshot {
 	char version[24] = "";
 	char error[64] = "";
 	int32_t error_code = 0;
+	uint64_t size = 0;
 	uint64_t done = 0;
 	uint64_t total = 0;
 	bool valid = false;
@@ -39,6 +40,9 @@ bool g_initialized = false;
 constexpr const char * UPDATER_DIR = "sdmc:/3ds/forsaken";
 constexpr const char * UPDATER_CFG = "sdmc:/3ds/forsaken/updater.cfg";
 constexpr const char * UPDATER_CA = "sdmc:/3ds/forsaken/updater_ca.pem";
+/* The library's own diagnostics, so a failed install can be read off the
+ * card (the SVC output only reaches a debugger). */
+constexpr const char * UPDATER_LOG = "sdmc:/3ds/forsaken/updater.log";
 constexpr const char * UPDATER_TMP = "sdmc:/3ds/forsaken/update_tmp.cia";
 constexpr const char * ARCHIVE_META = "https://archive.org/metadata/forsaken3ds";
 constexpr const char * ARCHIVE_DL = "https://archive.org/download/forsaken3ds/forsaken3ds.cia";
@@ -94,6 +98,7 @@ void capture( void )
 	copy_text( g_snapshot.version, sizeof( g_snapshot.version ), result.version );
 	copy_text( g_snapshot.error, sizeof( g_snapshot.error ), result.error_text );
 	g_snapshot.error_code = result.error;
+	g_snapshot.size = result.size;
 	updater_get_progress( & g_snapshot.done, & g_snapshot.total );
 	g_snapshot.valid = true;
 }
@@ -226,6 +231,28 @@ void updater_host_log( const char * msg )
 		return;
 	svcOutputDebugString( msg, (s32) strlen( msg ) );
 	svcOutputDebugString( "\n", 1 );
+
+#ifdef THREEDS_UPDATER
+	/* The library's diagnostics (the failing Result and the offset it failed
+	 * at) are the only way to tell an install failure from a full card, and
+	 * the SVC output only reaches a debugger. Write them to the card too, so
+	 * the owner can read them off the console. Rare events, and never in the
+	 * frame loop. */
+	{
+		static FILE * log_fp;
+		if( log_fp == nullptr )
+		{
+			mkdir( UPDATER_DIR, 0777 );
+			log_fp = fopen( UPDATER_LOG, "a" );
+		}
+		if( log_fp != nullptr )
+		{
+			fputs( msg, log_fp );
+			fputc( '\n', log_fp );
+			fflush( log_fp );
+		}
+	}
+#endif
 }
 
 void updater_host_local_version( int out[3] )
@@ -509,4 +536,9 @@ const char * update_error_text( void )
 int32_t update_error_code( void )
 {
 	return g_snapshot.error_code;
+}
+
+uint64_t update_artifact_size( void )
+{
+	return g_snapshot.size;
 }

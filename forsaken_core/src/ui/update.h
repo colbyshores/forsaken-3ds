@@ -86,3 +86,8 @@ const char * update_error_text( void );
 /* The library's failure code for the same failure (0 when none): it tells
  * TLS from HTTP from a short read when the text cannot. */
 int32_t update_error_code( void );
+
+/* The remote artifact's size in bytes (0 when unknown). The install needs
+ * room for the download AND for the installed title, so the space the
+ * player needs is about twice this. */
+uint64_t update_artifact_size( void );
