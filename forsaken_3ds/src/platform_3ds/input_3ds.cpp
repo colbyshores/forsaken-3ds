@@ -54,6 +54,11 @@ namespace {
 class HidPoller {
 	public:
 	bool poll();
+	/* The Y button's edge, for the title's update prompt (platform.h).
+	 * Recomputed on every poll instead of accumulated: Y is MOVE_BACK in
+	 * flight, and a press there must not linger until the next visit to the
+	 * title. */
+	bool y_edge = false;
 
 	private:
 	void suppress_all();
@@ -329,6 +334,12 @@ bool HidPoller::poll()
 	 * During gameplay B is fire secondary (joy button 1). */
 	{
 		int menu_open = _3ds_is_menu_open();
+		/* The update prompt's key (platform.h): Y is the title's "press Y to
+		 * update" key and nothing else. It is read as an edge here, not as
+		 * a key event, so it stays out of the menu's letter search, the key
+		 * rebind and the text fields. Recomputed every pass (Y is
+		 * MOVE_BACK in flight, so a press there must not linger). */
+		y_edge = (kDown & KEY_Y) != 0;
 		/* A confirms a menu item. In gameplay A must NOT drive RETURN: the
 		 * engine binds send_msg to RETURN, so an ungated A opened the chat
 		 * keyboard mid-match instead of strafing. Mirror the B/ESCAPE gate
@@ -384,10 +395,19 @@ void HidPoller::suppress_all()
 	memset(joy_hat_state[0],    0, sizeof(joy_hat_state[0]));
 	memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
 	input_buffer_reset();
+	y_edge = false;
 }
 
 namespace { HidPoller g_hid; }
 
 bool handle_events(void) { return g_hid.poll(); }
+
+/* The Y button's edge for the title's update prompt (platform.h). It is a
+ * side channel, never a key event: a Y in the menu input stream would be a
+ * letter search, a key rebind, or text typed into a field. */
+bool platform_update_key_pressed(void)
+{
+	return g_hid.y_edge;
+}
 
 #endif /* __3DS__ */

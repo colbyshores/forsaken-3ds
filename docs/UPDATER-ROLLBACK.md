@@ -93,6 +93,24 @@ it is published. The first check on a card with no recorded baseline records
 whatever is on archive.org at that moment and stays quiet, so a build
 published before that first boot is never offered to anyone.
 
+## What the player sees
+
+The updater never opens a menu by itself. It leaves a line at the bottom of
+the top screen, in the HUD's 4x5 font and HUD colour, and Y opens the update
+menu from the title's start menu:
+
+| State | The line |
+|---|---|
+| checking | `CHECKING FOR UPDATES...` (still, centred) |
+| an update is waiting | `UPDATE AVAILABLE - PRESS Y TO UPDATE` (scrolling) |
+| up to date, failed, cancelled | nothing — the updater stays quiet |
+
+Inside the menu: **install now**, **not now**, **retry**, **back**, **restart
+now**, with the download percentage and the install state on screen. B
+cancels a running download and closes the menu otherwise (the offer stays:
+the line comes back and Y opens it again). "Not now" is the explicit way to
+dismiss the offer for the session.
+
 
 ## Rolling back
 

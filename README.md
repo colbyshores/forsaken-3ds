@@ -54,10 +54,11 @@ With the updater built in, the game checks for a newer release when the title
 screen appears (the archive.org item
 [`forsaken3ds`](https://archive.org/details/forsaken3ds), and the
 [GitHub releases](https://github.com/colbyshores/forsaken-3ds/releases) when
-archive.org cannot be reached). A newer one is offered in a title-screen
-menu: **install now** downloads it and installs it over the installed `.cia`,
-**not now** skips it, and **restart now** restarts into it. The menu stays
-locked while an update is in progress, because a level load would release the
+archive.org cannot be reached). It never opens a menu by itself: a line at the
+bottom of the top screen says an update is waiting, and **Y** opens the
+update menu, where **install now** downloads it and installs it over the
+installed `.cia` and **restart now** restarts into it. The menu stays locked
+while an update is in progress, because a level load would release the
 updater and cancel the download or stop the install mid-write.
 
 The updater keeps its settings in `sdmc:/3ds/forsaken/updater.cfg` (seeded on

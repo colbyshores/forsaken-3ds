@@ -4340,22 +4340,129 @@ static void UpdateSecondaryAction( MENUITEM * /*Item*/ )
 }
 
 #ifdef __3DS__
-static void UpdateMaybePresent( void )
+/* The offer does not open the update menu by itself any more (owner): a
+ * line at the bottom of the top screen says an update is waiting and to
+ * press Y, and Y opens the menu. The line is the affordance, so the menu
+ * only opens where the line is shown: on the start menu, with an offer the
+ * player has not dismissed. */
+static bool UpdateStartMenuIs( void )
 {
-	if( MyGameStatus != STATUS_Title || CurrentMenu != &MENU_Start )
+	/* MENU_Start is a copy that QuickStart can replace with the create-game
+	 * or connection menus (title.cpp's QuickStart block), so the pointer
+	 * alone does not say "the start menu": the entry function does. */
+	return CurrentMenu == &MENU_Start && CurrentMenu->FuncEntry == InitStartMenu;
+}
+
+static void UpdateOfferKeyCheck( void )
+{
+	/* DisplayTitle also runs for the waiting-to-start, starting-multiplayer
+	 * and between-levels statuses, and the Y edge is a raw button: everything
+	 * that is not the title screen's own menu must ignore it. */
+	if( MyGameStatus != STATUS_Title || ! UpdateStartMenuIs() )
+		return;
+	if( WasteAFrame || QuickStart != QuickStartMode::None )
+		return;
+	if( controls_3ds_menu_is_open() || platform_text_editor_is_open() )
+		return;
+	if( MenuState == MENUSTATE_Text || MenuState == MENUSTATE_Text2 )
+		return;
+	if( MenuStackLevel >= MAXMENULEVELS )
 		return;
 	if( ! update_offer_pending() )
 		return;
+	if( ! platform_update_key_pressed() )
+		return;
 
-	MENUITEM ChangeItem;
+	/* The camera pans to the VDU the menu lives on; the old auto-present did
+	 * the same, and without it the VDU never becomes ready and the menu
+	 * would open blank. */
 	if( ( CameraStatus != CAMERA_AtLeftVDU ) && ( CameraStatus != CAMERA_AtRightVDU ) )
 		MENU_NEW_Update.MenuStatus = TITLE_TIMER_NormalPanToRightVDU;
 	else
 		MENU_NEW_Update.MenuStatus = CurrentMenu->MenuStatus;
 
-	memset( & ChangeItem, 0, sizeof( ChangeItem ) );
-	ChangeItem.Value = &MENU_NEW_Update;
-	MenuChange( & ChangeItem );
+	MenuChangeEx( &MENU_NEW_Update );
+}
+
+/* ---- the updater's line at the bottom of the top screen ---------------- */
+
+/* The offer line, in the in-game HUD's 4x5 font (the same one the yellow
+ * HUD messages use) along the bottom of the top screen. The offer scrolls:
+ * it is an invitation, and the motion is what makes a line at the edge of
+ * the screen read as something to look at. Everything else the updater has
+ * to say is a warning or a progress figure, and those stay put so they can
+ * be read. */
+constexpr float UPDATE_LINE_SCROLL_PX_PER_TICK = 1.0F;	/* ~71 px/s at 71 Hz */
+constexpr int UPDATE_LINE_GAP = 40;						/* blank px between passes */
+
+static void UpdateOfferLine( void )
+{
+	static float scroll = 0.0F;
+	static char last_line[ 96 ] = "";
+	char line[ 96 ];
+	const int screen_w = render_info.window_size.cx;
+	const int screen_h = render_info.window_size.cy;
+	bool scrolls = false;
+
+	line[0] = 0;
+
+	if( MyGameStatus == STATUS_Title && update_state() == UpdateState::Checking )
+	{
+		/* What the game is doing, not an invitation: it sits still and
+		 * centred, because it is only on screen for a moment and a line
+		 * that moves is harder to read. */
+		snprintf( line, sizeof( line ), "checking for updates..." );
+	}
+	else if( MyGameStatus == STATUS_Title && CurrentMenu != &MENU_NEW_Update &&
+		update_offer_pending() && UpdateStartMenuIs() )
+	{
+		/* The invitation scrolls: it is the one line that has to catch the
+		 * player's eye at the edge of the screen. */
+		snprintf( line, sizeof( line ), "update available - press Y to update" );
+		scrolls = true;
+	}
+
+	if( line[0] == 0 )
+	{
+		scroll = 0.0F;
+		last_line[0] = 0;
+		return;
+	}
+
+	const int text_w = (int) strlen( line ) * FontWidth;
+	const int period = screen_w + text_w + UPDATE_LINE_GAP;
+
+	/* A new line starts its pass from the right edge. */
+	if( strcmp( line, last_line ) != 0 )
+	{
+		copy_string( last_line, sizeof( last_line ), line );
+		scroll = 0.0F;
+	}
+
+	int x;
+
+	if( scrolls )
+	{
+		scroll += UPDATE_LINE_SCROLL_PX_PER_TICK * framelag;
+		if( scroll >= (float) period )
+		{
+			/* One frame is a small step, but a stall (a load, a suspend) can
+			 * be longer than the whole pass: start it again rather than
+			 * leave the line off screen for seconds. */
+			scroll = 0.0F;
+		}
+		/* Print4x5Text treats x == -1 as "carry on from the last pen
+		 * position", so the drawn x must never be exactly -1. */
+		x = screen_w - (int) scroll;
+		if( x == -1 )
+			x = 0;
+	}
+	else
+		x = ( screen_w - text_w ) / 2;
+
+	/* The HUD's own colour (yellow by default): the line is the HUD's
+	 * voice, and it follows the player's HUD colour setting. */
+	Print4x5Text( line, x, screen_h - FontHeight - 4, MsgColours.HUDColour );
 }
 #endif
 
@@ -4482,9 +4589,12 @@ bool DisplayTitle(void)
 
 #ifdef __3DS__
 	update_poll();
-	UpdateMaybePresent();
+	UpdateOfferKeyCheck();
 	if( CurrentMenu == &MENU_NEW_Update )
 		UpdateMenuRefresh();
+	/* Queued before the scene begins, so the line is drawn in this frame's
+	 * top-screen pass. */
+	UpdateOfferLine();
 #endif
 
 	// initialise sfx
@@ -5108,7 +5218,23 @@ void MenuBack()
 	if ( MyGameStatus == STATUS_BetweenLevels )
 		return;
 
-	if ( CurrentMenu == &MENU_NEW_Update && ! update_busy() )
+#ifdef __3DS__
+	/* B cancels a running download, and that press belongs to the updater
+	 * alone: it must not also back out of the menu. The library refuses a
+	 * cancel once the install has started (the title is being overwritten),
+	 * so this can never stop an install mid-write. */
+	if ( CurrentMenu == &MENU_NEW_Update && update_state() == UpdateState::Downloading )
+	{
+		update_cancel();
+		return;
+	}
+#endif
+
+	/* Backing out of the update menu closes it; the offer stays, so the line
+	 * at the bottom of the top screen is still there and Y opens the menu
+	 * again. "Not now" is the explicit way to dismiss the offer. */
+	if ( CurrentMenu == &MENU_NEW_Update && ! update_busy() &&
+		update_state() != UpdateState::UpdateAvailable )
 		update_dismiss();
 
 	if ( NoMenuBack )

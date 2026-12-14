@@ -565,6 +565,14 @@ P1–P6. Correctness requirements apply in cold paths too.
   (the mdk-sdl run that shipped this rule ran out of heap in LEVEL4/LEVEL7
   with 4.4 MB resident). The release is idempotent, and the updater stays down
   for the rest of the session once released: one check per boot.
+- The updater never opens a menu by itself. It leaves a line at the bottom of
+  the top screen (`UpdateOfferLine()`, `ui/title.cpp`) in the HUD's 4x5 font
+  and HUD colour, and the Y button opens `MENU_NEW_Update` from the title's
+  start menu only (`UpdateOfferKeyCheck()`). Y is a **side channel**
+  (`platform_update_key_pressed()`, `platform.h`), never a key event: a Y in
+  the menu input stream would be a letter search (`CursorSearch`), a key
+  rebind, or text typed into a field. The Y edge is recomputed every poll and
+  cleared while an overlay owns the input.
 
 ### P5 — RomFS, SD access, and streaming
 
