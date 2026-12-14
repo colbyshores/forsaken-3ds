@@ -63,6 +63,36 @@ PLAT_SRCDIR := $(SRCDIR)/forsaken_3ds/src
 SRC_DIRS    := $(sort $(shell find $(CORE_SRCDIR) $(PLAT_SRCDIR) -type d))
 vpath %.cpp $(SRC_DIRS)
 
+# Product release version, shared by the updater and the CIA title version.
+# ui/version.h is NOT this: its PXMPV is the multiplayer protocol version.
+PRODUCT_VERSION_HEADER := $(CORE_SRCDIR)/ui/product_version.h
+PRODUCT_VERSION_MAJOR := $(shell sed -n 's/^#define[[:space:]]*FORSAKEN_PRODUCT_VERSION_MAJOR[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(PRODUCT_VERSION_HEADER))
+PRODUCT_VERSION_MINOR := $(shell sed -n 's/^#define[[:space:]]*FORSAKEN_PRODUCT_VERSION_MINOR[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(PRODUCT_VERSION_HEADER))
+PRODUCT_VERSION_MICRO := $(shell sed -n 's/^#define[[:space:]]*FORSAKEN_PRODUCT_VERSION_MICRO[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(PRODUCT_VERSION_HEADER))
+PRODUCT_VERSION_STRING := $(shell sed -n 's/^#define[[:space:]]*FORSAKEN_PRODUCT_VERSION_STRING[[:space:]]*"\([^"]*\)".*/\1/p' $(PRODUCT_VERSION_HEADER))
+ifeq ($(strip $(PRODUCT_VERSION_MAJOR)),)
+$(error $(PRODUCT_VERSION_HEADER) has no FORSAKEN_PRODUCT_VERSION_MAJOR)
+endif
+ifeq ($(strip $(PRODUCT_VERSION_MINOR)),)
+$(error $(PRODUCT_VERSION_HEADER) has no FORSAKEN_PRODUCT_VERSION_MINOR)
+endif
+ifeq ($(strip $(PRODUCT_VERSION_MICRO)),)
+$(error $(PRODUCT_VERSION_HEADER) has no FORSAKEN_PRODUCT_VERSION_MICRO)
+endif
+ifneq ($(shell test $(PRODUCT_VERSION_MAJOR) -lt 64 && echo yes),yes)
+$(error FORSAKEN_PRODUCT_VERSION_MAJOR must be below 64 for the CIA title version)
+endif
+ifneq ($(shell test $(PRODUCT_VERSION_MINOR) -lt 64 && echo yes),yes)
+$(error FORSAKEN_PRODUCT_VERSION_MINOR must be below 64 for the CIA title version)
+endif
+ifneq ($(shell test $(PRODUCT_VERSION_MICRO) -lt 16 && echo yes),yes)
+$(error FORSAKEN_PRODUCT_VERSION_MICRO must be below 16 for the CIA title version)
+endif
+ifneq ($(PRODUCT_VERSION_STRING),$(PRODUCT_VERSION_MAJOR).$(PRODUCT_VERSION_MINOR).$(PRODUCT_VERSION_MICRO))
+$(error FORSAKEN_PRODUCT_VERSION_STRING does not match the numeric product version)
+endif
+PRODUCT_VERSION_PACKED := $(shell expr \( $(PRODUCT_VERSION_MAJOR) \* 1024 \) + \( $(PRODUCT_VERSION_MINOR) \* 16 \) + $(PRODUCT_VERSION_MICRO))
+
 
 #---------------------------------------------------------------------------------
 # Compiler / Linker flags
@@ -125,6 +155,36 @@ LDFLAGS := $(ARCH) -specs=3dsx.specs \
 
 LIBS := -lcitro3d
 LIBS += -lctru -lpng -lz -llua5.1 -lm
+
+#---------------------------------------------------------------------------------
+# 3ds-updater (self-update). Optional for development builds: the game is
+# identical without the portlibs. The source is a git submodule
+# (forsaken_3ds/third_party/3ds-updater), pinned to the same commit mdk-sdl
+# uses; it is versioned with the game, never fetched at build time.
+# Release builds require all four archives.
+#---------------------------------------------------------------------------------
+
+UPDATER_COMMIT := 052751ba6ab3102febfca6c29c83b40889e2298c
+UPDATER_SRC    := $(SRCDIR)/forsaken_3ds/third_party/3ds-updater
+UPDATER_BUILD  := $(BUILD)/updater
+UPDATER_OBJ    := $(UPDATER_BUILD)/updater_3ds.o
+UPDATER_LIBS   :=
+UPDATER_PORTLIB_FILES := $(addprefix $(PORTLIBS)/lib/,libcurl.a libmbedtls.a libmbedx509.a libmbedcrypto.a)
+UPDATER_PORTLIB_FOUND := $(wildcard $(UPDATER_PORTLIB_FILES))
+
+ifeq ($(words $(UPDATER_PORTLIB_FOUND)),4)
+ifneq ($(wildcard $(UPDATER_SRC)/src/updater_3ds.cpp),)
+CFLAGS += -DTHREEDS_UPDATER -I$(UPDATER_SRC)/include
+UPDATER_LIBS := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto
+# curl before ctru: static resolution is left-to-right, and curl pulls the
+# system calls out of libctru's soc layer.
+LIBS := $(UPDATER_LIBS) $(LIBS)
+else
+$(warning 3DS updater disabled; the submodule is not checked out (git submodule update --init --recursive))
+endif
+else ifneq ($(strip $(UPDATER_PORTLIB_FOUND)),)
+$(warning 3DS updater disabled; missing portlib archives: $(filter-out $(UPDATER_PORTLIB_FOUND),$(UPDATER_PORTLIB_FILES)))
+endif
 
 #---------------------------------------------------------------------------------
 # ENet (multiplayer transport), pinned. Third-party C, built here as C with
@@ -283,7 +343,7 @@ $(BUILD)/render_c3d.o: $(SHADER_HEADER) $(AMAP_SHADER_HEADER)
 # release itself (its sub-makes run it), and not a dry run or a question
 # (-n, -q), which must not change state; the find costs seconds on the real
 # tree.
-ROMFS_CHECK_SKIP_GOALS := clean romfs-clean release-check release-amap-check tools-fetch release
+ROMFS_CHECK_SKIP_GOALS := clean romfs-clean release-check release-amap-check tools-fetch updater-fetch enet-fetch release
 ifeq ($(filter $(ROMFS_CHECK_SKIP_GOALS),$(MAKECMDGOALS)),)
 ifeq ($(findstring n,$(firstword -$(MAKEFLAGS)))$(findstring q,$(firstword -$(MAKEFLAGS))),)
 ifneq ($(wildcard $(ROMFS_STAMP)),)
@@ -446,10 +506,15 @@ $(OUTPUT_3DSX): $(OUTPUT_ELF) $(OUTPUT_SMDH) $(AMAP_STAMP)
 	@echo "Creating 3DSX..."
 	3dsxtool $< $@ --smdh=$(OUTPUT_SMDH) --romfs=$(ROMFS_STAGING)
 
-$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB)
+UPDATER_EXTRA_OBJ :=
+ifneq ($(UPDATER_LIBS),)
+UPDATER_EXTRA_OBJ := $(UPDATER_OBJ)
+endif
+
+$(OUTPUT_ELF): $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(UPDATER_EXTRA_OBJ)
 	@echo "Linking $(notdir $@)..."
 	@mkdir -p $(OUTDIR)
-	$(LINK_CC) $(LDFLAGS) $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(LIBS) -o $@
+	$(LINK_CC) $(LDFLAGS) $(addprefix $(BUILD)/,$(OFILES)) $(ENET_LIB) $(UPDATER_EXTRA_OBJ) $(LIBS) -o $@
 
 # --- ENet ---------------------------------------------------------------------
 .PHONY: enet-fetch
@@ -480,6 +545,37 @@ $(ENET_LIB): $(ENET_OFILES)
 
 # every engine object may include enet/enet.h
 $(addprefix $(BUILD)/,$(OFILES)): | $(ENET_PINNED)
+
+# --- 3ds-updater -------------------------------------------------------------
+# The self-updater is a git submodule (forsaken_3ds/third_party/3ds-updater),
+# the same shape mdk-sdl uses and the same pinned commit: the library is
+# versioned with the game, so a build cannot pick up a different updater.
+# A tree without the submodule checked out builds WITHOUT the updater (the
+# portlib gate below already decides that); it never fetches at build time.
+.PHONY: updater-fetch
+updater-fetch:
+	@if [ ! -f $(UPDATER_SRC)/src/updater_3ds.cpp ]; then \
+		echo "3ds-updater submodule is not checked out:"; \
+		echo "  git submodule update --init --recursive"; \
+		exit 1; \
+	fi
+	@# A git checkout carries the submodule's commit, so the pin is checked
+	@# there. A source tarball has no git metadata at all: its copy is the
+	@# pinned sources, and there is nothing left to verify.
+	@if [ -d $(UPDATER_SRC)/.git ]; then \
+		test "$$(git -C $(UPDATER_SRC) rev-parse HEAD)" = "$(UPDATER_COMMIT)" || \
+			{ echo "3ds-updater submodule is not commit $(UPDATER_COMMIT)"; \
+			  echo "  git submodule update --init --recursive"; exit 1; }; \
+	fi
+
+ifneq ($(UPDATER_LIBS),)
+$(UPDATER_BUILD)/%.o: $(UPDATER_SRC)/src/%.cpp $(STAMP)
+	@echo $(notdir $<)
+	@mkdir -p $(UPDATER_BUILD)
+	$(CXX) -MMD -MP -MF $(UPDATER_BUILD)/$*.d $(CXX_BASE_FLAGS) $(CXXFLAGS_ADD) -c $< -o $@
+
+-include $(wildcard $(UPDATER_BUILD)/*.d)
+endif
 
 # C++ translation units (phase 2). Same numeric flags as C -- the contract
 # applies to both -- plus the language flags AGENTS.md 9 requires. -std=gnu99
@@ -594,15 +690,17 @@ endif
 # run exits (found 2026-12-11: the release built fine, then the RSF was
 # gone and a manual makerom re-run failed).
 .SECONDARY: $(RSF_FILE)
-$(RSF_FILE): $(RSF_TEMPLATE) $(TITLEID_CFG) | $(BUILD)
+$(RSF_FILE): $(RSF_TEMPLATE) $(TITLEID_CFG) $(PRODUCT_VERSION_HEADER) | $(BUILD)
 	@mkdir -p $(BUILD)
-	sed -e 's/@PRODUCT_CODE@/$(PRODUCT_CODE)/' -e 's/@UNIQUE_ID@/$(UNIQUE_ID)/' $< > $@
-	@echo "[rsf] generated from $(TITLEID_CFG): Title ID $(TITLE_ID), ProductCode $(PRODUCT_CODE)"
+	sed -e 's/@PRODUCT_CODE@/$(PRODUCT_CODE)/' -e 's/@UNIQUE_ID@/$(UNIQUE_ID)/' \
+	    -e 's/@PRODUCT_VERSION_PACKED@/$(PRODUCT_VERSION_PACKED)/' $< > $@
+	@echo "[rsf] generated from $(TITLEID_CFG): Title ID $(TITLE_ID), ProductCode $(PRODUCT_CODE), title version $(PRODUCT_VERSION_PACKED)"
 
-$(OUTPUT_CIA): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE) $(CIA_ROMFS_STAMP) | tools-fetch
+$(OUTPUT_CIA): $(OUTPUT_ELF) $(OUTPUT_CIA_SMDH) $(OUTPUT_BNR) $(RSF_FILE) $(CIA_ROMFS_STAMP) $(PRODUCT_VERSION_HEADER) | tools-fetch
 	@echo "Building CIA..."
 	$(MAKEROM) -f cia -o $@ \
 		-rsf $(RSF_FILE) \
+		-ver $(PRODUCT_VERSION_PACKED) \
 		-target t -exefslogo \
 		-elf $(OUTPUT_ELF) \
 		-icon $(OUTPUT_CIA_SMDH) \
@@ -621,7 +719,7 @@ cia: $(OUTPUT_CIA)
 # line 1 alone took '\' for the source and deleted every valid .d file --
 # after which header-only edits never rebuilt anything. Join continuation
 # lines first, then take the first word after the colon.
-STALE_DFILES := $(shell for d in $(BUILD)/*.d; do [ -f "$$d" ] || continue; s=$$(tr -d '\\\n' < "$$d" | sed 's/^[^:]*:[[:space:]]*//' | cut -d' ' -f1); [ -f "$$s" ] || echo "$$d"; done)
+STALE_DFILES := $(shell for d in $(BUILD)/*.d $(UPDATER_BUILD)/*.d; do [ -f "$$d" ] || continue; s=$$(tr -d '\\\n' < "$$d" | sed 's/^[^:]*:[[:space:]]*//' | cut -d' ' -f1); [ -f "$$s" ] || echo "$$d"; done)
 $(if $(STALE_DFILES),$(shell rm -f $(STALE_DFILES)))
 -include $(wildcard $(BUILD)/*.d)
 
@@ -647,7 +745,7 @@ $(if $(STALE_DFILES),$(shell rm -f $(STALE_DFILES)))
 
 FORBIDDEN_FLAGS := VERIFY_CFLAGS
 
-.PHONY: release release-check release-titleid-check
+.PHONY: release release-check release-titleid-check release-updater-check
 
 release-check:
 	@echo "[release] Verifying the flag environment..."
@@ -689,11 +787,25 @@ release-amap-check:
 		echo "[release] ABORT: levels without a map, see $(AMAP_REPORT)"; exit 1; fi
 	@echo "[release] every staged level has its map ($$(wc -l < $(AMAP_REPORT)) levels)"
 
-# Every built CIA must carry the canonical Title ID exactly.
+# Every built CIA must carry the canonical Title ID exactly, and the title
+# version the product version header says it must carry. AM refuses to
+# install a CIA whose title version is not newer than the installed one, so
+# a build with the wrong version can never be updated to.
 release-titleid-check:
-	@python3 $(SRCDIR)/tools/validate_titleid.py $(TITLEID_CFG) $(OUTPUT_CIA)
+	@python3 $(SRCDIR)/tools/validate_titleid.py --version $(PRODUCT_VERSION_PACKED) $(TITLEID_CFG) $(OUTPUT_CIA)
 
-release: release-check
+# A release without curl/mbedtls or without the updater submodule silently has
+# no self-update. Refuse that combination instead of shipping a reduced
+# artifact from a partial toolchain.
+release-updater-check:
+ifeq ($(UPDATER_LIBS),)
+	@echo "[release] ABORT: 3ds-curl/3ds-mbedtls are incomplete; this CIA would have no self-update."
+	@exit 1
+else
+	@echo "[release] updater enabled (3ds-updater $(UPDATER_COMMIT))"
+endif
+
+release: release-check release-updater-check
 	@echo "[release] Running 'make clean' to guarantee fresh .o files..."
 	@$(MAKE) -f Makefile.3ds clean
 	@echo "[release] Building the unified CIA (Title ID $(TITLE_ID))..."

@@ -168,7 +168,14 @@ AccessControlInfo:
 
 SystemControlInfo:
   SaveDataSize: 0KB
-  RemasterVersion: 0
+  # TITLE VERSION. This is the field AM compares when it installs a CIA over
+  # a running title: an install whose version is not newer than the
+  # installed one is refused ("same version"). It comes from the product
+  # version header (ui/product_version.h), never from a hand-edited number,
+  # so the title version and the updater's own version triple always agree.
+  # makerom v0.18.4 ignores the -ver command-line option: this line is the
+  # only thing that sets it.
+  RemasterVersion: @PRODUCT_VERSION_PACKED@
   StackSize: 0x40000
   Dependency:
     ac: 0x0004013000002402L

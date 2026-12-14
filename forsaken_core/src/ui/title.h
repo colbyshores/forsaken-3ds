@@ -244,6 +244,7 @@ constexpr int TEXTFLAG_ManualListHighlight = 4096; // I want to specify how a li
 constexpr int TEXTFLAG_CentreYBunched = 8192; // text is bunched up in centre of bounding box
 constexpr int TEXTFLAG_Pulse = 16384; // pulse text on and off
 constexpr int TEXTFLAG_TeamItem = 32768; // team select item
+constexpr int TEXTFLAG_FadeBrightness = 65536; // draw this text at the current fade level (title.cpp)
 
 constexpr int MAXNUMLINES = 64;
 constexpr int MAXPOINTERS = 8;

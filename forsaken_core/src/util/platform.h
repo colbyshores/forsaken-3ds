@@ -60,6 +60,15 @@ bool controls_3ds_menu_is_open(void);
 void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen) */
 LookPitchInvert controls_3ds_look_pitch_invert(void);	/* the overlay's Invert Look Pitch choice */
 
+/* The Y button, as a one-shot edge, for the title's update prompt (the line
+ * at the bottom of the top screen says to press Y, and Y opens the update
+ * menu). It is a side channel and NOT a key event on purpose: the menu input
+ * stream would treat a Y keycode as a letter search (ProcessSelect's
+ * CursorSearch), a key rebind, or text typed into a field. The edge is
+ * recomputed every poll (Y is MOVE_BACK in flight, so a press there must not
+ * linger) and cleared while an overlay owns the input. */
+bool platform_update_key_pressed(void);
+
 /* Text entry for a menu text field (keyboard_3ds.cpp). begin() asks for it
  * with the field's label, text, length limit and whether it becomes a file
  * name, and returns the request's ticket (never 0; a new begin replaces the last

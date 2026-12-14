@@ -119,9 +119,12 @@ thread that executes float math, at thread entry, before any hot path runs.
 Both helpers exist: `vfp_set_fz_dn()` (`forsaken_3ds/src/platform_3ds/main_3ds.cpp`,
 called from `main` in `forsaken_core/src/game/main.cpp`) and
 `vfp_thread_fz_dn()` (called first thing in `MusicStream::thread_entry`,
-`forsaken_3ds/src/audio/music_3ds.cpp`). The only created thread is the music
-worker (16 KiB stack), which touches floats in its channel-restart path
-(`ndspChnSetRate` / `ndspChnSetMix` in `music_3ds.cpp`). Upstream libctru's
+`forsaken_3ds/src/audio/music_3ds.cpp`). The music worker has a 16 KiB stack
+and touches floats in its channel-restart path (`ndspChnSetRate` /
+`ndspChnSetMix` in `music_3ds.cpp`). A 3DS build with the self-updater also
+creates the updater worker (128 KiB stack); its first action is the host hook
+`updater_host_thread_init()` in `forsaken_core/src/ui/update.cpp`, which calls
+`vfp_thread_fz_dn()` before curl or mbedtls can run. Upstream libctru's
 `initThreadVars()` sets both bits for main and `threadCreate` threads —
 verify the linked libctru version; do not assume. The contract still
 requires the defensive helpers (T2K precedent):
@@ -130,6 +133,7 @@ requires the defensive helpers (T2K precedent):
 |---|---|---|
 | main | `vfp_set_fz_dn()` | start of `main` in `main.cpp`, before platform init; failure returns immediately |
 | music worker | `vfp_thread_fz_dn()` | first line of `MusicStream::thread_entry` in `music_3ds.cpp` |
+| updater worker | `vfp_thread_fz_dn()` via `updater_host_thread_init()` | first hook called by the pinned updater's worker entry, in `ui/update.cpp` |
 
 Every helper and call site MUST keep a rationale comment: decay can reach
 subnormals; FZ/DN are the chosen numerical mode; FPSCR is per-thread;
@@ -543,11 +547,32 @@ P1–P6. Correctness requirements apply in cold paths too.
 
 ### P4 — Worker synchronization and shutdown
 
-- The one worker (music) is guarded by a `LightLock`
+- The music worker is guarded by a `LightLock`
   (the `lock` member of `MusicStream`, `music_3ds.cpp`), joined before teardown, 25 ms poll
-  (`svcSleepThread` in `MusicStream::thread_entry`). `volatile` alone is not synchronization. New workers
+  (`svcSleepThread` in `MusicStream::thread_entry`). `volatile` alone is not
+  synchronization. New workers
   need: R1 helper, documented ownership, joinable lifetime, stack sized
   against its role. Do not add threads as an unmeasured performance fix.
+- The optional updater worker lives inside the pinned library
+  (`forsaken_3ds/third_party/3ds-updater`, a git submodule): it owns a
+  `LightLock`, a 4 MiB SOC buffer, the SD writes, and the install state.
+  `update_release()` (`forsaken_core/src/ui/update.cpp`) joins it and gives the
+  memory back **before every level load** (`ChangeLevel()`, `game/oct2.cpp`)
+  and before ENet takes SOC (`platform_net_acquire()`, `net/net_3ds.cpp`);
+  `update_shutdown()` joins it before networking is torn down
+  (`CleanUpAndPostQuit()`, `game/main.cpp`). The buffer is the difference
+  between a title screen and a level that aborts on an exhausted main heap
+  (the mdk-sdl run that shipped this rule ran out of heap in LEVEL4/LEVEL7
+  with 4.4 MB resident). The release is idempotent, and the updater stays down
+  for the rest of the session once released: one check per boot.
+- The updater never opens a menu by itself. It leaves a line at the bottom of
+  the top screen (`UpdateOfferLine()`, `ui/title.cpp`) in the HUD's 4x5 font
+  and HUD colour, and the Y button opens `MENU_NEW_Update` from the title's
+  start menu only (`UpdateOfferKeyCheck()`). Y is a **side channel**
+  (`platform_update_key_pressed()`, `platform.h`), never a key event: a Y in
+  the menu input stream would be a letter search (`CursorSearch`), a key
+  rebind, or text typed into a field. The Y edge is recomputed every poll and
+  cleared while an overlay owns the input.
 
 ### P5 — RomFS, SD access, and streaming
 

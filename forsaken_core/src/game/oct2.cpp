@@ -31,6 +31,7 @@
 #include "data/mxaload.h"
 #include "game/camera.h"
 #include "ui/title.h"
+#include "ui/update.h"
 #include "rendering/screenpolys.h"
 #include "input/controls.h"
 #include "net/net.h"
@@ -1733,6 +1734,11 @@ char TriggerName[256];
 ===================================================================*/
 bool ChangeLevel( void )
 {
+#ifdef __3DS__
+	/* The updater's SOC buffer and worker stack come from the main heap and
+	 * cannot live through a level load (AGENTS.md platform contract). */
+	update_release( "level load" );
+#endif
 
 	LevelNum = NewLevelNum;
 
