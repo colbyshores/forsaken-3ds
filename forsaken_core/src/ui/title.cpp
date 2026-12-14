@@ -10773,7 +10773,7 @@ bool DisplayTextCharacter(TEXTINFO *TextInfo, int line, int pos, int font, float
 			{
 				/* The VDU text fades up when the panel lands: the glyphs are
 				 * the green font multiplied by this brightness. */
-				u8 brightness = (u8) ( 255.0F * Title_TextFade );
+				u_int8_t brightness = (u_int8_t) ( 255.0F * Title_TextFade );
 				ScrPolys[TempPoly].R = brightness;
 				ScrPolys[TempPoly].G = brightness;
 				ScrPolys[TempPoly].B = brightness;

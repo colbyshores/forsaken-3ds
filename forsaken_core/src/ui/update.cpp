@@ -31,11 +31,11 @@ Snapshot g_snapshot;
 bool g_started = false;
 bool g_dismissed = false;
 bool g_install_asked = false;
-UpdateState g_last_logged_state = UpdateState::Unavailable;
 
 #ifdef THREEDS_UPDATER
 
 bool g_initialized = false;
+UpdateState g_last_logged_state = UpdateState::Unavailable;
 
 constexpr const char * UPDATER_DIR = "sdmc:/3ds/forsaken";
 constexpr const char * UPDATER_CFG = "sdmc:/3ds/forsaken/updater.cfg";
