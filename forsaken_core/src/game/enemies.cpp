@@ -3636,6 +3636,17 @@ ENEMY_TYPES	EnemyTypes[ MAX_ENEMY_TYPES ]
 		}
 
 	},				// 49 Leader Levi Tank
+	/* The 1998 game shipped this entry inert (no control, idle, no guns)
+	 * and no 1998 level placed it. Forsaken Remastered's aztec64 places
+	 * two. Remastered's definition (kEnemy_LEADER_LazerBot, KPF
+	 * defs/enemies.txt) is its kEnemy_LazerBot with only maxSpeed.move
+	 * 15 (10) and shield 2048 (512) changed: the same crawl brain,
+	 * MODE_FollowPath, Gun_LazerBot on LazbotFirePos and component 1, and
+	 * the same AI flags. So this is the Lazer Bot as it runs, the entry
+	 * above plus enemies.txt's ENEMY_Lazbot block (flags, ranges, radius,
+	 * fire rate, think time, anticipation), with those two values. That
+	 * file has no block for this type. LoadEnemyLazerBot already serves
+	 * both (llazbot.cob has the same two-component rig as lazbot.cob). */
 	{	"LLazbot.cob",
 		NO_STEALTH_MODE,
 		NOT_LEVEL_SPECIFIC,
@@ -3644,9 +3655,9 @@ ENEMY_TYPES	EnemyTypes[ MAX_ENEMY_TYPES ]
 		nullptr,
 		&DummyFirePos,
 		&DummyAimPos,
-		ENEMY_CONTROLTYPE_NONE,
-		AIMODE_IDLE,
-		0,			// u_int16_t	NumOfGuns;			// How many Guns do I Have???
+		ENEMY_CONTROLTYPE_CRAWL_AI,
+		AIMODE_FOLLOWPATH,
+		1,			// u_int16_t	NumOfGuns;			// How many Guns do I Have???
 		{GUN_Pulse},	// u_int16_t	GunType;			// What type of gun???
 		{&LazbotFirePos},
 		{&LazbotAimPos},
@@ -3656,30 +3667,31 @@ ENEMY_TYPES	EnemyTypes[ MAX_ENEMY_TYPES ]
 		2.625F,		// MaxTurnRate
 		0.065F,		// MoveRateAccell
 		0.0611F,	// MoveRateDecell
-		10.0F,		// MaxMoveRate
+		15.0F,		// MaxMoveRate (Remastered's leader value)
 		360.0F,		// Viewcone
-		( 2.0F * BLOCKSIZE ) * 1.5F,	// float	MinRange;			// minimum range I can dogfight at...
+		64.0F,		// float	MinRange;			// minimum range I can dogfight at...
 		( 2.0F * BLOCKSIZE ) * 2.25F,	// float	MaxRange;			// maximum range I can dogfight at...
-		256,		// Shield
+		2048,		// Shield (Remastered's leader value)
 		(ONE_SECOND * 0.5F),		//	float	MoveRestrictClearTime;
-		300.0F * GLOBAL_SCALE,		//	float	Radius;
-		13.0F,						//	float	PrimaryFireRate;
+		90.0F,						//	float	Radius;
+		7.0F,						//	float	PrimaryFireRate;
 		30.0F,						//	float	SecondaryFireRate;
 		0,							//	int16_t	PowerLevel;
 		PULSAR,						//	BYTE	PrimaryWeaponType;			// which Primaryt weapon do I Fire...
 		NO_SECONDARY,				//	BYTE	SecondaryWeaponType;		// which Primaryt weapon do I Fire...
 		{
-			0,				// u_int32_t	Flags;							// flags to show what stuff I can Do..
-			0.0F,			// float	Anticipate_Move;				// when targeting the player how far ahead can I predict where he will be....
+			AI_BEHAVIOUR_AVOID_MINES | AI_BEHAVIOUR_ANTICIPATE_MOVE |
+			AI_BEHAVIOUR_ATTACK_ONSITE | AI_BEHAVIOUR_ATTACK_FIND,	// u_int32_t	Flags;
+			0.89F,			// float	Anticipate_Move;				// when targeting the player how far ahead can I predict where he will be....
 			0.0F,			// float	NetworkRange;					// how far from my net work do I Wander...
 			0.0F,				// u_int16_t	Avoid_Primary;					// if player fires at me and I can see it check to see if I should avoid...
 			0.0F,				// u_int16_t	Avoid_Secondary;				//
 			0.0F,				// u_int16_t	Avoid_Mines;					// If I move towards a mine should I try to avoid it...
 			(ONE_SECOND * 1.0F),			// float	IdleTime;						// How long do I Stay Idle...
 			0.0F,			// float	ScanTime;						// How long do I Scan For...
-			0.0F,			// float	ThinkTime;						// How often do I Update my Think Status...
+			10.0F,			// float	ThinkTime;						// How often do I Update my Think Status...
 			(16.0F * BLOCKSIZE),			// float	ThinkRange;						// How far away does a valid player target have to be before I go To Sleep...
-			(8.0F * BLOCKSIZE),			// float	HearRange;						// How far away does a valid player target have to be before I can hear him...
+			3072.0F,			// float	HearRange;						// How far away does a valid player target have to be before I can hear him...
 			(10.0F * 60.0F),			// float	BlindSearchTime;						// If I lose my target how long will I Persue him...
 			(20.0F * 60.0F),			// float	RetreatTime;					//  how long will I Run away..
 		}
@@ -8518,14 +8530,27 @@ static int read_EnemyType( FILE *f, char *last_token )
 		{"ENEMY_Boss_DreadNaught2", ENEMY_Boss_DreadNaught2 },
 		{"ENEMY_Boss_DreadNaught",  ENEMY_Boss_DreadNaught },
 		{"ENEMY_Ghost",             ENEMY_Ghost },
+		/* The names data\txt\enemies.txt itself uses for four types
+		 * (the 1998 CD's file and assets/engine_runtime_1998's are the
+		 * same bytes). The 1998 table missed them, so a block under one
+		 * of these names kept CurrentEnemy on the type before it: the
+		 * Lazer Bot block (the first) went to the Beam Turret, and the
+		 * AirMoble, Leader AirMoble and Duel blocks went to the Leader
+		 * Max, whose own values they overwrote. Forsaken Remastered's
+		 * definitions (KPF defs/enemies.txt) give each block's values to
+		 * the type named here. */
+		{"ENEMY_Lazbot",            ENEMY_LazerBot },
+		{"ENEMY_Airmobil",          ENEMY_AirMoble },
+		{"ENEMY_Leader_Airmobil",   ENEMY_LEADER_AirMoble },
+		{"ENEMY_Duel",              ENEMY_DuelTurret },
 	};
 
 	/* Iterate the actual table size, not ENEMY_LAST. ENEMY_LAST is the
 	 * highest reserved enum value (109 after the N64 imports), but the
-	 * keyword table has 65 entries (56 original + 9 N64). The original
-	 * loop bound `i < ENEMY_LAST` worked when the two were equal but
-	 * indexes past the end with the new enum gap (slots 56-99 are
-	 * reserved but have no keyword entries). */
+	 * keyword table has 69 entries (56 original + 9 N64 + the 4 file
+	 * spellings above). The original loop bound `i < ENEMY_LAST` worked
+	 * when the two were equal but indexes past the end with the new enum
+	 * gap (slots 56-99 are reserved but have no keyword entries). */
 	const int tab_size = (int)(sizeof(tab) / sizeof(tab[0]));
 	if ( file_read_token( f, last_token ) )
 	{
@@ -8785,6 +8810,12 @@ bool ReadEnemyTxtFile( const char * Filename )
 		} while ( !feof( f ) );
 	}
 	fclose( f );
+
+	/* The file's Lazer Bot block says MaxMoveRate 1. The 1998 game never
+	 * applied that block (read_EnemyType did not know its name) and ran
+	 * the Lazer Bot at the table's 10; Forsaken Remastered takes the rest
+	 * of the block but keeps 10 (kEnemy_LazerBot maxSpeed.move). */
+	EnemyTypes[ ENEMY_LazerBot ].MaxMoveRate = 10.0F;
 
 	return true;
 }
