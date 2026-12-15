@@ -126,3 +126,35 @@ intended track.  With pitch locked to 0, the drone walks straight
 between nodes.
 
 If this returns on any future testing, re-open this item.
+
+---
+
+## Lazer Bot leader and misread enemies.txt blocks: device check
+
+Fixed 2026-12-15 and checked on HOST; still to see on a 3DS.
+
+- `ENEMY_LEADER_LazerBot` (id 50) was inert, as in the 1998 source, where
+  no level placed it; Forsaken Remastered's aztec64 places two.  It is now
+  Remastered's `kEnemy_LEADER_LazerBot`: the Lazer Bot with `MaxMoveRate`
+  15 and `Shield` 2048.
+- `read_EnemyType` did not know four names `data\txt\enemies.txt` uses
+  (`ENEMY_Lazbot`, `ENEMY_Airmobil`, `ENEMY_Leader_Airmobil`,
+  `ENEMY_Duel`), so since 1998 those blocks went to the type before them:
+  the Lazer Bot's to the Beam Turret, the other three to the Leader Max
+  (shield 300 instead of 1024, no attack-on-sight flag).  Each block now
+  reaches its own type, as in Remastered; the Lazer Bot keeps
+  `MaxMoveRate` 10 (the block's 1 was never applied, and Remastered has
+  10).  `tests/test_enemytxt.cpp` covers both, in both editions.
+
+HOST evidence (PC Remaster build, aztec64, player parked near leader 7,
+90 s): before, both leaders sit idle and never fire; after, they patrol
+network 4 and leader 7 fires about 34 homing missiles (gun 2,
+`ENEMYHOMINGMISSILE`) in bursts of three, like the Lazer Bot.
+
+On a 3DS: fly aztec64's two leaders (they should move and fire), and
+check the Beam Turret, Duel Turret, Lazer Bot, AirMoble (several levels),
+Leader AirMoble (azchb, final) and Leader Max (final), whose stats changed.
+
+Remastered differences left as they were (not part of this bug): its
+Leader Max has shield 2048 (file 1024) and move acceleration 0.065 (file
+0.070); its AirMoble's secondary fire rate is 240 (file 360).

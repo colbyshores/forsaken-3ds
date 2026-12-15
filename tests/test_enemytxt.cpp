@@ -13,6 +13,8 @@
  * 2. After reading the file, each of those types holds its own block's
  *    values, the same values Forsaken Remastered gives it (KPF
  *    defs/enemies.txt), and the Beam Turret and Leader Max keep theirs.
+ * 3. The Leader Lazer Bot (no block in the file) is the Lazer Bot as read,
+ *    with Remastered's leader model, MaxMoveRate 15 and Shield 2048.
  *
  * Usage: test_enemytxt <enemies.txt>          run the checks
  *        test_enemytxt --dump <enemies.txt>   print types 0-55 after reading
@@ -191,6 +193,21 @@ int main( int argc, char ** argv )
 		"Leader Max: its own block (shield 1024, move 6, turn 3, fire 2)" );
 	check( ( lm.Behave.Flags & AI_BEHAVIOUR_ATTACK_ONSITE ) != 0,
 		"Leader Max: attacks on sight (its own flags, not the Duel block's)" );
+
+	/* 3. Leader Lazer Bot = Lazer Bot + Remastered's leader values */
+	ENEMY_TYPES leader, base;
+	memcpy( &leader, &EnemyTypes[ ENEMY_LEADER_LazerBot ], sizeof( leader ) );
+	memcpy( &base, &EnemyTypes[ ENEMY_LazerBot ], sizeof( base ) );
+	check( !strcasecmp( leader.ModelFilename, "LLazbot.cob" ) && leader.MaxMoveRate == 15.0F &&
+		leader.Shield == 2048, "Leader Lazer Bot: LLazbot.cob, MaxMoveRate 15, shield 2048" );
+	check( leader.ControlType == ENEMY_CONTROLTYPE_CRAWL_AI && leader.AiMode == AIMODE_FOLLOWPATH &&
+		leader.NumOfGuns == 1 && leader.GunType[ 0 ] == GUN_Pulse,
+		"Leader Lazer Bot: crawl brain, follows its path, one Pulse gun" );
+	base.ModelFilename = leader.ModelFilename;
+	base.MaxMoveRate = leader.MaxMoveRate;
+	base.Shield = leader.Shield;
+	check( !memcmp( &leader, &base, sizeof( base ) ),
+		"Leader Lazer Bot: every other field equals the Lazer Bot's" );
 
 	printf( "%s (%d failures)\n", failures ? "FAILED" : "ALL PASS", failures );
 	return failures ? 1 : 0;
