@@ -21,6 +21,7 @@ struct Snapshot {
 	char version[24] = "";
 	char error[64] = "";
 	int32_t error_code = 0;
+	UpdateFailure failure = UpdateFailure::None;
 	uint64_t size = 0;
 	uint64_t done = 0;
 	uint64_t total = 0;
@@ -31,6 +32,19 @@ Snapshot g_snapshot;
 bool g_started = false;
 bool g_dismissed = false;
 bool g_install_asked = false;
+
+void clear_snapshot( void )
+{
+	g_snapshot.valid = false;
+	g_snapshot.state = UpdateState::Unavailable;
+	g_snapshot.version[0] = 0;
+	g_snapshot.error[0] = 0;
+	g_snapshot.error_code = 0;
+	g_snapshot.failure = UpdateFailure::None;
+	g_snapshot.size = 0;
+	g_snapshot.done = 0;
+	g_snapshot.total = 0;
+}
 
 #ifdef THREEDS_UPDATER
 
@@ -98,6 +112,13 @@ void capture( void )
 	copy_text( g_snapshot.version, sizeof( g_snapshot.version ), result.version );
 	copy_text( g_snapshot.error, sizeof( g_snapshot.error ), result.error_text );
 	g_snapshot.error_code = result.error;
+	g_snapshot.failure = UpdateFailure::None;
+	if( result.error == UPDATER_ERR_NO_SPACE )
+		g_snapshot.failure = UpdateFailure::NoSpace;
+	else if( result.error == UPDATER_ERR_INSTALL )
+		g_snapshot.failure = UpdateFailure::Install;
+	else if( result.error != UPDATER_ERR_NONE )
+		g_snapshot.failure = UpdateFailure::Other;
 	g_snapshot.size = result.size;
 	updater_get_progress( & g_snapshot.done, & g_snapshot.total );
 	g_snapshot.valid = true;
@@ -186,9 +207,14 @@ bool seed_default_config( void )
 		"# identity of the installed artifact (set on install).\n"
 		"installed_size=0\n"
 		"installed_mtime=0\n";
-	fwrite( kDefault, 1, sizeof( kDefault ) - 1, cfg );
-	fclose( cfg );
-	return true;
+	const bool ok = fwrite( kDefault, 1, sizeof( kDefault ) - 1, cfg ) == sizeof( kDefault ) - 1;
+	if( ! ok )
+	{
+		fclose( cfg );
+		remove( UPDATER_CFG );
+		return false;
+	}
+	return fclose( cfg ) == 0;
 }
 
 bool start_library( void )
@@ -196,7 +222,11 @@ bool start_library( void )
 	if( g_initialized )
 		return true;
 
-	seed_default_config();
+	if( ! seed_default_config() )
+	{
+		DebugPrintf( "updater: could not seed %s\n", UPDATER_CFG );
+		return false;
+	}
 	if( ! updater_init( & HOST_INFO ) )
 	{
 		DebugPrintf( "updater: init refused; update checking off\n" );
@@ -232,7 +262,6 @@ void updater_host_log( const char * msg )
 	svcOutputDebugString( msg, (s32) strlen( msg ) );
 	svcOutputDebugString( "\n", 1 );
 
-#ifdef THREEDS_UPDATER
 	/* The library's diagnostics (the failing Result and the offset it failed
 	 * at) are the only way to tell an install failure from a full card, and
 	 * the SVC output only reaches a debugger. Write them to the card too, so
@@ -252,7 +281,6 @@ void updater_host_log( const char * msg )
 			fflush( log_fp );
 		}
 	}
-#endif
 }
 
 void updater_host_local_version( int out[3] )
@@ -349,17 +377,8 @@ void update_release( const char * why )
 	/* A released library cannot finish an offer, a check or a transfer. Only
 	 * the settled results and a finished install survive the release; the rest
 	 * must not leave a transient snapshot that looks busy forever. */
-	if( was != UpdateState::UpToDate && was != UpdateState::Failed &&
-		was != UpdateState::Cancelled && was != UpdateState::ReadyToRelaunch )
-	{
-		g_snapshot.valid = false;
-		g_snapshot.state = UpdateState::Unavailable;
-		g_snapshot.version[0] = 0;
-		g_snapshot.error[0] = 0;
-		g_snapshot.error_code = 0;
-		g_snapshot.done = 0;
-		g_snapshot.total = 0;
-	}
+	if( ! terminal( was ) && was != UpdateState::ReadyToRelaunch )
+		clear_snapshot();
 	DebugPrintf( "updater: released (%s; was state %d)\n", why ? why : "-", was_int );
 #else
 	(void) why;
@@ -371,13 +390,7 @@ void update_shutdown( void )
 #ifdef THREEDS_UPDATER
 	stop_library();
 #endif
-	g_snapshot.valid = false;
-	g_snapshot.state = UpdateState::Unavailable;
-	g_snapshot.version[0] = 0;
-	g_snapshot.error[0] = 0;
-	g_snapshot.error_code = 0;
-	g_snapshot.done = 0;
-	g_snapshot.total = 0;
+	clear_snapshot();
 	g_dismissed = true;
 	g_started = true;
 }
@@ -396,22 +409,17 @@ void update_dismiss( void )
 	{
 		stop_library();
 		if( ! terminal( g_snapshot.state ) )
-		{
-			g_snapshot.valid = false;
-			g_snapshot.state = UpdateState::Unavailable;
-			g_snapshot.done = 0;
-			g_snapshot.total = 0;
-		}
+			clear_snapshot();
 	}
 #endif
 }
 
 bool update_offer_pending( void )
 {
-	/* Only an available update opens the menu by itself. A failed or
-	 * cancelled check stays silent — the updater's contract is to degrade
-	 * quietly when there is no network — but if the menu was already open
-	 * when it failed, the result is shown there with a retry button. */
+	/* Only an available update is offered. A failed or cancelled check stays
+	 * silent — the updater's contract is to degrade quietly when there is no
+	 * network — but if the menu was already open when it failed, the result
+	 * is shown there with a retry button. */
 	return g_snapshot.valid && g_snapshot.state == UpdateState::UpdateAvailable &&
 		! g_dismissed;
 }
@@ -478,7 +486,11 @@ void update_retry_check( void )
 	g_install_asked = false;
 	g_snapshot.error[0] = 0;
 	g_snapshot.error_code = 0;
+	g_snapshot.failure = UpdateFailure::None;
 	g_snapshot.version[0] = 0;
+	g_snapshot.size = 0;
+	g_snapshot.done = 0;
+	g_snapshot.total = 0;
 
 	if( ! g_initialized && ! start_library() )
 	{
@@ -533,9 +545,9 @@ const char * update_error_text( void )
 	return g_snapshot.error;
 }
 
-int32_t update_error_code( void )
+UpdateFailure update_failure( void )
 {
-	return g_snapshot.error_code;
+	return g_snapshot.failure;
 }
 
 uint64_t update_artifact_size( void )
