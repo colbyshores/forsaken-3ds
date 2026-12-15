@@ -37,6 +37,7 @@
 #include "util/util.h"
 #include "game/oct2.h"
 #include "data/tload.h"
+#include "ui/title.h"
 
 /*===================================================================
 	Global Variables
@@ -69,6 +70,10 @@ class BGObjectState {
 	FILE *     save( FILE * fp );
 	FILE *     restore( FILE * fp );
 	void       request_door_sfx( int16_t Type );
+	void       set_defend( u_int16_t Index );
+	void       clear_defend();
+	bool       check_defend();
+	void       damage_defend( BGOBJECT * Object, float Damage );
 	/* Out of line, as StartOrChangeDoorSoundFX was: the door state changes
 	 * in ProcessBGObjects, ChangeBGState and UpdateBGObject all call it. */
 	[[gnu::noinline]] void start_or_change_door_sfx( BGOBJECT * Object );
@@ -79,6 +84,7 @@ class BGObjectState {
 
 	private:
 	BGOBJECT *  FirstBGObjectFree = nullptr;
+	BGOBJECT *  DefendBGObject = nullptr;
 	BGO_FILE *  BGOFilesPtr = nullptr;
 	COMP_OBJ *  FlyGirlComps = nullptr;
 	float       FlyGirlAnim = 0.0F;
@@ -88,6 +94,8 @@ class BGObjectState {
 	 * need a static constructor. */
 	static DOORTYPESFX DoorTypeSFX[];
 };
+
+namespace { BGObjectState g_bgobjects; }
 
 DOORTYPESFX BGObjectState::DoorTypeSFX[] = {
 
@@ -110,6 +118,11 @@ DOORTYPESFX BGObjectState::DoorTypeSFX[] = {
 ===================================================================*/
 constexpr int BGO_VERSION_NUMBER = 3;
 
+/* Remaster kexForsakenObject starts at 0x43000000 (128.0f) health; the BG
+ * object's Spawn clears its second timer and takes damage as the defended
+ * object (kexForsakenBGObject::ChangeState @0x5a7900). */
+constexpr float DEFEND_BGO_HEALTH = 128.0F;
+
 /*===================================================================
 	Procedure	:	Initialise all Background Objects
 	Input		:	nothing
@@ -121,6 +134,7 @@ void BGObjectState::init()
 
 	FirstBGObjectUsed = nullptr;
 	FirstBGObjectFree = &BGObjects[ 0 ];
+	DefendBGObject = nullptr;
 
 	for( i = 0; i < MAXBGOBJECTS; i++ )
 	{
@@ -187,6 +201,9 @@ void BGObjectState::kill_used( BGOBJECT * Object )
 
 	if( Object != nullptr )
 	{
+		if( Object == DefendBGObject )
+			DefendBGObject = nullptr;
+
 		if( Object == FirstBGObjectUsed )
 		{
 			NextObject = FirstBGObjectUsed->NextUsed;
@@ -939,6 +956,8 @@ void ChangeBGState( BGOBJECT * Object, u_int16_t OwnerType, u_int16_t Owner, int
 {
 	bool	Activate;
 
+	g_bgobjects.damage_defend( Object, Damage );
+
 	switch( Object->Type )
 	{
 		/*===================================================================
@@ -1675,7 +1694,7 @@ BGOBJECT * LoadBGObjectData( int8_t * Filename, int16_t Type, VECTOR * Pos, VECT
 		Object->Timer = 0.0F;
 		Object->Width = 1.0F;
 		Object->Height = 1.0F;
-		Object->Shield = 0.0F;
+		Object->Shield = DEFEND_BGO_HEALTH;
 		Object->OldOldTime = 0.0F;
 		Object->OldTime = 0.0F;
 		Object->Time = 0.0F;
@@ -2991,6 +3010,66 @@ void BGObjectState::request_door_sfx( int16_t Type )
 }
 
 /*===================================================================
+	Procedure	:		Track the mission's defended background object
+	Input		:		Index into BGObjects
+	Output		:		That object becomes the defend target (nullptr clears)
+	Notes		:		Remaster EVENT_SetDefendBGObject @0x6ae400 stores the
+					object in level->defendBGObject; its AddRef/RemoveRef are
+					the pool lifetime here. FindNearestNode @0x61a340 is called
+					there on the object; this port has no nearest-node field
+					on BGOs and the HUD/AI do not read one.
+===================================================================*/
+void BGObjectState::set_defend( u_int16_t Index )
+{
+	if( Index >= MAXBGOBJECTS )
+		return;
+	BGOBJECT * Object = &BGObjects[ Index ];
+	if( ( Object->Children == nullptr ) || ( Object->Index != Index ) )
+		return;
+	DefendBGObject = Object;
+}
+
+void BGObjectState::clear_defend()
+{
+	DefendBGObject = nullptr;
+}
+
+/* Remaster kexGameModeSP::Tick @0x63c74a: a defend object whose visible/live
+ * flag (base object Tick: health > 0) is false fails the mission; the caller
+ * shows OUT_OF_TIME, kills the player and clears the pointer. The object is
+ * exploded and removed first. */
+bool BGObjectState::check_defend()
+{
+	if( ( DefendBGObject == nullptr ) || ( DefendBGObject->Shield > 0.0F ) )
+		return false;
+
+	BGOBJECT * Object = DefendBGObject;
+	DefendBGObject = nullptr;
+	ExplodeChildren( Object->Children, 1 );
+	kill_used( Object );
+	return true;
+}
+
+/* Remaster kexForsakenBGObject::ChangeState @0x5a7900: only the defended
+ * object takes shot damage, scaled by the object's radius and the
+ * per-difficulty scale table at 0xb21bc0 (30, 24, 23, 22). e0 starts 128
+ * and is clamped at 0. */
+void BGObjectState::damage_defend( BGOBJECT * Object, float Damage )
+{
+	if( ( Object == nullptr ) || ( Object != DefendBGObject ) || !( Damage > 0.0F ) )
+		return;
+	if( Object->Radius <= 0.0F )
+		return;
+
+	static constexpr float DifficultyScale[ 4 ] = { 30.0F, 24.0F, 23.0F, 22.0F };
+	float Scale = DifficultyScale[ DifficultyLevel ];
+	float Amount = Damage / ( Object->Radius / Scale );
+	Object->Shield -= Amount;
+	if( Object->Shield < 0.0F )
+		Object->Shield = 0.0F;
+}
+
+/*===================================================================
 	Procedure	:	Start Or Change Door SFX
 	Input		:	BGOBJECt	*	Door
 	Output		:	Nothing
@@ -3168,8 +3247,6 @@ void BGObjectState::update_flygirl( VECTOR * Pos, MATRIX * Matrix, bool Visible 
 	UpdateCompObjChildren( FlyGirlComps, 1, Matrix, Pos, FlyGirlAnim, 0, Pos );
 }
 
-namespace { BGObjectState g_bgobjects; }
-
 void InitBGObjects( void ) { g_bgobjects.init(); }
 BGOBJECT * FindFreeBGObject( void ) { return g_bgobjects.find_free(); }
 void KillUsedBGObject( BGOBJECT * Object ) { g_bgobjects.kill_used( Object ); }
@@ -3178,6 +3255,9 @@ bool LoadBGOFiles( void ) { return g_bgobjects.load_files(); }
 FILE * SaveBGObjects( FILE * fp ) { return g_bgobjects.save( fp ); }
 FILE * LoadBGObjects( FILE * fp ) { return g_bgobjects.restore( fp ); }
 void RequestDoorTypeSFX( int16_t Type ) { g_bgobjects.request_door_sfx( Type ); }
+void SetDefendBGObject( u_int16_t Index ) { g_bgobjects.set_defend( Index ); }
+void ClearDefendBGObject( void ) { g_bgobjects.clear_defend(); }
+bool CheckDefendBGObject( void ) { return g_bgobjects.check_defend(); }
 void StartOrChangeDoorSoundFX( BGOBJECT * Object ) { g_bgobjects.start_or_change_door_sfx( Object ); }
 bool PreLoadFlyGirl( void ) { return g_bgobjects.preload_flygirl(); }
 bool AllocateCompFlyGirl( void ) { return g_bgobjects.allocate_flygirl(); }

@@ -411,6 +411,8 @@ void EVENT_EnemySetTargetNode( u_int8_t * Data );
 void EVENT_EnemySetNextTargetNode( u_int8_t * Data );
 void EVENT_SetEnemyAnimSeq( u_int8_t * Data );
 void EVENT_SetLevelEnd( u_int8_t * Data );
+void EVENT_SetDefendBGObject( u_int8_t * Data );
+void EVENT_ClearDefendBGObject( u_int8_t * Data );
 #endif
 void SetLevelEnd( void );
 void (* EventList[ ])( u_int8_t * Data ) = {
@@ -444,14 +446,16 @@ void (* EventList[ ])( u_int8_t * Data ) = {
 		EVENT_EnemySetNextTargetNode,	// TRIGGEREVENT_EnemySetNextTargetNode	26
 		EVENT_SetEnemyAnimSeq,			// KEX SetEnemyAnimSeq					27
 		EVENT_SetLevelEnd,				// KEX SetLevelEnd (genstation checkend)	28
+		EVENT_SetDefendBGObject,		// KEX SetDefendBGObject				29
+		EVENT_ClearDefendBGObject,		// KEX ClearDefendBGObject			30
 #else
 		nullptr,
 		nullptr,
 		nullptr,
 		nullptr,
+		nullptr,
+		nullptr,
 #endif
-		nullptr,
-		nullptr,
 		nullptr,
 		nullptr,
 		nullptr,
@@ -810,6 +814,29 @@ void EVENT_SetLevelEnd( u_int8_t * Data )
 {
 	(void) Data;
 	SetLevelEnd();
+}
+
+/*===================================================================
+	KEX event 29 = SetDefendBGObject (EVENT_SetDefendBGObject @0x6ae400):
+	u16 BGObject index; makes it the mission's defend target and calls its
+	FindNearestNode virtual. genstation sets core BGOs 3..6 this way.
+===================================================================*/
+void EVENT_SetDefendBGObject( u_int8_t * Data )
+{
+	u_int16_t Index;
+	memcpy( &Index, Data, sizeof( u_int16_t ) );
+	SetDefendBGObject( Index );
+}
+
+/*===================================================================
+	KEX event 30 = ClearDefendBGObject (EVENT_ClearDefendBGObject @0x6adcd0):
+	drops the mission's defend target (genstation clears it when a core's
+	sequence completes).
+===================================================================*/
+void EVENT_ClearDefendBGObject( u_int8_t * Data )
+{
+	(void) Data;
+	ClearDefendBGObject();
 }
 #endif /* EDITION_REMASTER */
 

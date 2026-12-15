@@ -45,6 +45,8 @@ void SetCurAnimSeq( int16_t, OBJECT * ) {}
 
 /* ---- recorded events ---- */
 static std::vector<int> opened, started;
+static int defend_set = -1;
+static int defend_clear = 0;
 
 void OpenDoor( u_int16_t door ) { opened.push_back( door ); }
 void StartBGOAnim( u_int16_t bgo ) { started.push_back( bgo ); }
@@ -54,6 +56,8 @@ void CloseDoor( u_int16_t ) {}
 void LockDoor( u_int16_t ) {}
 void UnlockDoor( u_int16_t ) {}
 void StopBGOAnim( u_int16_t ) {}
+void SetDefendBGObject( u_int16_t Index ) { defend_set = (int) Index; }
+void ClearDefendBGObject( void ) { defend_clear++; }
 void EnableEnemy( u_int16_t ) {}
 void InitSlotPickup( u_int16_t ) {}
 void EnableSpotFX( u_int16_t ) {}
@@ -95,38 +99,53 @@ static void put_event( int type, int arg ) { put_u8( type ); char b[ MAXDATAPERE
 long Get_File_Size( char * ) { return (long) trg.size(); }
 long Read_File( char *, char * buf, long n ) { memcpy( buf, trg.data(), (size_t) n ); return n; }
 
-/* vars: 0 LEVEL_END, 1 Door, 2 Delayed, 3 NME_COUNT, 4 EventEnd
+/* vars: 0 LEVEL_END, 1 Door, 2 Delayed, 3 NME_COUNT, 4 EventEnd,
+ *       5 DefendSet, 6 DefendClear
  * triggers: 0 = Door Equal 1 (condition 0), 1 = Delayed Equal 1 (condition 1),
- *           2 = EventEnd Equal 1 (condition 2)
+ *           2 = EventEnd Equal 1 (condition 2), 3 = DefendSet Equal 1
+ *           (condition 3), 4 = DefendClear Equal 1 (condition 4)
  * mods: 0 = Set Door 1 now, 1 = Set Delayed 1 after 0.5 s (30 ticks),
- *       2 = Set NME_COUNT 1, 3 = Set EventEnd 1, 4 = Reset LEVEL_END
- * events: 0 = OpenDoor 5, 1 = StartBGOAnim 7, 2 = SetLevelEnd (type 28)
+ *       2 = Set NME_COUNT 1, 3 = Set EventEnd 1, 4 = Reset LEVEL_END,
+ *       5 = Set DefendSet 1, 6 = Set DefendClear 1
+ * events: 0 = OpenDoor 5, 1 = StartBGOAnim 7, 2 = SetLevelEnd (type 28),
+ *         3 = SetDefendBGObject 3 (type 29), 4 = ClearDefendBGObject (type 30)
  * conditions: 0 = [trigger 0] -> [event 0], 1 = [trigger 1] -> [event 1],
- *             2 = [trigger 2] -> [event 2] */
+ *             2 = [trigger 2] -> [event 2], 3 = [trigger 3] -> [event 3],
+ *             4 = [trigger 4] -> [event 4] */
 static void build_trg( void )
 {
 	trg.clear();
 	put_i32( (int) MAGIC_NUMBER ); put_i32( 1 );
-	put_i32( 5 ); put_i32( 3 ); put_i32( 5 ); put_i32( 3 ); put_i32( 3 );
+	put_i32( 7 ); put_i32( 5 ); put_i32( 7 ); put_i32( 5 ); put_i32( 5 );
 	put_name( "LEVEL_END" ); put_i32( 0 ); put_i32( 0 );
 	put_name( "Door" ); put_i32( 0 ); put_i32( 1 ); put_i32( 0 );
 	put_name( "Delayed" ); put_i32( 0 ); put_i32( 1 ); put_i32( 1 );
 	put_name( "NME_COUNT" ); put_i32( 0 ); put_i32( 0 );
 	put_name( "EventEnd" ); put_i32( 0 ); put_i32( 1 ); put_i32( 2 );
+	put_name( "DefendSet" ); put_i32( 0 ); put_i32( 1 ); put_i32( 3 );
+	put_name( "DefendClear" ); put_i32( 0 ); put_i32( 1 ); put_i32( 4 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 ); put_i32( 0 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 2 ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 4 ); put_i32( 1 ); put_i32( 1 ); put_i32( 2 );
+	put_u8( TRIGGERTYPE_Equal ); put_i32( 5 ); put_i32( 1 ); put_i32( 1 ); put_i32( 3 );
+	put_u8( TRIGGERTYPE_Equal ); put_i32( 6 ); put_i32( 1 ); put_i32( 1 ); put_i32( 4 );
 	put_i32( TRIGGEROP_Set ); put_i32( 1 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 2 ); put_i32( 1 ); put_f32( 0.5F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 3 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 4 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 0 ); put_i32( 0 ); put_f32( 0.0F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 5 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 6 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_event( EVENTTYPE_OpenDoor, 5 );
 	put_event( EVENTTYPE_StartBGOAnim, 7 );
 	put_event( 28, 0 );
+	put_event( 29, 3 );
+	put_event( 30, 0 );
 	put_i32( 1 ); put_i32( 0 ); put_i32( 1 ); put_i32( 0 );
 	put_i32( 1 ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 );
 	put_i32( 1 ); put_i32( 2 ); put_i32( 1 ); put_i32( 2 );
+	put_i32( 1 ); put_i32( 3 ); put_i32( 1 ); put_i32( 3 );
+	put_i32( 1 ); put_i32( 4 ); put_i32( 1 ); put_i32( 4 );
 }
 
 static int failures = 0;
@@ -169,11 +188,17 @@ int main( void )
 	CHECK( started.size() == 1 && started[ 0 ] == 7, "StartBGOAnim 7 runs once" );
 
 #ifdef EDITION_REMASTER
-	printf( "case 3: KEX SetLevelEnd event finishes the level\n" );
+	printf( "case 3: KEX SetLevelEnd and defend-BGObject events\n" );
 	ApplyTriggerMod( &TrigMods[ 3 ] );	/* EventEnd = 1 -> condition 2 */
 	ProcessActiveConditions();
 	ProcessActiveConditions();
 	CHECK( HasLevelEnded(), "SetLevelEnd event set LEVEL_END" );
+	ApplyTriggerMod( &TrigMods[ 5 ] );	/* DefendSet = 1 -> condition 3 */
+	ProcessActiveConditions();
+	CHECK( defend_set == 3, "SetDefendBGObject event passes BGO 3" );
+	ApplyTriggerMod( &TrigMods[ 6 ] );	/* DefendClear = 1 -> condition 4 */
+	ProcessActiveConditions();
+	CHECK( defend_clear == 1, "ClearDefendBGObject event runs" );
 #endif
 
 	printf( "case 4: N64 enemy-count rule (NME_COUNT) ends when the last enemy is removed\n" );

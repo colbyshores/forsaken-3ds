@@ -24,6 +24,12 @@
  *
  * The module also loads the component models for ships (PreLoadShips /
  * AllocateCompShip, from BikeCompFiles[]) and the title-screen FlyGirl.
+ *
+ * Under EDITION_REMASTER, SetDefendBGObject / ClearDefendBGObject track the
+ * object the current mission defends (genstation's reactor cores). While a
+ * defend object is set, shots reduce its Shield scaled by its radius and the
+ * difficulty scale; CheckDefendBGObject reports when the health reaches zero
+ * so the caller can fail the mission and the object is removed.
  * Under EDITION_REMASTER, one-off "lift*" objects carry CargoDrone enemies
  * parked at a lift-base node (node flag 0x40) up with them.
  */
@@ -252,6 +258,9 @@ void LockDoor( u_int16_t Index );
 void UnlockDoor( u_int16_t Index );
 void StartBGOAnim( u_int16_t Index );
 void StopBGOAnim( u_int16_t Index );
+void SetDefendBGObject( u_int16_t Index );
+void ClearDefendBGObject( void );
+bool CheckDefendBGObject( void );
 void ShowAllColZones( u_int16_t Group );
 void CreateBoundingBox( VECTOR * x1, VECTOR * x2, u_int16_t Group );
 float CalcObjectRadius( VECTOR * Pos, VECTOR * TopLeft, VECTOR * BottomRight );

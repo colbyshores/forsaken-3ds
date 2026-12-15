@@ -3373,6 +3373,22 @@ void MainRoutines( void )
 	ProcessActiveConditions();
 	ProcessTriggerAreas();
 	UpdateN64EnemyCount();
+	if( CheckDefendBGObject() && ( MyGameStatus == STATUS_SinglePlayer ) )
+	{
+		/* Remaster kexGameModeSP::Tick @0x63c762: a destroyed defend
+		 * object shows OUT_OF_TIME, zeros lives, kills the player's
+		 * puppet and removes the object. */
+		Lives = 0;
+		AddColourMessageToQue( MsgColours.SystemMessageColour, OUT_OF_TIME );
+		Ships[ WhoIAm ].Damage = 512.0F;
+		DoDamage( OVERRIDE_INVUL );
+		Ships[ WhoIAm ].ShipThatLastKilledMe = WhoIAm;
+		if( ( Ships[ WhoIAm ].Object.Mode == DEATH_MODE ) || ( Ships[ WhoIAm ].Object.Mode == LIMBO_MODE ) )
+			Ships[ WhoIAm ].Object.Mode = GAMEOVER_MODE;
+		else
+			Ships[ WhoIAm ].Object.Mode = DEATH_MODE;
+		Ships[ WhoIAm ].Timer = 0.0F;
+	}
 	ProcessGoals();
 	WaterProcess();
 	ProcessRTLights();
