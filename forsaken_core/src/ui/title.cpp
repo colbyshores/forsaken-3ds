@@ -4247,9 +4247,9 @@ static void UpdateMenuRefresh( void )
 		 * is nearly full fails there. The library's own space check cannot
 		 * see the free space on a 3DS (statvfs reports 0), so say what the
 		 * player should do. */
-		if( update_error_code() == 5 /* UPDATER_ERR_INSTALL */ )
+		if( update_failure() == UpdateFailure::Install )
 			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "the sd card may be full" );
-		else if( update_error_code() == 6 /* UPDATER_ERR_NO_SPACE */ )
+		else if( update_failure() == UpdateFailure::NoSpace )
 			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "free up space on the sd card" );
 		else
 			snprintf( UpdateDetailText, sizeof( UpdateDetailText ), "check again, or go back" );
@@ -4403,11 +4403,10 @@ static void UpdateSecondaryAction( MENUITEM * /*Item*/ )
 }
 
 #ifdef __3DS__
-/* The offer does not open the update menu by itself any more (owner): a
- * line at the bottom of the top screen says an update is waiting and to
- * press Y, and Y opens the menu. The line is the affordance, so the menu
- * only opens where the line is shown: on the start menu, with an offer the
- * player has not dismissed. */
+/* The offer never opens the update menu by itself: a line at the bottom of
+ * the top screen says an update is waiting and to press Y, and Y opens the
+ * menu. The line is the affordance, so the menu only opens where the line
+ * is shown: on the start menu, with an offer the player has not dismissed. */
 static bool UpdateStartMenuIs( void )
 {
 	/* MENU_Start is a copy that QuickStart can replace with the create-game
@@ -4436,9 +4435,8 @@ static void UpdateOfferKeyCheck( void )
 	if( ! platform_update_key_pressed() )
 		return;
 
-	/* The camera pans to the VDU the menu lives on; the old auto-present did
-	 * the same, and without it the VDU never becomes ready and the menu
-	 * would open blank. */
+	/* The camera pans to the VDU the menu lives on; without starting this
+	 * timer the VDU never becomes ready and the menu would open blank. */
 	if( ( CameraStatus != CAMERA_AtLeftVDU ) && ( CameraStatus != CAMERA_AtRightVDU ) )
 		MENU_NEW_Update.MenuStatus = TITLE_TIMER_NormalPanToRightVDU;
 	else
@@ -4452,9 +4450,8 @@ static void UpdateOfferKeyCheck( void )
 /* The offer line, in the in-game HUD's 4x5 font (the same one the yellow
  * HUD messages use) along the bottom of the top screen. The offer scrolls:
  * it is an invitation, and the motion is what makes a line at the edge of
- * the screen read as something to look at. Everything else the updater has
- * to say is a warning or a progress figure, and those stay put so they can
- * be read. */
+ * the screen read as something to look at. The checking line sits still and
+ * centred, because a moving line is harder to read. */
 constexpr float UPDATE_LINE_SCROLL_PX_PER_TICK = 1.0F;	/* ~71 px/s at 71 Hz */
 constexpr int UPDATE_LINE_GAP = 40;						/* blank px between passes */
 

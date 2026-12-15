@@ -30,6 +30,15 @@ enum class UpdateState : int32_t {
 	Cancelled
 };
 
+/* The failure kinds the UI reacts to; update.cpp maps the library's error
+ * codes onto these so title.cpp never compares against library constants. */
+enum class UpdateFailure : int32_t {
+	None = 0,
+	NoSpace,
+	Install,
+	Other
+};
+
 /* Bring the updater up and start its one boot-time check. Idempotent; a
  * failure leaves the game running with no updater. */
 void update_init_and_check( void );
@@ -46,13 +55,13 @@ void update_release( const char * why );
  * shutdown path; no update UI is reachable after it. */
 void update_shutdown( void );
 
-/* The player chose "later": do not auto-show the update menu again this
- * session and release the updater's memory. */
+/* The player chose "later": hide the offer for the rest of the session and
+ * release the updater's memory when nothing is in flight. */
 void update_dismiss( void );
 
-/* True when the title screen should present the update menu by itself: an
- * update is available and the player has not dismissed it. A failed or
- * cancelled check stays silent unless the menu was already open. */
+/* True when the title screen should offer the update (the bottom line and the
+ * Y-button menu): an update is available and the player has not dismissed it.
+ * A failed or cancelled check stays silent unless the menu was already open. */
 bool update_offer_pending( void );
 
 /* The state the UI should draw (the last snapshot, even after a release). */
@@ -83,9 +92,8 @@ const char * update_version_text( void );
 /* Last failure detail ("" when there is none). */
 const char * update_error_text( void );
 
-/* The library's failure code for the same failure (0 when none): it tells
- * TLS from HTTP from a short read when the text cannot. */
-int32_t update_error_code( void );
+/* Which failure the UI should explain (None unless the last attempt failed). */
+UpdateFailure update_failure( void );
 
 /* The remote artifact's size in bytes (0 when unknown). The install needs
  * room for the download AND for the installed title, so the space the
