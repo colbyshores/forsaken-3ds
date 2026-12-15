@@ -3372,6 +3372,7 @@ void MainRoutines( void )
 		ShowScreenMultiples();
 	ProcessActiveConditions();
 	ProcessTriggerAreas();
+	UpdateN64EnemyCount();
 	ProcessGoals();
 	WaterProcess();
 	ProcessRTLights();

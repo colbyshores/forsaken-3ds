@@ -22,9 +22,9 @@
 #include "net/networking.h"
 #include "game/triggers.h"
 #include "rendering/screenpolys.h"
+#include "game/enemies.h"
 #ifdef EDITION_REMASTER
 #include "world/node.h"
-#include "game/enemies.h"
 #endif
 
 /* ---- globals triggers.cpp reads ---- */
@@ -33,6 +33,7 @@ BYTE ChangeLevel_MyGameStatus = 0;
 BYTE WhoIAm = 0;
 GLOBALSHIP Ships[ MAX_PLAYERS + 1 ];
 CountdownClock Countdown;
+ENEMY * FirstEnemyUsed = nullptr;
 #ifdef EDITION_REMASTER
 /* the Remaster's node events (25, 26) read it; this test's .trg has none */
 NODENETWORKHEADER NodeNetworkHeader;
@@ -94,26 +95,38 @@ static void put_event( int type, int arg ) { put_u8( type ); char b[ MAXDATAPERE
 long Get_File_Size( char * ) { return (long) trg.size(); }
 long Read_File( char *, char * buf, long n ) { memcpy( buf, trg.data(), (size_t) n ); return n; }
 
-/* vars: 0 LEVEL_END, 1 Door, 2 Delayed
- * triggers: 0 = Door Equal 1 (condition 0), 1 = Delayed Equal 1 (condition 1)
- * mods: 0 = Set Door 1 now, 1 = Set Delayed 1 after 0.5 s (30 ticks)
- * events: 0 = OpenDoor 5, 1 = StartBGOAnim 7; conditions: 0 = [trigger 0] -> [event 0], 1 = [trigger 1] -> [event 1] */
+/* vars: 0 LEVEL_END, 1 Door, 2 Delayed, 3 NME_COUNT, 4 EventEnd
+ * triggers: 0 = Door Equal 1 (condition 0), 1 = Delayed Equal 1 (condition 1),
+ *           2 = EventEnd Equal 1 (condition 2)
+ * mods: 0 = Set Door 1 now, 1 = Set Delayed 1 after 0.5 s (30 ticks),
+ *       2 = Set NME_COUNT 1, 3 = Set EventEnd 1, 4 = Reset LEVEL_END
+ * events: 0 = OpenDoor 5, 1 = StartBGOAnim 7, 2 = SetLevelEnd (type 28)
+ * conditions: 0 = [trigger 0] -> [event 0], 1 = [trigger 1] -> [event 1],
+ *             2 = [trigger 2] -> [event 2] */
 static void build_trg( void )
 {
 	trg.clear();
 	put_i32( (int) MAGIC_NUMBER ); put_i32( 1 );
-	put_i32( 3 ); put_i32( 2 ); put_i32( 2 ); put_i32( 2 ); put_i32( 2 );
+	put_i32( 5 ); put_i32( 3 ); put_i32( 5 ); put_i32( 3 ); put_i32( 3 );
 	put_name( "LEVEL_END" ); put_i32( 0 ); put_i32( 0 );
 	put_name( "Door" ); put_i32( 0 ); put_i32( 1 ); put_i32( 0 );
 	put_name( "Delayed" ); put_i32( 0 ); put_i32( 1 ); put_i32( 1 );
+	put_name( "NME_COUNT" ); put_i32( 0 ); put_i32( 0 );
+	put_name( "EventEnd" ); put_i32( 0 ); put_i32( 1 ); put_i32( 2 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 ); put_i32( 0 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 2 ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 );
+	put_u8( TRIGGERTYPE_Equal ); put_i32( 4 ); put_i32( 1 ); put_i32( 1 ); put_i32( 2 );
 	put_i32( TRIGGEROP_Set ); put_i32( 1 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 2 ); put_i32( 1 ); put_f32( 0.5F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 3 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 4 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 0 ); put_i32( 0 ); put_f32( 0.0F ); put_i32( -1 );
 	put_event( EVENTTYPE_OpenDoor, 5 );
 	put_event( EVENTTYPE_StartBGOAnim, 7 );
+	put_event( 28, 0 );
 	put_i32( 1 ); put_i32( 0 ); put_i32( 1 ); put_i32( 0 );
 	put_i32( 1 ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 );
+	put_i32( 1 ); put_i32( 2 ); put_i32( 1 ); put_i32( 2 );
 }
 
 static int failures = 0;
@@ -126,6 +139,8 @@ int main( void )
 	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
 	TRIGGERVAR * door = TrigMods[ 0 ].TrigVar;
 	TRIGGERVAR * delayed = TrigMods[ 1 ].TrigVar;
+	TRIGGERVAR * nme_count = TrigMods[ 2 ].TrigVar;
+	TRIGGERVAR * level_end = TrigMods[ 4 ].TrigVar;
 
 	printf( "case 1: a mod applied while framelag is 0 takes effect\n" );
 	framelag = 0.0F;
@@ -152,6 +167,33 @@ int main( void )
 	ProcessActiveConditions();
 	ProcessActiveConditions();
 	CHECK( started.size() == 1 && started[ 0 ] == 7, "StartBGOAnim 7 runs once" );
+
+#ifdef EDITION_REMASTER
+	printf( "case 3: KEX SetLevelEnd event finishes the level\n" );
+	ApplyTriggerMod( &TrigMods[ 3 ] );	/* EventEnd = 1 -> condition 2 */
+	ProcessActiveConditions();
+	ProcessActiveConditions();
+	CHECK( HasLevelEnded(), "SetLevelEnd event set LEVEL_END" );
+#endif
+
+	printf( "case 4: N64 enemy-count rule (NME_COUNT) ends when the last enemy is removed\n" );
+	ApplyTriggerMod( &TrigMods[ 4 ] );	/* LEVEL_END = 0 */
+	CHECK( !HasLevelEnded(), "level end reset" );
+	ENEMY enemy;
+	memset( &enemy, 0, sizeof( enemy ) );
+	FirstEnemyUsed = &enemy;
+	UpdateN64EnemyCount();
+	CHECK( !HasLevelEnded(), "NME_COUNT 0: rule inactive" );
+	ApplyTriggerMod( &TrigMods[ 2 ] );	/* NME_COUNT = 1 */
+	CHECK( nme_count->State == 1, "NME_COUNT is 1" );
+	UpdateN64EnemyCount();
+	CHECK( !HasLevelEnded(), "activation step does not end the level" );
+	UpdateN64EnemyCount();
+	CHECK( !HasLevelEnded(), "one enemy left: level stays open" );
+	FirstEnemyUsed = nullptr;
+	UpdateN64EnemyCount();
+	CHECK( HasLevelEnded(), "last enemy removed: level ends" );
+	CHECK( level_end->State == 1, "LEVEL_END is 1" );
 
 	if( failures ) { printf( "test_triggers: %d FAILED\n", failures ); return 1; }
 	printf( "test_triggers: all passed\n" );

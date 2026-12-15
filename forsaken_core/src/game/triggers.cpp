@@ -56,8 +56,9 @@ namespace {
 /* The level's trigger script state (one instance, g_triggers): the trigger
  * var, trigger, event and condition tables read from the .trg file, the
  * conditions that came true this frame, the delayed trigger mod queue, the
- * per-player copies sent to joining players, and the LEVEL_END and
- * AvatarActivated vars. Built by Triggerload and freed by ReleaseTriggers;
+ * per-player copies sent to joining players, and the LEVEL_END,
+ * AvatarActivated and NME_COUNT vars. Built by Triggerload and freed by
+ * ReleaseTriggers;
  * the queue and active list are filled as trigger mods apply and drained
  * each frame by ProcessActiveConditions; saved with the game. TrigMods[],
  * the counts other files read, DecreaseTemperature and TimeLimitTrigger
@@ -79,6 +80,8 @@ class TriggerState {
 	void  copy_trigvars( u_int16_t Player );
 	void  how_many_secrets( int * NumOfSecrets , int * SecretsFound );
 	bool  has_level_ended();
+	void  set_level_ended();
+	void  update_n64_enemy_count();
 	bool  is_avatar_active();
 	FILE *save( FILE * fp );
 	FILE *restore( FILE * fp );
@@ -100,6 +103,9 @@ class TriggerState {
 	int            NumOfTrigModQues = 0;
 	TRIGGERVAR *   Level_End = nullptr;
 	TRIGGERVAR *   AvatarActivated = nullptr;
+	TRIGGERVAR *   NME_Count = nullptr;
+	bool           EnemyCountActive = false;
+	int            EnemyCount = 0;
 	TRIGGERVAR *   TrigVars = nullptr;
 	TRIGGER *      Triggers = nullptr;
 	EVENT *        Events = nullptr;
@@ -404,7 +410,9 @@ void TriggerState::process_active_conditions()
 void EVENT_EnemySetTargetNode( u_int8_t * Data );
 void EVENT_EnemySetNextTargetNode( u_int8_t * Data );
 void EVENT_SetEnemyAnimSeq( u_int8_t * Data );
+void EVENT_SetLevelEnd( u_int8_t * Data );
 #endif
+void SetLevelEnd( void );
 void (* EventList[ ])( u_int8_t * Data ) = {
 		EVENT_PickupGenerate,			// TRIGGEREVENT_Pickup				0
 		EVENT_EnemyGenerate,			// TRIGGEREVENT_Enemy				1
@@ -435,12 +443,13 @@ void (* EventList[ ])( u_int8_t * Data ) = {
 		EVENT_EnemySetTargetNode,		// TRIGGEREVENT_EnemySetTargetNode		25
 		EVENT_EnemySetNextTargetNode,	// TRIGGEREVENT_EnemySetNextTargetNode	26
 		EVENT_SetEnemyAnimSeq,			// KEX SetEnemyAnimSeq					27
+		EVENT_SetLevelEnd,				// KEX SetLevelEnd (genstation checkend)	28
 #else
 		nullptr,
 		nullptr,
 		nullptr,
-#endif
 		nullptr,
+#endif
 		nullptr,
 		nullptr,
 		nullptr,
@@ -789,6 +798,18 @@ void EVENT_SetEnemyAnimSeq( u_int8_t * Data )
 	if( Enemy->Object.AnimSeqs && ( Seq < (u_int16_t) EnemyTypes[ Enemy->Type ].NumAnimSeqs ) )
 		SetCurAnimSeq( (int16_t) Seq, &Enemy->Object );
 	Enemy->Object.AnimSpeed = (float) Speed / 50.704227F;
+}
+
+/*===================================================================
+	KEX event 28 = SetLevelEnd (kexForsakenTriggerMgr::ProcessEvent
+	@0x6aee80 case 0x1c -> EVENT_SetLevelEnd @0x6adb60): sets the level's
+	LEVEL_END trigger variable to 1. genstation's checkend chain fires it
+	when the reactor sequence finishes.
+===================================================================*/
+void EVENT_SetLevelEnd( u_int8_t * Data )
+{
+	(void) Data;
+	SetLevelEnd();
 }
 #endif /* EDITION_REMASTER */
 
@@ -1179,6 +1200,23 @@ inline void TriggerState::load_find_special_trigvars( int & i, TRIGGERVAR *& TVp
 			TVpnt++;
 		}
 	}
+
+	/*===================================================================
+		Search for N64 enemy-count HUD/completion switch
+	===================================================================*/
+	TVpnt = TrigVars;
+	if( TVpnt )
+	{
+		for( i = 0 ; i < NumOfTrigVars ; i ++ )
+		{
+			if( !(strncasecmp( "NME_COUNT" , &TVpnt->Name[0], 9 ) ) )
+			{
+				NME_Count = TVpnt;
+				break;
+			}
+			TVpnt++;
+		}
+	}
 }
 
 bool TriggerState::load( char * Filename )
@@ -1206,6 +1244,9 @@ bool TriggerState::load( char * Filename )
 	NumOfConditions = 0;
 	Level_End = nullptr;
 	AvatarActivated = nullptr;
+	NME_Count = nullptr;
+	EnemyCountActive = false;
+	EnemyCount = 0;
 	DecreaseTemperature = nullptr;
 	TimeLimitTrigger = nullptr;
 
@@ -1532,6 +1573,49 @@ bool TriggerState::has_level_ended()
 }
 
 /*===================================================================
+	Procedure	:		Set the level as ended
+	Input		:		Nothing
+	Output		:		Nothing
+===================================================================*/
+void TriggerState::set_level_ended()
+{
+	if( Level_End )
+		Level_End->State = 1;
+}
+
+/*===================================================================
+	Procedure	:		N64 enemy-count completion rule
+	Input		:		Nothing
+	Output		:		Nothing
+	Notes		:		Remaster kexGameModeSP::Tick: an N64 level activates
+					this rule when its NME_COUNT trigger variable is nonzero
+					(aztec64/nuken64/shipn64/tuben64 set it from a trigger
+					area once the player is in the level). Each game step
+					then counts the remaining enemy actors; when the count
+					falls from nonzero to zero, LEVEL_END is set. The first
+					step that sees NME_COUNT only starts the countdown.
+===================================================================*/
+void TriggerState::update_n64_enemy_count()
+{
+	if( !EnemyCountActive )
+	{
+		if( ( NME_Count == nullptr ) || ( NME_Count->State == 0 ) )
+			return;
+		EnemyCountActive = true;
+		return;
+	}
+
+	int count = 0;
+	for( const ENEMY * Enemy = FirstEnemyUsed; Enemy != nullptr; Enemy = Enemy->NextUsed )
+		count++;
+
+	if( ( EnemyCount != 0 ) && ( count == 0 ) )
+		set_level_ended();
+
+	EnemyCount = count;
+}
+
+/*===================================================================
 	Procedure	:	Am i in cool pool
 	Input		:	Nothing
 	Output		:	bool yes/no
@@ -1764,6 +1848,8 @@ void RegenTrigVarList( SHORTTRIGVAR * Slots, BYTE Num ) { g_triggers.regen_trigv
 void CopyTrigVars( u_int16_t Player ) { g_triggers.copy_trigvars( Player ); }
 void HowManySecrets( int * NumOfSecrets , int * SecretsFound ) { g_triggers.how_many_secrets( NumOfSecrets, SecretsFound ); }
 bool HasLevelEnded( void ) { return g_triggers.has_level_ended(); }
+void SetLevelEnd( void ) { g_triggers.set_level_ended(); }
+void UpdateN64EnemyCount( void ) { g_triggers.update_n64_enemy_count(); }
 bool IsAvatarActive( void ) { return g_triggers.is_avatar_active(); }
 FILE * SaveAllTriggers( FILE * fp ) { return g_triggers.save( fp ); }
 FILE * LoadAllTriggers( FILE * fp ) { return g_triggers.restore( fp ); }

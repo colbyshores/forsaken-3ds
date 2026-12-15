@@ -118,6 +118,7 @@ void RegenTrigVarList( SHORTTRIGVAR * Slots, BYTE Num );
 void CopyTrigVars( u_int16_t Player );
 void HowManySecrets( int * NumOfSecrets , int * SecretsFound );
 bool HasLevelEnded( void );
+void UpdateN64EnemyCount( void );
 bool IsAvatarActive( void );
 bool CheckDecreaseTemperature( void );
 
