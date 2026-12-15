@@ -8518,14 +8518,27 @@ static int read_EnemyType( FILE *f, char *last_token )
 		{"ENEMY_Boss_DreadNaught2", ENEMY_Boss_DreadNaught2 },
 		{"ENEMY_Boss_DreadNaught",  ENEMY_Boss_DreadNaught },
 		{"ENEMY_Ghost",             ENEMY_Ghost },
+		/* The names data\txt\enemies.txt itself uses for four types
+		 * (the 1998 CD's file and assets/engine_runtime_1998's are the
+		 * same bytes). The 1998 table missed them, so a block under one
+		 * of these names kept CurrentEnemy on the type before it: the
+		 * Lazer Bot block (the first) went to the Beam Turret, and the
+		 * AirMoble, Leader AirMoble and Duel blocks went to the Leader
+		 * Max, whose own values they overwrote. Forsaken Remastered's
+		 * definitions (KPF defs/enemies.txt) give each block's values to
+		 * the type named here. */
+		{"ENEMY_Lazbot",            ENEMY_LazerBot },
+		{"ENEMY_Airmobil",          ENEMY_AirMoble },
+		{"ENEMY_Leader_Airmobil",   ENEMY_LEADER_AirMoble },
+		{"ENEMY_Duel",              ENEMY_DuelTurret },
 	};
 
 	/* Iterate the actual table size, not ENEMY_LAST. ENEMY_LAST is the
 	 * highest reserved enum value (109 after the N64 imports), but the
-	 * keyword table has 65 entries (56 original + 9 N64). The original
-	 * loop bound `i < ENEMY_LAST` worked when the two were equal but
-	 * indexes past the end with the new enum gap (slots 56-99 are
-	 * reserved but have no keyword entries). */
+	 * keyword table has 69 entries (56 original + 9 N64 + the 4 file
+	 * spellings above). The original loop bound `i < ENEMY_LAST` worked
+	 * when the two were equal but indexes past the end with the new enum
+	 * gap (slots 56-99 are reserved but have no keyword entries). */
 	const int tab_size = (int)(sizeof(tab) / sizeof(tab[0]));
 	if ( file_read_token( f, last_token ) )
 	{
@@ -8785,6 +8798,12 @@ bool ReadEnemyTxtFile( const char * Filename )
 		} while ( !feof( f ) );
 	}
 	fclose( f );
+
+	/* The file's Lazer Bot block says MaxMoveRate 1. The 1998 game never
+	 * applied that block (read_EnemyType did not know its name) and ran
+	 * the Lazer Bot at the table's 10; Forsaken Remastered takes the rest
+	 * of the block but keeps 10 (kEnemy_LazerBot maxSpeed.move). */
+	EnemyTypes[ ENEMY_LazerBot ].MaxMoveRate = 10.0F;
 
 	return true;
 }

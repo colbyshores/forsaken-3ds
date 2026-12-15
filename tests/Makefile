@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config test_save_check
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_enemytxt test_enemytxt_original test_sound_cache test_triggers test_triggers_remaster test_pause test_userfiles test_config_lua test_lua_config test_save_check
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
@@ -158,6 +158,18 @@ test_nodeflags: test_nodeflags.cpp $(CORE)/world/node.cpp
 test_nodeathclamp: test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp
 	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -Wno-missing-field-initializers -DEDITION_REMASTER -o $@ test_nodeathclamp.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
 	./test_nodeathclamp
+
+# ReadEnemyTxtFile on the shipped enemies.txt (the 1998 CD's file, byte for
+# byte), in both editions: every block reaches its own type, and the values
+# match Forsaken Remastered's definitions.
+ENEMYTXT := ../assets/engine_runtime_1998/txt/enemies.txt
+test_enemytxt: test_enemytxt.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp $(ENEMYTXT)
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -Wno-missing-field-initializers -DEDITION_REMASTER -o $@ test_enemytxt.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
+	./test_enemytxt $(ENEMYTXT)
+
+test_enemytxt_original: test_enemytxt.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp $(ENEMYTXT)
+	$(CXX) $(CXXFLAGS) $(REMASTER_CXX) -Wno-missing-field-initializers -o $@ test_enemytxt.cpp $(CORE)/game/enemies.cpp $(CORE)/game/compobjects.cpp -lm $(REMASTER_LINK)
+	./test_enemytxt_original $(ENEMYTXT)
 
 test_sound_cache: test_sound_cache.cpp $(PLAT3DS)/audio/sound_cache.h
 	$(CXX) $(CXXFLAGS) -I$(PLAT3DS) -o $@ test_sound_cache.cpp
