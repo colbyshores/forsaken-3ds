@@ -216,6 +216,10 @@ int main( int argc, char ** argv )
 		lg.BurstMasterCount == pg.BurstMasterCount && lg.BurstAngle == pg.BurstAngle &&
 		lg.XRotMin == pg.XRotMin && lg.XRotMax == pg.XRotMax && lg.PowerLevel == pg.PowerLevel,
 		"Lazer Bot gun: every other value equals gun 2 as read" );
+	/* homing from launch on the bot's target (KEX AimAtTarget), launched
+	 * along the gun (Gun_LazerBot bPreciseRotation FALSE, muzzle dir forward) */
+	check( lg.HomeOnTarget && !lg.AutoAim && !lg.FireAlongFirePosDir,
+		"Lazer Bot gun: its missiles home on its target, launched along the gun" );
 	check( base.GunType[ 0 ] == GUN_LazerBot, "Lazer Bot: Gun_LazerBot" );
 #else
 	const u_int16_t lazer_gun = GUN_Pulse;

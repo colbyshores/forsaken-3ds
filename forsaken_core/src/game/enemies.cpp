@@ -611,7 +611,8 @@ GUNTYPE	GunTypes[] = {
 	 * where gun 2 fires HomingMissile (ENEMYHOMINGMISSILE, weaponID 14:
 	 * half speed, can be shot down). GUN_Pulse keeps the homing missile
 	 * for its other users, as Remastered's Gun_Pulse does. KEX yRot is
-	 * XRot here (see GUN_Manmech). */
+	 * XRot here (see GUN_Manmech). HomeOnTarget: a Remastered enemy missile
+	 * steers at its owner's target from launch (FireGunSecondary). */
 	{//	GUN_LazerBot
 		2.0F,	//MaxTurnSpeed
 		0.076F,	//TurnAccell
@@ -629,6 +630,9 @@ GUNTYPE	GunTypes[] = {
 		true,	// Secondary
 		SOLARISMISSILE,	//WeaponType — KEX EnemySolaris (weaponID 1)
 		false,	//PreciseRotation
+		false,	//AutoAim
+		false,	//FireAlongFirePosDir
+		true,	//HomeOnTarget — KEX kexParticle::AimAtTarget
 	},
 #endif
 
