@@ -806,7 +806,23 @@ else
 	@echo "[release] updater enabled (3ds-updater $(UPDATER_COMMIT))"
 endif
 
-release: release-check release-updater-check
+# A public artifact is built from a commit, not from a working tree: other
+# sessions edit the shared checkout, and the 1.21.5 CIA was built there. Build
+# releases in a private worktree at the release commit. Untracked files (game
+# data, build output) do not count; tracked changes, in the tree or the
+# updater submodule, refuse the release.
+.PHONY: release-tree-check
+release-tree-check:
+	@if ! git -C $(SRCDIR) diff --quiet HEAD -- || \
+	   ! git -C $(SRCDIR) diff --quiet --cached HEAD --; then \
+		echo "[release] ABORT: tracked files differ from HEAD:"; \
+		git -C $(SRCDIR) status --short --untracked-files=no; \
+		echo "[release] Build releases from a committed tree (a private worktree)."; \
+		exit 1; \
+	fi
+	@echo "[release] tree matches HEAD $$(git -C $(SRCDIR) rev-parse --short HEAD)"
+
+release: release-check release-tree-check release-updater-check
 	@echo "[release] Running 'make clean' to guarantee fresh .o files..."
 	@$(MAKE) -f Makefile.3ds clean
 	@echo "[release] Building the unified CIA (Title ID $(TITLE_ID))..."

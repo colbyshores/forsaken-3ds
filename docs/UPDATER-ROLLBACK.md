@@ -63,7 +63,11 @@ library compares against a remote tag never drift apart.
    against.
 3. The build came from `make -f Makefile.3ds release` — the only sanctioned
    path. It cleans first, so no stale object file can ship (the
-   2026-05-07 incident), and it refuses to run without the updater built in.
+   2026-05-07 incident), it refuses to run without the updater built in, and
+   it refuses a tree whose tracked files differ from HEAD
+   (`release-tree-check`). Build it in a private worktree at the release
+   commit, never in the shared checkout other sessions edit (1.21.5 was built
+   there).
 
 ## Publishing
 
