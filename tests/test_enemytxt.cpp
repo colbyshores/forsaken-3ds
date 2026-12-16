@@ -149,6 +149,8 @@ int main( int argc, char ** argv )
 	check( type_for_name( "ENEMY_Airmobil" ) == ENEMY_AirMoble, "ENEMY_Airmobil -> AirMoble" );
 	check( type_for_name( "ENEMY_Leader_Airmobil" ) == ENEMY_LEADER_AirMoble, "ENEMY_Leader_Airmobil -> Leader AirMoble" );
 	check( type_for_name( "ENEMY_Duel" ) == ENEMY_DuelTurret, "ENEMY_Duel -> Duel Turret" );
+	check( type_for_name( "ENEMY_NoSuchType" ) == -1 && EnemyTypes[ ENEMY_Mekton ].Shield == 1,
+		"an unknown name's block is dropped, not written over the type before it" );
 
 	/* 2. the real file, values against Remastered's definitions */
 	restore_table();

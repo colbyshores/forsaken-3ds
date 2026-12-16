@@ -8017,10 +8017,21 @@ void UpdateEnemiesClipGroup( CAMERA * Camera  )
 
 u_int16_t	CurrentEnemy = 0;
 u_int16_t	CurrentGun = 0;
+
+/* The type the block being read fills. A block whose EnemyType name the
+ * table does not know (CurrentEnemy INDEX_NONE) is read into this scratch
+ * record and dropped: the 1998 reader left CurrentEnemy on the type before
+ * it, which the block then overwrote (four blocks of the shipped file did
+ * that until their names were added to the table). */
+static ENEMY_TYPES	DroppedEnemyBlock;
+static ENEMY_TYPES & enemy_block( void )
+{
+	return ( CurrentEnemy == INDEX_NONE ) ? DroppedEnemyBlock : EnemyTypes[ CurrentEnemy ];
+}
 // Read the number of Guns
 static int read_NumOfGuns( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %hu", &EnemyTypes[CurrentEnemy].NumOfGuns ) == 1 )
+	if ( fscanf( f, " %hu", &enemy_block().NumOfGuns ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8033,7 +8044,7 @@ static int read_GunType( FILE *f, char *last_token )
 {
 	// Writes slot CurrentGun, which only Gun_NewGunType sets. enemies.txt
 	// as shipped has no GunType keyword, so this is not reached.
-	if ( fscanf( f, " %hu", &EnemyTypes[CurrentEnemy].GunType[CurrentGun] ) == 1 )
+	if ( fscanf( f, " %hu", &enemy_block().GunType[CurrentGun] ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8046,7 +8057,7 @@ static int read_GunType( FILE *f, char *last_token )
 static int
 read_TurnRateAccell( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].TurnRateAccell ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().TurnRateAccell ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8058,7 +8069,7 @@ read_TurnRateAccell( FILE *f, char *last_token )
 static int
 read_TurnRateDecell( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].TurnRateDecell ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().TurnRateDecell ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8070,7 +8081,7 @@ read_TurnRateDecell( FILE *f, char *last_token )
 static int
 read_MaxTurnRate( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MaxTurnRate ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MaxTurnRate ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8082,7 +8093,7 @@ read_MaxTurnRate( FILE *f, char *last_token )
 static int
 read_MoveRateAccell( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MoveRateAccell ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MoveRateAccell ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8094,7 +8105,7 @@ read_MoveRateAccell( FILE *f, char *last_token )
 static int
 read_MoveRateDecell( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MoveRateDecell ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MoveRateDecell ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8106,7 +8117,7 @@ read_MoveRateDecell( FILE *f, char *last_token )
 static int
 read_MaxMoveRate( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MaxMoveRate ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MaxMoveRate ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8118,7 +8129,7 @@ read_MaxMoveRate( FILE *f, char *last_token )
 static int
 read_Viewcone( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Viewcone ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Viewcone ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8130,7 +8141,7 @@ read_Viewcone( FILE *f, char *last_token )
 static int
 read_MinRange( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MinRange ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MinRange ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8142,7 +8153,7 @@ read_MinRange( FILE *f, char *last_token )
 static int
 read_MaxRange( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MaxRange ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MaxRange ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8153,7 +8164,7 @@ read_MaxRange( FILE *f, char *last_token )
 // Read the Shield
 static int read_Shield( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %hd", &EnemyTypes[CurrentEnemy].Shield ) == 1 )
+	if ( fscanf( f, " %hd", &enemy_block().Shield ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8164,13 +8175,13 @@ static int read_Shield( FILE *f, char *last_token )
 // Read the PowerLevel
 static int read_PowerLevel( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %hd", &EnemyTypes[CurrentEnemy].PowerLevel ) == 1 )
+	if ( fscanf( f, " %hd", &enemy_block().PowerLevel ) == 1 )
 	{
-		EnemyTypes[CurrentEnemy].PowerLevel--;
-		if( EnemyTypes[CurrentEnemy].PowerLevel < 0 )
-			EnemyTypes[CurrentEnemy].PowerLevel = 0;
-		if( EnemyTypes[CurrentEnemy].PowerLevel >= 3 )
-			EnemyTypes[CurrentEnemy].PowerLevel = 2;
+		enemy_block().PowerLevel--;
+		if( enemy_block().PowerLevel < 0 )
+			enemy_block().PowerLevel = 0;
+		if( enemy_block().PowerLevel >= 3 )
+			enemy_block().PowerLevel = 2;
 		file_read_token( f, last_token );
 		return 1;
 	}
@@ -8181,7 +8192,7 @@ static int read_PowerLevel( FILE *f, char *last_token )
 static int
 read_MoveRestrictClearTime( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].MoveRestrictClearTime ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().MoveRestrictClearTime ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8193,7 +8204,7 @@ read_MoveRestrictClearTime( FILE *f, char *last_token )
 static int
 read_Radius( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Radius ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Radius ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8205,7 +8216,7 @@ read_Radius( FILE *f, char *last_token )
 static int
 read_PrimaryFireRate( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].PrimaryFireRate ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().PrimaryFireRate ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8217,7 +8228,7 @@ read_PrimaryFireRate( FILE *f, char *last_token )
 static int
 read_SecondaryFireRate( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].SecondaryFireRate ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().SecondaryFireRate ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8229,7 +8240,7 @@ read_SecondaryFireRate( FILE *f, char *last_token )
 static int
 read_Anticipate_Move( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.Anticipate_Move ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.Anticipate_Move ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8241,7 +8252,7 @@ read_Anticipate_Move( FILE *f, char *last_token )
 static int
 read_NetworkRange( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.NetworkRange ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.NetworkRange ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8254,7 +8265,7 @@ read_NetworkRange( FILE *f, char *last_token )
 // Read the Avoid_Primary
 static int read_Avoid_Primary( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.Avoid_Primary ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.Avoid_Primary ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8265,7 +8276,7 @@ static int read_Avoid_Primary( FILE *f, char *last_token )
 // Read the Avoid_Secondary
 static int read_Avoid_Secondary( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.Avoid_Secondary ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.Avoid_Secondary ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8276,7 +8287,7 @@ static int read_Avoid_Secondary( FILE *f, char *last_token )
 // Read the AvoidMines
 static int read_AvoidMines( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.Avoid_Mines ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.Avoid_Mines ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8289,7 +8300,7 @@ static int read_AvoidMines( FILE *f, char *last_token )
 static int
 read_IdleTime( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.IdleTime ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.IdleTime ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8301,7 +8312,7 @@ read_IdleTime( FILE *f, char *last_token )
 static int
 read_ScanTime( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.ScanTime ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.ScanTime ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8313,7 +8324,7 @@ read_ScanTime( FILE *f, char *last_token )
 static int
 read_ThinkTime( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.ThinkTime ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.ThinkTime ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8325,7 +8336,7 @@ read_ThinkTime( FILE *f, char *last_token )
 static int
 read_ThinkRange( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.ThinkRange ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.ThinkRange ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8337,7 +8348,7 @@ read_ThinkRange( FILE *f, char *last_token )
 static int
 read_HearRange( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.HearRange ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.HearRange ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8349,7 +8360,7 @@ read_HearRange( FILE *f, char *last_token )
 static int
 read_BlindSearchTime( FILE *f, char *last_token )
 {
-	if ( fscanf( f, " %f", &EnemyTypes[CurrentEnemy].Behave.BlindSearchTime ) == 1 )
+	if ( fscanf( f, " %f", &enemy_block().Behave.BlindSearchTime ) == 1 )
 	{
 		file_read_token( f, last_token );
 		return 1;
@@ -8377,7 +8388,7 @@ read_PrimaryWeaponType( FILE *f, char *last_token )
 	int temp;
 	if ( fscanf( f, " %d", &temp ) == 1 )
 	{
-		EnemyTypes[CurrentEnemy].PrimaryWeaponType = temp;
+		enemy_block().PrimaryWeaponType = temp;
 		file_read_token( f, last_token );
 		return 1;
 	}
@@ -8391,7 +8402,7 @@ read_SecondaryWeaponType( FILE *f, char *last_token )
 	int temp;
 	if ( fscanf( f, " %d", &temp ) == 1 )
 	{
-		EnemyTypes[CurrentEnemy].SecondaryWeaponType = temp;
+		enemy_block().SecondaryWeaponType = temp;
 		file_read_token( f, last_token );
 		return 1;
 	}
@@ -8432,7 +8443,7 @@ read_Flags( FILE *f, char *last_token )
 		{"AI_BEHAVIOUR_CLOAK"				 ,AI_BEHAVIOUR_CLOAK			},
 		{ nullptr , 0 } };
 
-	EnemyTypes[CurrentEnemy].Behave.Flags = 0;
+	enemy_block().Behave.Flags = 0;
 	while ( file_read_token( f, last_token ) )
 	{
 		i = 0;
@@ -8440,7 +8451,7 @@ read_Flags( FILE *f, char *last_token )
 		{
 			if ( !strcasecmp( last_token, tab[i].keyword ) )
 			{
-				EnemyTypes[CurrentEnemy].Behave.Flags |= tab[i].Flags;
+				enemy_block().Behave.Flags |= tab[i].Flags;
 				break;
 			}
 			i++;
@@ -8565,6 +8576,11 @@ static int read_EnemyType( FILE *f, char *last_token )
 		if( i < tab_size )
 		{
 			CurrentEnemy = tab[i].EnemyType;
+		}
+		else
+		{
+			DebugPrintf( "enemies.txt: unknown EnemyType %s, block ignored\n", last_token );
+			CurrentEnemy = INDEX_NONE;
 		}
 	}
 	file_read_token( f, last_token );
