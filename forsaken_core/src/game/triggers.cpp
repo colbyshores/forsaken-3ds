@@ -38,6 +38,9 @@
 		Defines
 ===================================================================*/
 constexpr int TRG_VERSION_NUMBER = 1;
+/* Most entries a saved game may give the delayed trigger mod queue (the
+ * queue grows in play; see TriggerState::grow_mod_que). */
+constexpr int MAX_TRIGMODQUES = 65536;
 
 #define FLAG_MASK( N )	( 1 << ( (N) - 1 ) )
 
@@ -72,6 +75,7 @@ class TriggerState {
 	 * when a trigger's conditions all hold. */
 	[[gnu::noinline]] void add_condition( CONDITION * Con );
 	void  process_active_conditions();
+	bool  grow_mod_que( int Count );
 	void  gen_trigger_list( u_int16_t Ship, SHORTTRIGGER * TriggerSlots, BYTE * NumTriggerSlots, BYTE Section );
 	void  regen_trigger_list( SHORTTRIGGER * Slots, BYTE Num );
 	void  copy_triggers( u_int16_t Player );
@@ -136,13 +140,45 @@ void TriggerState::add_mod_que( TRIGGERMOD * TrigMod )
 		if( TrigModQue[i].Time == 0.0F )
 			break;
 	}
-	if( i != NumOfTrigModQues )
+	if( ( i == NumOfTrigModQues ) && !grow_mod_que( NumOfTrigModQues * 2 ) )
 	{
-		TrigModQue[i].Time = TrigMod->Time;
-		TrigModQue[i].TriggerMod = TrigMod;
-	}
-	else
 		DebugPrintf( "Couldn't find slot in Trigger Que\n" );
+		return;
+	}
+	TrigModQue[i].Time = TrigMod->Time;
+	TrigModQue[i].TriggerMod = TrigMod;
+}
+
+/*===================================================================
+	Procedure	:		Grow the delayed trigger mod queue
+	Input		:		int Count (the new number of entries)
+	Output		:		false if the memory could not be had
+	Notes		:		Remastered's queue is a growable array:
+					kexForsakenTriggerMgr::AddTriggerModQue @0x6b1950
+					reallocates it when no entry is free, so no delayed
+					mod is ever dropped. The 1998 queue was fixed at twice
+					the mod count and dropped a mod when full. A trigger
+					zone that applies a delayed mod every frame the player
+					is in it fills that: genstation's Core1 room (zone 7,
+					mod 82 -> mod 83 after 12.7 s) held all 210 entries, so
+					Core1's end chain (NumCores += 1, the checkend pulse) was
+					dropped and the level could never end.
+===================================================================*/
+bool TriggerState::grow_mod_que( int Count )
+{
+	if( Count <= NumOfTrigModQues )
+		return true;
+	TRIGGERMODQUE * Grown = (TRIGGERMODQUE *) realloc( TrigModQue, Count * sizeof( TRIGGERMODQUE ) );
+	if( !Grown )
+		return false;
+	for( int i = NumOfTrigModQues; i < Count; i++ )
+	{
+		Grown[ i ].Time = 0.0F;
+		Grown[ i ].TriggerMod = nullptr;
+	}
+	TrigModQue = Grown;
+	NumOfTrigModQues = Count;
+	return true;
 }
 /*===================================================================
 	Procedure	:		Add a trigger mod to the que..
@@ -1847,7 +1883,11 @@ FILE * TriggerState::restore( FILE * fp )
 		===================================================================*/
 		file_read( &NumTrigMods, sizeof( int ), 1, fp );
 
-		if( NumOfTrigModQues != NumTrigMods )
+		/* The queue grows in play (add_mod_que), so a save holds at least
+		 * the level's starting size; it is grown to the saved size. The
+		 * cap keeps a damaged count from asking for an absurd block. */
+		if( ( NumTrigMods < NumOfTrigModQues ) || ( NumTrigMods > MAX_TRIGMODQUES ) ||
+			!grow_mod_que( NumTrigMods ) )
 		{
 			fclose( fp );
 			return( nullptr );

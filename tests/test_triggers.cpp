@@ -100,13 +100,13 @@ long Get_File_Size( char * ) { return (long) trg.size(); }
 long Read_File( char *, char * buf, long n ) { memcpy( buf, trg.data(), (size_t) n ); return n; }
 
 /* vars: 0 LEVEL_END, 1 Door, 2 Delayed, 3 NME_COUNT, 4 EventEnd,
- *       5 DefendSet, 6 DefendClear
+ *       5 DefendSet, 6 DefendClear, 7 Late
  * triggers: 0 = Door Equal 1 (condition 0), 1 = Delayed Equal 1 (condition 1),
  *           2 = EventEnd Equal 1 (condition 2), 3 = DefendSet Equal 1
  *           (condition 3), 4 = DefendClear Equal 1 (condition 4)
  * mods: 0 = Set Door 1 now, 1 = Set Delayed 1 after 0.5 s (30 ticks),
  *       2 = Set NME_COUNT 1, 3 = Set EventEnd 1, 4 = Reset LEVEL_END,
- *       5 = Set DefendSet 1, 6 = Set DefendClear 1
+ *       5 = Set DefendSet 1, 6 = Set DefendClear 1, 7 = Set Late 1 after 0.5 s
  * events: 0 = OpenDoor 5, 1 = StartBGOAnim 7, 2 = SetLevelEnd (type 28),
  *         3 = SetDefendBGObject 3 (type 29), 4 = ClearDefendBGObject (type 30)
  * conditions: 0 = [trigger 0] -> [event 0], 1 = [trigger 1] -> [event 1],
@@ -116,7 +116,7 @@ static void build_trg( void )
 {
 	trg.clear();
 	put_i32( (int) MAGIC_NUMBER ); put_i32( 1 );
-	put_i32( 7 ); put_i32( 5 ); put_i32( 7 ); put_i32( 5 ); put_i32( 5 );
+	put_i32( 8 ); put_i32( 5 ); put_i32( 8 ); put_i32( 5 ); put_i32( 5 );
 	put_name( "LEVEL_END" ); put_i32( 0 ); put_i32( 0 );
 	put_name( "Door" ); put_i32( 0 ); put_i32( 1 ); put_i32( 0 );
 	put_name( "Delayed" ); put_i32( 0 ); put_i32( 1 ); put_i32( 1 );
@@ -124,6 +124,7 @@ static void build_trg( void )
 	put_name( "EventEnd" ); put_i32( 0 ); put_i32( 1 ); put_i32( 2 );
 	put_name( "DefendSet" ); put_i32( 0 ); put_i32( 1 ); put_i32( 3 );
 	put_name( "DefendClear" ); put_i32( 0 ); put_i32( 1 ); put_i32( 4 );
+	put_name( "Late" ); put_i32( 0 ); put_i32( 0 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 ); put_i32( 0 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 2 ); put_i32( 1 ); put_i32( 1 ); put_i32( 1 );
 	put_u8( TRIGGERTYPE_Equal ); put_i32( 4 ); put_i32( 1 ); put_i32( 1 ); put_i32( 2 );
@@ -136,6 +137,7 @@ static void build_trg( void )
 	put_i32( TRIGGEROP_Set ); put_i32( 0 ); put_i32( 0 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 5 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
 	put_i32( TRIGGEROP_Set ); put_i32( 6 ); put_i32( 1 ); put_f32( 0.0F ); put_i32( -1 );
+	put_i32( TRIGGEROP_Set ); put_i32( 7 ); put_i32( 1 ); put_f32( 0.5F ); put_i32( -1 );
 	put_event( EVENTTYPE_OpenDoor, 5 );
 	put_event( EVENTTYPE_StartBGOAnim, 7 );
 	put_event( 28, 0 );
@@ -264,6 +266,35 @@ int main( void )
 	FirstEnemyUsed = nullptr;
 	UpdateN64EnemyCount();
 	CHECK( HasLevelEnded(), "the last enemy dying right after the load ends the level at once" );
+
+	printf( "case 9: a delayed mod is not dropped when the queue is full (genstation's Core1 room)\n" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	TRIGGERVAR * late = TrigMods[ 7 ].TrigVar;
+	TRIGGERVAR * delayed9 = TrigMods[ 1 ].TrigVar;
+	framelag = 1.0F;
+	for( int i = 0; i < 100; i++ )		/* a P_isin zone queues its delayed mod every frame */
+		ApplyTriggerMod( &TrigMods[ 1 ] );
+	ApplyTriggerMod( &TrigMods[ 7 ] );
+	framelag = 40.0F;
+	ProcessActiveConditions();
+	CHECK( delayed9->State == 1, "the repeated mod is applied" );
+	CHECK( late->State == 1, "the mod queued after the queue filled is applied too" );
+
+	printf( "case 10: a grown queue survives a saved game\n" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	framelag = 1.0F;
+	for( int i = 0; i < 100; i++ )
+		ApplyTriggerMod( &TrigMods[ 1 ] );
+	ApplyTriggerMod( &TrigMods[ 7 ] );
+	FILE * sf = tmpfile();
+	CHECK( sf && SaveAllTriggers( sf ) != nullptr, "saved with 101 queued mods" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	CHECK( TrigMods[ 7 ].TrigVar->State == 0, "a fresh level: Late not set" );
+	rewind( sf );
+	CHECK( LoadAllTriggers( sf ) != nullptr, "the save loads into the level's smaller queue" );
+	framelag = 40.0F;
+	ProcessActiveConditions();
+	CHECK( TrigMods[ 7 ].TrigVar->State == 1, "the queued mod fires after the load" );
 
 	if( failures ) { printf( "test_triggers: %d FAILED\n", failures ); return 1; }
 	printf( "test_triggers: all passed\n" );
