@@ -604,6 +604,32 @@ GUNTYPE	GunTypes[] = {
 		true,	//FireAlongFirePosDir
 		true,	//HomeOnTarget — KEX kexParticle::AimAtTarget
 	},
+	/* The Lazer Bot's gun, KEX defs/enemyGuns.txt Gun_LazerBot. Remastered
+	 * gave the Lazer Bot its own gun; its every value is the 1998 gun 2
+	 * (enemies.txt's Gun_NewGunType 2 block, which overwrites GUN_Pulse at
+	 * load) except the weapon: EnemySolaris (SOLARISMISSILE, weaponID 1)
+	 * where gun 2 fires HomingMissile (ENEMYHOMINGMISSILE, weaponID 14:
+	 * half speed, can be shot down). GUN_Pulse keeps the homing missile
+	 * for its other users, as Remastered's Gun_Pulse does. KEX yRot is
+	 * XRot here (see GUN_Manmech). */
+	{//	GUN_LazerBot
+		2.0F,	//MaxTurnSpeed
+		0.076F,	//TurnAccell
+		0.072F,	//TurnDecell
+		20.0F,	//ReloadTime
+		360.0F,	//BurstMasterTime
+		3,		//BurstMasterCount
+		45.0F,	//BurstAngle
+		-90.0F,	//XRotMin — KEX yRotMin
+		5.0F,	//XRotMax — KEX yRotMax
+		0.0F,	//YRotMin
+		0.0F,	//YRotMax
+		0.0F,	//Range
+		1,		//PowerLevel
+		true,	// Secondary
+		SOLARISMISSILE,	//WeaponType — KEX EnemySolaris (weaponID 1)
+		false,	//PreciseRotation
+	},
 #endif
 
 };
@@ -8832,6 +8858,13 @@ bool ReadEnemyTxtFile( const char * Filename )
 	 * the Lazer Bot at the table's 10; Forsaken Remastered takes the rest
 	 * of the block but keeps 10 (kEnemy_LazerBot maxSpeed.move). */
 	EnemyTypes[ ENEMY_LazerBot ].MaxMoveRate = 10.0F;
+
+#ifdef EDITION_REMASTER
+	/* Remastered's Lazer Bot and its leader fire Gun_LazerBot (Solaris
+	 * missiles), not the shared gun 2 the file names for them. */
+	EnemyTypes[ ENEMY_LazerBot ].GunType[ 0 ] = GUN_LazerBot;
+	EnemyTypes[ ENEMY_LEADER_LazerBot ].GunType[ 0 ] = GUN_LazerBot;
+#endif
 
 	return true;
 }

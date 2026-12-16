@@ -339,6 +339,7 @@ enum
 	GUN_DreadNaughtSide1,	// 22 — Boss_DreadNaught gun_3 (right cannon): EnemyBullet1
 	GUN_Manmech,			// 23 — Boss_Manmech arm: lightning straight at the target (KEX Gun_Manmech)
 	GUN_ManmechCannon,		// 24 — Boss_Manmech top cannon: Solaris missiles (KEX Gun_ManmechCannon)
+	GUN_LazerBot,			// 25 — Lazer Bot + Leader: Solaris missiles (KEX Gun_LazerBot)
 #endif
 	NUM_GUN_TYPES				/* count of gun types; keeps GunTypes[] honest */
 };

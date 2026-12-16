@@ -33,6 +33,7 @@
 #include "game/object.h"
 #include "game/enemies.h"
 #include "ai/ai.h"
+#include "game/secondary.h"
 
 FILE * file_open( const char * filename, const char * mode )
 {
@@ -202,9 +203,28 @@ int main( int argc, char ** argv )
 	memcpy( &base, &EnemyTypes[ ENEMY_LazerBot ], sizeof( base ) );
 	check( !strcasecmp( leader.ModelFilename, "LLazbot.cob" ) && leader.MaxMoveRate == 15.0F &&
 		leader.Shield == 2048, "Leader Lazer Bot: LLazbot.cob, MaxMoveRate 15, shield 2048" );
+#ifdef EDITION_REMASTER
+	/* Remastered's Gun_LazerBot: gun 2 as read, firing Solaris missiles */
+	const u_int16_t lazer_gun = GUN_LazerBot;
+	const GUNTYPE & lg = GunTypes[ GUN_LazerBot ];
+	const GUNTYPE & pg = GunTypes[ GUN_Pulse ];
+	check( lg.WeaponType == SOLARISMISSILE && lg.PrimarySecondary &&
+		pg.WeaponType == ENEMYHOMINGMISSILE && pg.PrimarySecondary,
+		"Lazer Bot gun fires Solaris missiles; gun 2 keeps the homing missile" );
+	check( lg.gtMaxTurnSpeed == pg.gtMaxTurnSpeed && lg.gtTurnAccell == pg.gtTurnAccell && lg.gtTurnDecell == pg.gtTurnDecell &&
+		lg.ReloadTime == pg.ReloadTime && lg.BurstMasterTime == pg.BurstMasterTime &&
+		lg.BurstMasterCount == pg.BurstMasterCount && lg.BurstAngle == pg.BurstAngle &&
+		lg.XRotMin == pg.XRotMin && lg.XRotMax == pg.XRotMax && lg.PowerLevel == pg.PowerLevel,
+		"Lazer Bot gun: every other value equals gun 2 as read" );
+	check( base.GunType[ 0 ] == GUN_LazerBot, "Lazer Bot: Gun_LazerBot" );
+#else
+	const u_int16_t lazer_gun = GUN_Pulse;
+	check( base.GunType[ 0 ] == GUN_Pulse && GunTypes[ GUN_Pulse ].WeaponType == ENEMYHOMINGMISSILE,
+		"Lazer Bot: gun 2, homing missiles (1998)" );
+#endif
 	check( leader.ControlType == ENEMY_CONTROLTYPE_CRAWL_AI && leader.AiMode == AIMODE_FOLLOWPATH &&
-		leader.NumOfGuns == 1 && leader.GunType[ 0 ] == GUN_Pulse,
-		"Leader Lazer Bot: crawl brain, follows its path, one Pulse gun" );
+		leader.NumOfGuns == 1 && leader.GunType[ 0 ] == lazer_gun,
+		"Leader Lazer Bot: crawl brain, follows its path, the Lazer Bot's gun" );
 	base.ModelFilename = leader.ModelFilename;
 	base.MaxMoveRate = leader.MaxMoveRate;
 	base.Shield = leader.Shield;
