@@ -164,7 +164,7 @@ LIBS += -lctru -lpng -lz -llua5.1 -lm
 # Release builds require all four archives.
 #---------------------------------------------------------------------------------
 
-UPDATER_COMMIT := 2ad791de06650c2caf5e27938279d7a06045c894
+UPDATER_COMMIT := 9a69d9c6a50a2eac702bc431afc56ba6b23de034
 UPDATER_SRC    := $(SRCDIR)/forsaken_3ds/third_party/3ds-updater
 UPDATER_BUILD  := $(BUILD)/updater
 UPDATER_OBJ    := $(UPDATER_BUILD)/updater_3ds.o

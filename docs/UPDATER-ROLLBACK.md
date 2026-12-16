@@ -10,29 +10,39 @@ pinned in `forsaken_3ds/third_party/3ds-updater` decides what to offer:
 
 | Channel | What is compared | When it offers an update |
 |---|---|---|
-| archive.org (primary) | item **`version`** metadata first; artifact **identity** (size, then mtime) as fallback | the item `version` is newer than the build's own version, or (with no usable `version`) the hosted artifact differs from the one recorded in `updater.cfg` |
+| archive.org (primary) | the item's top-level **`version`** metadata; artifact **identity** (size, then mtime) as the fallback | the item `version` is newer than the build's own version and the hosted artifact is not the one recorded in `updater.cfg` as installed (or refused); with no usable `version`, the hosted artifact differs from the recorded one |
 | GitHub (fallback) | semantic **version** | the tag is newer than the build's own version |
 
 archive.org is consulted first and it **short-circuits**: when it answers
 with an artifact that is not newer, GitHub is never asked. GitHub is only
 reached when archive.org is unreachable or has no usable artifact entry.
 
-The archive.org `version` guard is what stops a same-version artifact from
-being re-offered. When the item `version` is equal to or older than the
-running build, the updater does **not** offer it and advances the recorded
-artifact baseline to the hosted artifact, so a manual install that left a
-stale `updater.cfg` baseline no longer loops into an AM same-version refusal
-(`0xC8E083FC`). If the version metadata is ever missing, the identity fallback
-still applies, and an AM already-exists result during the install write is
-reported as up-to-date rather than a failure.
+The archive.org `version` is what stops a same-version artifact from being
+re-offered: an item `version` equal to or older than the running build is
+never offered, whatever `updater.cfg` recorded (a manual FBI install that left
+a stale record no longer loops into AM's same-version refusal, `0xC8E083FC`).
+The record (`installed_size`, `installed_mtime`) is written only from facts:
+a finished install, or AM refusing the artifact as already installed, which is
+reported as up-to-date rather than a failure. It is never taken from what
+archive.org happens to host, so neither publish order can hide a release. The
+policy is `decide_archive` in the submodule's `src/updater_policy.h`, tested
+against a captured archive.org response (`make -C tests` runs it).
+
+The version is read only from the item's top-level `metadata` object. The
+response lists `files` first, and the item torrent's entry carries
+`"source":"metadata"`; 1.21.5's guard searched for the first `"metadata"`,
+landed there, found no version and never engaged. Copies on 1.21.5 or
+older compare identity only.
 
 ## The rule that makes rollback work
 
-The archive.org path compares *identity*, not content. Re-uploading the
-previous bytes does **not** withdraw an update: the size is the same but the
-mtime is newer, so every installed copy is still offered the artifact. To
-withdraw an archive.org update you must **remove the artifact from the
-item**, so the metadata carries no entry for it at all.
+Copies on 1.21.5 or older compare *identity*, not content or version.
+Re-uploading the previous bytes does **not** withdraw an update from them: the
+size is the same but the mtime is newer, so they are still offered the
+artifact. To withdraw an archive.org update from every copy you must **remove
+the artifact from the item**, so the metadata carries no entry for it at all.
+(Copies from 1.21.6 on also stop being offered it once the item `version` is
+set back to the last good build.)
 
 ## The version rule that makes an update installable
 
@@ -54,10 +64,10 @@ library compares against a remote tag never drift apart.
 ## Before anything is published
 
 1. The owner has the new build installed by hand (FTP + FBI) and has booted
-   it at least once. The first check on a card with no recorded baseline
-   records whatever is on archive.org at that moment and stays quiet, so a
-   build published *before* that first boot is never offered. The order is:
-   install → boot → publish.
+   it at least once. (Copies on 1.21.5 or older, and any check of an item
+   with no usable `version`, record whatever is on archive.org at their first
+   check and stay quiet, so a build published *before* that first boot is
+   never offered to them. The order is: install → boot → publish.)
 2. `sdmc:/3ds/forsaken/updater.cfg` shows a non-zero `installed_size` and an
    `installed_mtime`. That is the baseline the next publish is measured
    against.
@@ -79,20 +89,16 @@ grep FORSAKEN_PRODUCT_VERSION forsaken_core/src/ui/product_version.h
 stat -c '%s bytes' build/3ds/forsaken3ds.cia
 sha256sum build/3ds/forsaken3ds.cia
 
-# 2. set the item's version metadata FIRST (version + description), BEFORE the
-#    artifact flips. The archive.org guard reads this `version`; if the artifact
-#    flipped first while `version` still named the old build, a running copy
-#    would treat the new bytes as "same version" and advance its baseline past
-#    them, silently skipping the update. Metadata-first closes that window:
-#    old (identity-only) copies ignore the field, and the identity is still the
-#    old artifact until step 3 lands, so nobody is offered the new build early.
-~/miniconda3/bin/ia metadata forsaken3ds --modify version:1.21.5
-#    (and update the description to match, so the page never advertises a
-#     version the files do not yet match once step 3 completes)
-
-# 3. upload under the SAME remote name: the URL is QR-linked and bookmarked
+# 2. upload under the SAME remote name: the URL is QR-linked and bookmarked
 ~/miniconda3/bin/ia upload forsaken3ds build/3ds/forsaken3ds.cia \
     --remote-name=forsaken3ds.cia --retries 3 --checksum
+
+# 3. then set the item's version metadata (version + description) to the
+#    uploaded build. Copies from 1.21.6 on are offered it once the version
+#    names it; nothing is recorded while the bytes are ahead of the version.
+#    (Version first also works: it only costs an already-installed check for
+#    a copy whose recorded artifact is stale.)
+~/miniconda3/bin/ia metadata forsaken3ds --modify version:X.Y.Z
 
 # 4. wait for the catalog, then verify the bytes that are actually served
 ~/miniconda3/bin/ia tasks forsaken3ds
@@ -112,8 +118,11 @@ the hardware cycle around it; do not re-upload because a check was early.
 *before* it is published: the first check on a card with no recorded baseline
 records whatever is on archive.org at that moment and stays quiet, so a build
 published before that first boot is never offered to anyone. Second, within
-archive.org, set the `version` metadata *before* the artifact upload (step 2
-before step 3) so the semantic guard never sees new bytes under an old version.
+archive.org, upload the artifact before setting the `version` (step 2 before
+step 3), so a copy is never sent to download the previous artifact under the
+new version. Third, GitHub (step 5) is published, not left as a draft:
+`releases/latest` skips drafts, so a draft leaves the fallback on the old
+build.
 
 ## What the player sees
 
