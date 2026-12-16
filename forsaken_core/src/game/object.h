@@ -110,6 +110,13 @@ struct GUNOBJECT
 	int16_t				GunNum;
 };
 
+#ifdef EDITION_REMASTER
+/* KEX steps the world 60 times a second and takes the 1998 per-tick numbers
+ * as written; one framelag unit is 1/71 s. A KEX rate times this is the same
+ * rate per framelag unit. */
+constexpr float KEX_TICK = 60.0F / 71.0F;
+#endif
+
 struct GUNTYPE
 {
 	float				gtMaxTurnSpeed;
@@ -134,5 +141,6 @@ struct GUNTYPE
 	bool				AutoAim;			// bAutoAim: each shot leaves the muzzle straight at the target
 	bool				FireAlongFirePosDir;	// the shot leaves along the FIREPOS direction (KEX always does), not the gun's forward
 	bool				HomeOnTarget;		// its homing missiles steer at the target from launch, with no view cone (KEX enemy projectiles)
+	bool				KexFlight;			// its missiles fly in real time as KEX's do (FireGunSecondary, LaunchKexMissile)
 #endif
 };

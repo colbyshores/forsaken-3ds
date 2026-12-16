@@ -104,6 +104,7 @@ constexpr int SECFLAGS_CanTarget = 2; // Can be targeted
 constexpr int SECFLAGS_NoIncoming = 4; // Dont Play Incoming
 #ifdef EDITION_REMASTER
 constexpr int SECFLAGS_OwnerTargetOnly = 8; // Remaster enemy missile that steers at ships only, never at a mine or missile (FireGunSecondary)
+constexpr int SECFLAGS_KexFlight = 16; // Remaster enemy missile flown as KEX flies it (LaunchKexMissile)
 #endif
 
 constexpr auto SPIRAL_RADIUS = ( 100 * GLOBAL_SCALE );
@@ -250,6 +251,9 @@ void	CreateSolarisTrail( VECTOR * Pos, VECTOR * Dir, u_int16_t Group );
 void	CreateNewTrail( VECTOR * Pos, VECTOR * Dir, u_int16_t Group );
 void	CreateGravgonField( u_int16_t i );
 void	CreateShockwave( u_int16_t OwnerType, u_int16_t Owner, VECTOR * Pos, u_int16_t Group, float ShockwaveSize, BYTE Weapon );
+#ifdef EDITION_REMASTER
+void	LaunchKexMissile( u_int16_t Missile, u_int16_t Ship );
+#endif
 void	ExplodeSecondary( u_int16_t OwnerType, u_int16_t Owner, u_int16_t ID, float ShockwaveSize );
 bool	ProcessMines( u_int16_t i );
 bool	ProcessMissiles( u_int16_t i, u_int16_t * NextMissile );

@@ -45,6 +45,9 @@ constexpr float SEC_LAUNCH_OFFSET = ( 75.0F * GLOBAL_SCALE );
 /* items an enemy's scatter missile knocks out of the ship: the count
  * kexPuppet::OnScatter (0x0072a010) passes to kexPlayer::ScatterItems */
 constexpr int16_t KEX_SCATTER_ITEMS = 10;
+/* a KEX enemy missile particle's life, frames = 1000 ticks, in framelag
+ * units (particles/solaris_enemy.particle) */
+constexpr float KEX_MISSILE_LIFE = 1000.0F / KEX_TICK;
 /* the "just scattered" timer kexPuppet::OnScatter sets after the scatter
  * (60.0 at 0x0072a1b4) and kexPuppet::Tick (0x0072fc70) counts down by 1
  * per 60 Hz tick: 60 ticks are 71 framelag */
@@ -3297,9 +3300,19 @@ bool ProcessMines( u_int16_t i )
 /* MIS_HOMING */
 void SecondaryWeapons::MissileHoming( u_int16_t & i, QUATLERP & qlerp, VECTOR & NormVector, float & Cos, float & Angle, float & DistToTarget, float & NewFramelag )
 {
-	if( StillGotTarget( &SecBulls[ i ].Pos, &SecBulls[ i ].DirVector,
-						SecBulls[ i ].GroupImIn, SecBulls[i].TargetType, SecBulls[ i ].Target,
-						SecBulls[ i ].ViewCone ) )
+	bool Locked;
+
+#ifdef EDITION_REMASTER
+	/* KEX steers an enemy missile at its target while there is one, with no
+	 * cone and no line of sight (kexParticle::AimAtTarget 0x711550) */
+	if( ( SecBulls[ i ].Flags & SECFLAGS_KexFlight ) && ( SecBulls[ i ].TargetType == OWNER_SHIP ) )
+		Locked = Ships[ SecBulls[ i ].Target ].enable && ( Ships[ SecBulls[ i ].Target ].Object.Mode == NORMAL_MODE );
+	else
+#endif
+		Locked = StillGotTarget( &SecBulls[ i ].Pos, &SecBulls[ i ].DirVector,
+								 SecBulls[ i ].GroupImIn, SecBulls[i].TargetType, SecBulls[ i ].Target,
+								 SecBulls[ i ].ViewCone );
+	if( Locked )
 	{
 		switch( SecBulls[i].TargetType )
 		{
@@ -3471,6 +3484,15 @@ void SecondaryWeapons::MissileHoming( u_int16_t & i, QUATLERP & qlerp, VECTOR & 
 /* per-weapon work before the state update: tentacle segments, scatter/homing/thief targeting, Titan shrapnel and depth-charge timers. True: ProcessMissiles returns false */
 [[gnu::always_inline]] static inline bool MissileWeaponUpdate( u_int16_t & i, VECTOR & NormVector, QUAT & TempQuat, VECTOR & FrameLag_Rot, float & NewFramelag )
 {
+#ifdef EDITION_REMASTER
+	/* at the end of its life a KEX enemy missile is gone, with no blast: its
+	 * particle has no impact entry for expiry */
+	if( ( SecBulls[ i ].Flags & SECFLAGS_KexFlight ) && ( SecBulls[ i ].LifeCount > SecBulls[ i ].LifeSpan ) )
+	{
+		CleanUpSecBull( i );
+		return true;
+	}
+#endif
 	switch( SecBulls[ i ].Weapon )
 	{
 	case ENEMYTENTACLE:
@@ -8729,6 +8751,25 @@ u_int16_t InitOneSecBull( u_int16_t OwnerType, u_int16_t Owner, u_int16_t Bullet
 						VECTOR * Pos, VECTOR * Offset, VECTOR * Dir, VECTOR * UpVector,
 						VECTOR * DropDir, int8_t Weapon, bool NetFlag ) { return Secondaries.init_one( OwnerType, Owner, BulletID, Group, Pos, Offset, Dir, UpVector, DropDir, Weapon, NetFlag ); }
 bool ProcessMissiles( u_int16_t i, u_int16_t * NextMissile ) { return Secondaries.process_missile( i, NextMissile ); }
+#ifdef EDITION_REMASTER
+/* An enemy missile as KEX launches it: locked on the ship its owner is after,
+ * its speed and turn rate applied 60 times a second, and a limited life. */
+void LaunchKexMissile( u_int16_t Missile, u_int16_t Ship )
+{
+	SECONDARYWEAPONBULLET & Bull = SecBulls[ Missile ];
+
+	Bull.Flags |= SECFLAGS_KexFlight;
+	Bull.Speed *= KEX_TICK;
+	Bull.SpeedWanted *= KEX_TICK;
+	Bull.TurnSpeed *= KEX_TICK;
+	Bull.LifeSpan = KEX_MISSILE_LIFE;
+	Bull.State = MIS_HOMING;
+	Bull.TargetType = OWNER_SHIP;
+	Bull.Target = Ship;
+	if( !( Bull.Flags & SECFLAGS_NoIncoming ) && ( Ship == WhoIAm ) && AudioOpts.bSoundEnabled && BikeCompSpeechSlider.value )
+		PlayPannedSfx( SFX_Incoming, Ships[ WhoIAm ].Object.Group, &Ships[ WhoIAm ].Object.Pos, 0.0F );
+}
+#endif
 void ExplodeSecondary( u_int16_t OwnerType, u_int16_t Owner, u_int16_t ID, float ShockwaveSize ) { Secondaries.explode( OwnerType, Owner, ID, ShockwaveSize ); }
 void KillOwnersSecBulls( u_int16_t Owner ) { Secondaries.kill_owners( Owner ); }
 void ScatterWeapons( VECTOR * Dir, int16_t MaxPickupsAllowed ) { Secondaries.scatter_weapons( Dir, MaxPickupsAllowed ); }

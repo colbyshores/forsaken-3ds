@@ -20,6 +20,7 @@
  *        test_enemytxt --dump <enemies.txt>   print types 0-55 after reading
  */
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -204,18 +205,27 @@ int main( int argc, char ** argv )
 	check( !strcasecmp( leader.ModelFilename, "LLazbot.cob" ) && leader.MaxMoveRate == 15.0F &&
 		leader.Shield == 2048, "Leader Lazer Bot: LLazbot.cob, MaxMoveRate 15, shield 2048" );
 #ifdef EDITION_REMASTER
-	/* Remastered's Gun_LazerBot: gun 2 as read, firing Solaris missiles */
+	/* Remastered's Gun_LazerBot: gun 2 as read, firing Solaris missiles, its
+	 * turn values KEX's per-tick ones at 60 ticks a second */
 	const u_int16_t lazer_gun = GUN_LazerBot;
 	const GUNTYPE & lg = GunTypes[ GUN_LazerBot ];
 	const GUNTYPE & pg = GunTypes[ GUN_Pulse ];
 	check( lg.WeaponType == SOLARISMISSILE && lg.PrimarySecondary &&
 		pg.WeaponType == ENEMYHOMINGMISSILE && pg.PrimarySecondary,
 		"Lazer Bot gun fires Solaris missiles; gun 2 keeps the homing missile" );
-	check( lg.gtMaxTurnSpeed == pg.gtMaxTurnSpeed && lg.gtTurnAccell == pg.gtTurnAccell && lg.gtTurnDecell == pg.gtTurnDecell &&
-		lg.ReloadTime == pg.ReloadTime && lg.BurstMasterTime == pg.BurstMasterTime &&
+	const float tick = 60.0F / 71.0F;
+	check( fabsf( lg.gtMaxTurnSpeed - ( pg.gtMaxTurnSpeed * tick ) ) < 1.0e-4F &&
+		fabsf( lg.gtTurnAccell - ( pg.gtTurnAccell * tick ) ) < 1.0e-5F &&
+		fabsf( lg.gtTurnDecell - ( 1.0F - powf( 1.0F - pg.gtTurnDecell, tick ) ) ) < 1.0e-4F,
+		"Lazer Bot gun: gun 2's turn values at KEX's 60 ticks a second" );
+	check( lg.ReloadTime == pg.ReloadTime && lg.BurstMasterTime == pg.BurstMasterTime &&
 		lg.BurstMasterCount == pg.BurstMasterCount && lg.BurstAngle == pg.BurstAngle &&
 		lg.XRotMin == pg.XRotMin && lg.XRotMax == pg.XRotMax && lg.PowerLevel == pg.PowerLevel,
 		"Lazer Bot gun: every other value equals gun 2 as read" );
+	check( lg.KexFlight && !pg.KexFlight, "Lazer Bot gun: its missiles fly as KEX flies them; gun 2's do not" );
+	const VECTOR * aim = EnemyTypes[ ENEMY_LazerBot ].GunAimPos[ 0 ];
+	check( aim->x == 0.0F && aim->y == 82.5F && aim->z == -100.0F,
+		"Lazer Bot: aims from KEX gunAimPositions (0 -100 82.5, z up)" );
 	/* homing from launch on the bot's target (KEX AimAtTarget), launched
 	 * along the gun (Gun_LazerBot bPreciseRotation FALSE, muzzle dir forward) */
 	check( lg.HomeOnTarget && !lg.AutoAim && !lg.FireAlongFirePosDir,

@@ -90,7 +90,8 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 [[gnu::always_inline]] static inline float GunSecLookSpeed( u_int16_t GunType )
 {
 #ifdef EDITION_REMASTER
-	return MaldroidGunLookSpeed( GunType, SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed );
+	const float Speed = MaldroidGunLookSpeed( GunType, SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed );
+	return GunTypes[ GunType ].KexFlight ? ( Speed * KEX_TICK ) : Speed;	/* lead the speed it will fly */
 #else
 	return SecondaryWeaponAttribs[ GunTypes[ GunType ].WeaponType ].Speed;
 #endif
@@ -152,7 +153,8 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
  * as it can see it, whichever way it was launched, and keeps it while it
  * can: KEX steers an enemy projectile at its owner's target from launch
  * without a view-cone search (kexParticle::AimAtTarget, ForsakenEx
- * 0x711550). The 1998 line-of-sight test for the lock is kept. */
+ * 0x711550). The 1998 line-of-sight test for the lock is kept, except for
+ * a KexFlight gun, whose missile is flown wholly as KEX flies it. */
 [[gnu::always_inline]] static inline u_int16_t FireGunSecondary( ENEMY * Enemy, GUNOBJECT * GObject, VECTOR & FireOffset, VECTOR & TempVector, VECTOR & TempUpVector, VECTOR & TempOffset )
 {
 	u_int16_t	Missile;
@@ -164,6 +166,14 @@ void AI_TURRET_FIREATTARGET( ENEMY * Enemy )
 	{
 		SecBulls[ Missile ].ViewCone = -1.0F;
 		SecBulls[ Missile ].Flags |= SECFLAGS_OwnerTargetOnly;	/* the open cone is for ships: no mine or missile search */
+	}
+	if( ( Missile != INDEX_NONE ) && GunTypes[GObject->Type].KexFlight )
+	{
+		for( u_int16_t Ship = 0; Ship < MAX_PLAYERS; Ship++ )
+		{
+			if( &Ships[ Ship ].Object == (OBJECT *) Enemy->TShip )
+				LaunchKexMissile( Missile, Ship );
+		}
 	}
 	return Missile;
 }

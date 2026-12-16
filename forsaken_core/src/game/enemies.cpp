@@ -612,11 +612,15 @@ GUNTYPE	GunTypes[] = {
 	 * half speed, can be shot down). GUN_Pulse keeps the homing missile
 	 * for its other users, as Remastered's Gun_Pulse does. KEX yRot is
 	 * XRot here (see GUN_Manmech). HomeOnTarget: a Remastered enemy missile
-	 * steers at its owner's target from launch (FireGunSecondary). */
+	 * steers at its owner's target from launch (FireGunSecondary). KEX
+	 * turns the gun, and flies the missile, by its per-tick values 60 times
+	 * a second: the turn values are converted to per framelag here (the
+	 * reload and burst times are KEX's own conversion of these), and
+	 * KexFlight does the missile. */
 	{//	GUN_LazerBot
-		2.0F,	//MaxTurnSpeed
-		0.076F,	//TurnAccell
-		0.072F,	//TurnDecell
+		2.0F * KEX_TICK,	//MaxTurnSpeed — KEX 2.0 a tick
+		0.076F * KEX_TICK,	//TurnAccell — KEX 0.076 (times the max speed)
+		0.0612F,			//TurnDecell — KEX 0.072: 1 - ( 1 - 0.072 ) ^ ( 60 / 71 )
 		20.0F,	//ReloadTime
 		360.0F,	//BurstMasterTime
 		3,		//BurstMasterCount
@@ -633,6 +637,7 @@ GUNTYPE	GunTypes[] = {
 		false,	//AutoAim
 		false,	//FireAlongFirePosDir
 		true,	//HomeOnTarget — KEX kexParticle::AimAtTarget
+		true,	//KexFlight
 	},
 #endif
 
@@ -1142,7 +1147,13 @@ VECTOR	SupresAimPos = { ( 0.0F * GLOBAL_SCALE ), ( -160.0F * GLOBAL_SCALE ), ( 5
 VECTOR	LevitankAimPos = { ( -110.0F * GLOBAL_SCALE ), ( 150.0F * GLOBAL_SCALE ), ( -80.0F * GLOBAL_SCALE ) };
 VECTOR	GuardBotAimPos = { ( -100.0F * GLOBAL_SCALE ), ( 480.0F * GLOBAL_SCALE ), ( 240.0F * GLOBAL_SCALE ) };
 VECTOR	LegzAimPos = { ( 120.0F * GLOBAL_SCALE ), ( 120.0F * GLOBAL_SCALE ), ( 400.0F * GLOBAL_SCALE ) };
+#ifdef EDITION_REMASTER
+/* KEX gunAimPositions_1 "0 -100 82.5" (x right, y forward, z up): Remastered
+ * aims the turret from behind the muzzle, not from it */
+VECTOR	LazbotAimPos = { 0.0F, ( 330.0F * GLOBAL_SCALE ), ( -400.0F * GLOBAL_SCALE ) };
+#else
 VECTOR	LazbotAimPos = { ( 0.0F * GLOBAL_SCALE ), ( 330.0F * GLOBAL_SCALE ), ( 400.0F * GLOBAL_SCALE ) };
+#endif
 
 VECTOR	MetaTank1AimPos = { ( 0.0F * GLOBAL_SCALE ), ( 220.0F * GLOBAL_SCALE ), ( 1760.0F * GLOBAL_SCALE ) };
 VECTOR	MetaTank2AimPos = { ( 940.0F * GLOBAL_SCALE ), ( 220.0F * GLOBAL_SCALE ), ( -380.0F * GLOBAL_SCALE ) };
