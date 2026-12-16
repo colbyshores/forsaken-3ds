@@ -29,7 +29,9 @@
  * object the current mission defends (genstation's reactor cores). While a
  * defend object is set, shots reduce its Shield scaled by its radius and the
  * difficulty scale; CheckDefendBGObject reports when the health reaches zero
- * so the caller can fail the mission and the object is removed.
+ * so the caller can fail the mission and the object is removed. A saved game
+ * keeps the target (DefendBGObjectIndex / RestoreDefendBGObject, written by
+ * loadsave.cpp after every module section).
  * Under EDITION_REMASTER, one-off "lift*" objects carry CargoDrone enemies
  * parked at a lift-base node (node flag 0x40) up with them.
  */
@@ -261,6 +263,9 @@ void StopBGOAnim( u_int16_t Index );
 void SetDefendBGObject( u_int16_t Index );
 void ClearDefendBGObject( void );
 bool CheckDefendBGObject( void );
+u_int16_t DefendBGObjectIndex( void );
+bool RestoreDefendBGObject( u_int16_t Index );
+void RestoreLegacyDefendHealth( void );
 void ShowAllColZones( u_int16_t Group );
 void CreateBoundingBox( VECTOR * x1, VECTOR * x2, u_int16_t Group );
 float CalcObjectRadius( VECTOR * Pos, VECTOR * TopLeft, VECTOR * BottomRight );

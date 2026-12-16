@@ -220,6 +220,51 @@ int main( void )
 	CHECK( HasLevelEnded(), "last enemy removed: level ends" );
 	CHECK( level_end->State == 1, "LEVEL_END is 1" );
 
+	printf( "case 5: the count staying at zero does not end the level again\n" );
+	ApplyTriggerMod( &TrigMods[ 4 ] );	/* LEVEL_END = 0 */
+	UpdateN64EnemyCount();
+	UpdateN64EnemyCount();
+	CHECK( !HasLevelEnded(), "zero -> zero: no second level end" );
+
+	printf( "case 6: no enemies left when the rule arms: it never fires (Remastered needs nonzero -> zero)\n" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	FirstEnemyUsed = nullptr;
+	ApplyTriggerMod( &TrigMods[ 2 ] );	/* NME_COUNT = 1 */
+	for( int i = 0; i < 4; i++ )
+		UpdateN64EnemyCount();
+	CHECK( !HasLevelEnded(), "armed with zero enemies: level stays open" );
+
+	printf( "case 7: two enemies; the level ends only when both are gone\n" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	ENEMY enemy2;
+	memset( &enemy2, 0, sizeof( enemy2 ) );
+	enemy.NextUsed = &enemy2;
+	FirstEnemyUsed = &enemy;
+	ApplyTriggerMod( &TrigMods[ 2 ] );
+	UpdateN64EnemyCount();		/* arms */
+	UpdateN64EnemyCount();		/* 2 */
+	enemy.NextUsed = nullptr;
+	UpdateN64EnemyCount();		/* 1 */
+	CHECK( !HasLevelEnded(), "one of two killed: level stays open" );
+	FirstEnemyUsed = nullptr;
+	UpdateN64EnemyCount();		/* 0 */
+	CHECK( HasLevelEnded(), "both killed: level ends" );
+
+	printf( "case 8: the rule's state survives a save\n" );
+	if( !Triggerload( name ) ) { printf( "FAIL Triggerload\n" ); return 1; }
+	bool active = true;
+	int count = -1;
+	N64EnemyCountState( &active, &count );
+	CHECK( !active && count == 0, "a fresh level: rule off, no count" );
+	CHECK( !RestoreN64EnemyCount( true, -1 ) && !RestoreN64EnemyCount( true, MAXENEMIES + 1 ),
+		"an out-of-range saved count is refused" );
+	CHECK( RestoreN64EnemyCount( true, 1 ), "a saved armed rule with one enemy restores" );
+	N64EnemyCountState( &active, &count );
+	CHECK( active && count == 1, "restored: armed, one enemy" );
+	FirstEnemyUsed = nullptr;
+	UpdateN64EnemyCount();
+	CHECK( HasLevelEnded(), "the last enemy dying right after the load ends the level at once" );
+
 	if( failures ) { printf( "test_triggers: %d FAILED\n", failures ); return 1; }
 	printf( "test_triggers: all passed\n" );
 	return 0;

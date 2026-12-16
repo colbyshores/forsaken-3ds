@@ -19,6 +19,11 @@
  *   primary bullets, secondary bullets,
  *   models, polys, face-me polys, spot effects, text messages
  *   Cheated (bool)
+ *   the mission tail (since 1.21.6): tag MISSION_TAIL_TAG (u32), the
+ *     defend target (u16 BGObject slot or INDEX_NONE), the N64 enemy-count
+ *     rule's flag (bool) and last count (int). A save that ends after
+ *     Cheated was written by an older build and loads as before (see
+ *     load_mission_tail); anything else after Cheated refuses the save.
  *
  * The sections hold values and array indices only, never pointers
  * (checked 2026-11-18 on four levels: each routine's output scanned for
@@ -122,6 +127,49 @@ char *SaveGamePicFileName( int slot )
    having closed fp) or any read so far ran past the end of the file or
    failed (fp's end-of-file and error flags stay set once a read does), in
    which case fp is closed here. */
+/* "MSN1": the state Remastered's missions add (defend target, enemy-count
+ * rule), appended after Cheated so saves from older builds still load. */
+constexpr u_int32_t MISSION_TAIL_TAG = 0x314E534D;
+
+static void save_mission_tail( FILE * fp )
+{
+	u_int32_t	Tag = MISSION_TAIL_TAG;
+	u_int16_t	Defend = DefendBGObjectIndex();
+	bool		Active;
+	int			Count;
+
+	N64EnemyCountState( &Active, &Count );
+	fwrite( &Tag, sizeof( Tag ), 1, fp );
+	fwrite( &Defend, sizeof( Defend ), 1, fp );
+	fwrite( &Active, sizeof( Active ), 1, fp );
+	fwrite( &Count, sizeof( Count ), 1, fp );
+}
+
+/* After every module section. A save with nothing after Cheated is from a
+ * build before 1.21.6: it has no defend target or enemy-count state (they
+ * stay as the level load left them: no target, the rule re-arms on its
+ * first step), and one from before 1.21.4 saved every background object's
+ * health as 0, which RestoreLegacyDefendHealth repairs. */
+static bool load_mission_tail( FILE * fp )
+{
+	u_int32_t	Tag;
+	u_int16_t	Defend;
+	bool		Active;
+	int			Count;
+
+	size_t		Got = fread( &Tag, 1, sizeof( Tag ), fp );
+	if( ( Got == 0 ) && feof( fp ) )
+	{
+		RestoreLegacyDefendHealth();
+		return true;
+	}
+	if( ( Got != sizeof( Tag ) ) || ( Tag != MISSION_TAIL_TAG ) )
+		return false;
+	if( !save_read( fp, Defend ) || !save_read_bool( fp, Active ) || !save_read( fp, Count ) )
+		return false;
+	return RestoreDefendBGObject( Defend ) && RestoreN64EnemyCount( Active, Count );
+}
+
 static bool load_ok( FILE * fp )
 {
 	if( !fp )
@@ -461,6 +509,12 @@ bool InGameLoad( MENUITEM * /*MenuItem*/ )
 		save_read_bool( fp, CheatFlags.Cheated );
 		if( !load_ok( fp ) ) return false;
 
+		if( !load_mission_tail( fp ) )
+		{
+			fclose( fp );
+			return false;
+		}
+
 		claim_saved_effects();
 
 		DebugPrintf( "Loaded OK\n" );
@@ -656,6 +710,7 @@ bool InGameSave( MENUITEM * /*MenuItem*/ )
 		if( !fp ) goto fail;
 
 		fwrite( &CheatFlags.Cheated, sizeof( bool ), 1, fp );
+		save_mission_tail( fp );
 
 		if( ferror( out ) )
 			goto fail;

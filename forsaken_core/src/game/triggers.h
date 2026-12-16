@@ -119,6 +119,8 @@ void CopyTrigVars( u_int16_t Player );
 void HowManySecrets( int * NumOfSecrets , int * SecretsFound );
 bool HasLevelEnded( void );
 void UpdateN64EnemyCount( void );
+void N64EnemyCountState( bool * Active, int * Count );
+bool RestoreN64EnemyCount( bool Active, int Count );
 bool IsAvatarActive( void );
 bool CheckDecreaseTemperature( void );
 

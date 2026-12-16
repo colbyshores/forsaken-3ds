@@ -73,6 +73,9 @@ class BGObjectState {
 	void       set_defend( u_int16_t Index );
 	void       clear_defend();
 	bool       check_defend();
+	u_int16_t  defend_index() const { return DefendBGObject ? DefendBGObject->Index : INDEX_NONE; }
+	bool       restore_defend( u_int16_t Index );
+	void       restore_legacy_defend_health();
 	void       damage_defend( BGOBJECT * Object, float Damage );
 	/* Out of line, as StartOrChangeDoorSoundFX was: the door state changes
 	 * in ProcessBGObjects, ChangeBGState and UpdateBGObject all call it. */
@@ -3034,6 +3037,55 @@ void BGObjectState::clear_defend()
 	DefendBGObject = nullptr;
 }
 
+/*===================================================================
+	Procedure	:		Restore the defend target from a saved game
+	Input		:		Index into BGObjects, or INDEX_NONE
+	Output		:		false if Index names no object in use (the save is
+					refused)
+	Notes		:		Remaster kexForsakenBGObject::Serialize @0x5aaed0
+					saves whether the object is level->defendBGObject and
+					InitTransientData @0x5aafe0 puts it back; without this a
+					loaded game's defended core took no damage and could not
+					fail the mission. Call after LoadBGObjects.
+===================================================================*/
+bool BGObjectState::restore_defend( u_int16_t Index )
+{
+	DefendBGObject = nullptr;
+	if( Index == INDEX_NONE )
+		return true;
+	if( Index >= MAXBGOBJECTS )
+		return false;
+	for( BGOBJECT * Object = FirstBGObjectUsed; Object != nullptr; Object = Object->NextUsed )
+	{
+		if( Object == &BGObjects[ Index ] )
+		{
+			DefendBGObject = Object;
+			return true;
+		}
+	}
+	return false;
+}
+
+/*===================================================================
+	Procedure	:		Health of background objects in a save written
+					before the defend target was saved
+	Notes		:		Builds before 1.21.4 saved every Shield as 0 (the
+					field was unused). A defend target set after loading
+					such a save would fail the mission at once, so when
+					no object in use has any health, they all get the
+					spawn health back: no build before 1.21.4 could
+					damage one. A 1.21.4 save keeps what it saved; its
+					defend target is not known and stays unset.
+===================================================================*/
+void BGObjectState::restore_legacy_defend_health()
+{
+	for( BGOBJECT * Object = FirstBGObjectUsed; Object != nullptr; Object = Object->NextUsed )
+		if( Object->Shield > 0.0F )
+			return;
+	for( BGOBJECT * Object = FirstBGObjectUsed; Object != nullptr; Object = Object->NextUsed )
+		Object->Shield = DEFEND_BGO_HEALTH;
+}
+
 /* Remaster kexGameModeSP::Tick @0x63c74a: a defend object whose visible/live
  * flag (base object Tick: health > 0) is false fails the mission; the caller
  * shows OUT_OF_TIME, kills the player and clears the pointer. The object is
@@ -3258,6 +3310,9 @@ void RequestDoorTypeSFX( int16_t Type ) { g_bgobjects.request_door_sfx( Type ); 
 void SetDefendBGObject( u_int16_t Index ) { g_bgobjects.set_defend( Index ); }
 void ClearDefendBGObject( void ) { g_bgobjects.clear_defend(); }
 bool CheckDefendBGObject( void ) { return g_bgobjects.check_defend(); }
+u_int16_t DefendBGObjectIndex( void ) { return g_bgobjects.defend_index(); }
+bool RestoreDefendBGObject( u_int16_t Index ) { return g_bgobjects.restore_defend( Index ); }
+void RestoreLegacyDefendHealth( void ) { g_bgobjects.restore_legacy_defend_health(); }
 void StartOrChangeDoorSoundFX( BGOBJECT * Object ) { g_bgobjects.start_or_change_door_sfx( Object ); }
 bool PreLoadFlyGirl( void ) { return g_bgobjects.preload_flygirl(); }
 bool AllocateCompFlyGirl( void ) { return g_bgobjects.allocate_flygirl(); }

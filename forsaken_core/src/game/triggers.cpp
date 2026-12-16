@@ -82,6 +82,8 @@ class TriggerState {
 	bool  has_level_ended();
 	void  set_level_ended();
 	void  update_n64_enemy_count();
+	void  n64_enemy_count_state( bool * Active, int * Count ) const { *Active = EnemyCountActive; *Count = EnemyCount; }
+	bool  restore_n64_enemy_count( bool Active, int Count );
 	bool  is_avatar_active();
 	FILE *save( FILE * fp );
 	FILE *restore( FILE * fp );
@@ -1643,6 +1645,26 @@ void TriggerState::update_n64_enemy_count()
 }
 
 /*===================================================================
+	Procedure	:		Restore the enemy-count rule from a saved game
+	Input		:		bool Active, int Count (enemies counted last step)
+	Output		:		false if Count is out of range (the save is refused)
+	Notes		:		Remaster kexGameModeSP::Serialize @0x63bca0 saves the count
+					(this+0x20) and the rule's flag (this+0x2d), and
+					Deserialize @0x63cab0 restores both, re-running
+					InitEnemyCountDown when the flag is set. Without them
+					a loaded game re-armed the rule one step late and
+					started counting from zero.
+===================================================================*/
+bool TriggerState::restore_n64_enemy_count( bool Active, int Count )
+{
+	if( ( Count < 0 ) || ( Count > MAXENEMIES ) )
+		return false;
+	EnemyCountActive = Active;
+	EnemyCount = Active ? Count : 0;
+	return true;
+}
+
+/*===================================================================
 	Procedure	:	Am i in cool pool
 	Input		:	Nothing
 	Output		:	bool yes/no
@@ -1877,6 +1899,8 @@ void HowManySecrets( int * NumOfSecrets , int * SecretsFound ) { g_triggers.how_
 bool HasLevelEnded( void ) { return g_triggers.has_level_ended(); }
 void SetLevelEnd( void ) { g_triggers.set_level_ended(); }
 void UpdateN64EnemyCount( void ) { g_triggers.update_n64_enemy_count(); }
+void N64EnemyCountState( bool * Active, int * Count ) { g_triggers.n64_enemy_count_state( Active, Count ); }
+bool RestoreN64EnemyCount( bool Active, int Count ) { return g_triggers.restore_n64_enemy_count( Active, Count ); }
 bool IsAvatarActive( void ) { return g_triggers.is_avatar_active(); }
 FILE * SaveAllTriggers( FILE * fp ) { return g_triggers.save( fp ); }
 FILE * LoadAllTriggers( FILE * fp ) { return g_triggers.restore( fp ); }
