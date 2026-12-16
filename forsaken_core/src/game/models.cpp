@@ -634,9 +634,29 @@ bool PreInitModel( MODELNAME *NamePnt )
 		int count = 0;
 		int max_idx = -1;
 		MODELNAME *p = NamePnt;
-		for (int idx = 0; idx < MAXMODELHEADERS; idx++)
+		/* Scan only the set's own entries: InterLevelModelNames (the
+		 * between-levels screen) holds NUM_INTERLEVEL_MODELS + 1, not
+		 * MAXMODELHEADERS. */
+		const int set_len = ( NamePnt == InterLevelModelNames ) ? NUM_INTERLEVEL_MODELS + 1 : MAXMODELHEADERS;
+		for (int idx = 0; idx < set_len; idx++)
 		{
 			if (p[idx].Name[0]) max_idx = idx;
+		}
+		/* Every title-screen set also needs room for the component
+		 * children PreLoadCompObj registered in TitleModelNames (the
+		 * FlyGirl, from TITLE_MODEL_ExtraModels): InitView allocates the
+		 * FlyGirl for the between-levels screen too, and SetupModelSpotFX
+		 * reads ModelHeaders[ ModelNum ] for each of her models. Sized to
+		 * InterLevelModelNames alone (17) the stats screen after any level
+		 * read past the buffer (ModelNum 31 on vol2) and crashed on PC.
+		 * Those headers stay zeroed (no spot FX), as they were in the
+		 * static array this replaced. */
+		if( NamePnt != &ModelNames[ 0 ] )
+		{
+			for (int idx = 0; idx < MAXMODELHEADERS; idx++)
+			{
+				if (TitleModelNames[idx].Name[0] && idx > max_idx) max_idx = idx;
+			}
 		}
 		count = max_idx + 1;
 		if (count == 0) count = 1; /* defensive: never alloc 0 */
