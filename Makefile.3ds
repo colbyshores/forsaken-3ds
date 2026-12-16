@@ -562,7 +562,8 @@ updater-fetch:
 	@# A git checkout carries the submodule's commit, so the pin is checked
 	@# there. A source tarball has no git metadata at all: its copy is the
 	@# pinned sources, and there is nothing left to verify.
-	@if [ -d $(UPDATER_SRC)/.git ]; then \
+	@# A submodule's .git is a file (gitdir: ...), a clone's a directory.
+	@if [ -e $(UPDATER_SRC)/.git ]; then \
 		test "$$(git -C $(UPDATER_SRC) rev-parse HEAD)" = "$(UPDATER_COMMIT)" || \
 			{ echo "3ds-updater submodule is not commit $(UPDATER_COMMIT)"; \
 			  echo "  git submodule update --init --recursive"; exit 1; }; \
