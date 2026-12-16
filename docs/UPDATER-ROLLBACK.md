@@ -10,12 +10,21 @@ pinned in `forsaken_3ds/third_party/3ds-updater` decides what to offer:
 
 | Channel | What is compared | When it offers an update |
 |---|---|---|
-| archive.org (primary) | artifact **identity**: size, then mtime | the hosted artifact differs from the one recorded in `updater.cfg` |
+| archive.org (primary) | item **`version`** metadata first; artifact **identity** (size, then mtime) as fallback | the item `version` is newer than the build's own version, or (with no usable `version`) the hosted artifact differs from the one recorded in `updater.cfg` |
 | GitHub (fallback) | semantic **version** | the tag is newer than the build's own version |
 
 archive.org is consulted first and it **short-circuits**: when it answers
 with an artifact that is not newer, GitHub is never asked. GitHub is only
 reached when archive.org is unreachable or has no usable artifact entry.
+
+The archive.org `version` guard is what stops a same-version artifact from
+being re-offered. When the item `version` is equal to or older than the
+running build, the updater does **not** offer it and advances the recorded
+artifact baseline to the hosted artifact, so a manual install that left a
+stale `updater.cfg` baseline no longer loops into an AM same-version refusal
+(`0xC8E083FC`). If the version metadata is ever missing, the identity fallback
+still applies, and an AM already-exists result during the install write is
+reported as up-to-date rather than a failure.
 
 ## The rule that makes rollback work
 
@@ -66,32 +75,41 @@ grep FORSAKEN_PRODUCT_VERSION forsaken_core/src/ui/product_version.h
 stat -c '%s bytes' build/3ds/forsaken3ds.cia
 sha256sum build/3ds/forsaken3ds.cia
 
-# 2. upload under the SAME remote name: the URL is QR-linked and bookmarked
+# 2. set the item's version metadata FIRST (version + description), BEFORE the
+#    artifact flips. The archive.org guard reads this `version`; if the artifact
+#    flipped first while `version` still named the old build, a running copy
+#    would treat the new bytes as "same version" and advance its baseline past
+#    them, silently skipping the update. Metadata-first closes that window:
+#    old (identity-only) copies ignore the field, and the identity is still the
+#    old artifact until step 3 lands, so nobody is offered the new build early.
+~/miniconda3/bin/ia metadata forsaken3ds --modify version:1.21.5
+#    (and update the description to match, so the page never advertises a
+#     version the files do not yet match once step 3 completes)
+
+# 3. upload under the SAME remote name: the URL is QR-linked and bookmarked
 ~/miniconda3/bin/ia upload forsaken3ds build/3ds/forsaken3ds.cia \
     --remote-name=forsaken3ds.cia --retries 3 --checksum
 
-# 3. wait for the catalog, then verify the bytes that are actually served
+# 4. wait for the catalog, then verify the bytes that are actually served
 ~/miniconda3/bin/ia tasks forsaken3ds
 ~/miniconda3/bin/ia metadata forsaken3ds | head -40
 curl -L -o /tmp/check.cia https://archive.org/download/forsaken3ds/forsaken3ds.cia
 sha256sum /tmp/check.cia        # must equal the local hash
 
-# 4. GitHub (the fallback; the tag must exist in the public repo)
+# 5. GitHub (the fallback; the tag must exist in the public repo)
 gh release create vX.Y.Z build/3ds/forsaken3ds.cia \
     -R colbyshores/forsaken-3ds --target <full 40-char hash> --latest
-
-# 5. the item's own version metadata follows the build
-#    (description + "version" field), so the page never advertises a
-#    version the files do not match.
 ```
 
 The catalog flip after an upload took 5–70 minutes in past releases. Plan
 the hardware cycle around it; do not re-upload because a check was early.
 
-**The order matters**: the owner installs and boots the new build *before*
-it is published. The first check on a card with no recorded baseline records
-whatever is on archive.org at that moment and stays quiet, so a build
-published before that first boot is never offered to anyone.
+**Two orders matter.** First, the owner installs and boots the new build
+*before* it is published: the first check on a card with no recorded baseline
+records whatever is on archive.org at that moment and stays quiet, so a build
+published before that first boot is never offered to anyone. Second, within
+archive.org, set the `version` metadata *before* the artifact upload (step 2
+before step 3) so the semantic guard never sees new bytes under an old version.
 
 ## What the player sees
 
