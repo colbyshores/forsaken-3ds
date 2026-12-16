@@ -3373,11 +3373,14 @@ void MainRoutines( void )
 	ProcessActiveConditions();
 	ProcessTriggerAreas();
 	UpdateN64EnemyCount();
-	if( CheckDefendBGObject() && ( MyGameStatus == STATUS_SinglePlayer ) )
+	if( ( MyGameStatus == STATUS_SinglePlayer ) && CheckDefendBGObject() )
 	{
 		/* Remaster kexGameModeSP::Tick @0x63c762: a destroyed defend
 		 * object shows OUT_OF_TIME, zeros lives, kills the player's
-		 * puppet and removes the object. */
+		 * puppet and removes the object. The check (which removes the
+		 * object) runs in single player only, as the single-player game
+		 * mode's Tick is the only one that has it. Same death as the
+		 * level countdown running out (screenpolys.cpp). */
 		Lives = 0;
 		AddColourMessageToQue( MsgColours.SystemMessageColour, OUT_OF_TIME );
 		Ships[ WhoIAm ].Damage = 512.0F;
