@@ -8476,10 +8476,10 @@ void GetGamePrefs( void )
 	SetTextScale( &TextScaleSlider );
 
 	SfxSlider.value                  = config_get_int( "SfxVolume",					(int)(SfxSlider.max				* 1.00F) );
-	MusicSlider.value                = config_get_int( "MusicVolume",				(int)(MusicSlider.max			* 1.00F) );
+	MusicSlider.value                = config_get_int( "MusicVolume",				(int)(MusicSlider.max			* 0.60F) );
 	FlagSfxSlider.value              = config_get_int( "FlagSfxVolume",				(int)(FlagSfxSlider.max			* 0.80F) );
-	BikerSpeechSlider.value          = config_get_int( "BikerSpeechVolume",			(int)(BikerSpeechSlider.max		* 0.60F) );
-	BikeCompSpeechSlider.value       = config_get_int( "BikeCompSpeechVol",			(int)(BikeCompSpeechSlider.max	* 0.60F) );
+	BikerSpeechSlider.value          = config_get_int( "BikerSpeechVolume",			(int)(BikerSpeechSlider.max		* 1.00F) );
+	BikeCompSpeechSlider.value       = config_get_int( "BikeCompSpeechVol",			(int)(BikeCompSpeechSlider.max	* 1.00F) );
 
 	CLAMP( SfxSlider.value,				SfxSlider.max );
 	CLAMP( MusicSlider.value,			MusicSlider.max );
