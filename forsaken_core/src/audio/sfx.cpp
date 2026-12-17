@@ -5,6 +5,7 @@
 #include "rendering/render.h"
 #include "audio/sound.h"
 #include "audio/sfx.h"
+#include "audio/music.h"
 #include "game/enemies.h"
 #include "game/oct2.h"
 
@@ -2379,6 +2380,7 @@ void SetPannedSourceParams( void* sound_source, VECTOR * /*SfxPos*/, float Freq,
 void SfxPlayer::set_levels()
 {
 	GlobalSoundAttenuation = SfxSlider.value / ( SfxSlider.max / GLOBAL_MAX_SFX );
+	music_set_volume( (float)MusicSlider.value / (float)MusicSlider.max );
 }
 
 constexpr float TRIGGER_SFX_PAUSE_VALUE = 20.0F; // pause between triggered sfx ( 20.0F = 1/3 second )

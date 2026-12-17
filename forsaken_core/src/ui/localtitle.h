@@ -244,6 +244,7 @@
 
 #define LT_MENU_NEW_InGameSound0 "sound"
 #define LT_MENU_NEW_InGameSound1 "sfx volume    "
+#define LT_MENU_NEW_InGameSound2 "music volume  "
 #define LT_MENU_NEW_InGameSound3 "bike engines  "
 #define LT_MENU_NEW_InGameSound4 "biker volume  "
 #define LT_MENU_NEW_InGameSound5 "bike computer "

@@ -592,6 +592,7 @@ extern char biker_config[ 256 ];
 extern SLIDER BikeCompSpeechSlider;
 extern SLIDER BikerSpeechSlider;
 extern SLIDER SfxSlider;
+extern SLIDER MusicSlider;
 extern LIST BikeList;
 extern LIST BikeComputerList;
 extern TEXT MacroText1;

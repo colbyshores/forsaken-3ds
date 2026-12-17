@@ -87,6 +87,7 @@ class MusicStream {
 	void shutdown();
 	void play(int track);
 	void stop();
+	void set_volume(float v);
 
 	private:
 	bool fill_buffer(int buf_index);
@@ -365,6 +366,18 @@ void MusicStream::play(int track)
 	LightLock_Unlock(&lock);
 }
 
+void MusicStream::set_volume(float v)
+{
+	if (!initialized) {
+		volume = v;
+		return;
+	}
+	LightLock_Lock(&lock);
+	volume = v;
+	set_channel_volume(volume);
+	LightLock_Unlock(&lock);
+}
+
 void MusicStream::stop()
 {
 	if (!initialized) return;
@@ -386,6 +399,7 @@ bool music_init(void) { return g_music.init(); }
 void music_shutdown(void) { g_music.shutdown(); }
 void music_play(int track) { g_music.play(track); }
 void music_stop(void) { g_music.stop(); }
+void music_set_volume(float volume) { g_music.set_volume(volume); }
 
 void music_play_for_level(int level_num)
 {

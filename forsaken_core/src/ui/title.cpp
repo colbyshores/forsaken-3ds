@@ -605,6 +605,7 @@ SLIDER GoalScoreSlider					= { 1, 10, 1, 5, 0, 0.0F };
 SLIDER BountyBonusSlider				= { 1, 30, 1, 10, 0, 0.0F };
 SLIDER CTFSlider							= { 0, CTF_MAX - 1, 1, CTF_STANDARD, -1, 0.0F, 0.0F, 0, false, CTF_Type };
 SLIDER SfxSlider							= { 0, 10, 1, 10, 0, 0.0F };
+SLIDER MusicSlider						= { 0, 10, 1, 10, 0, 0.0F };
 SLIDER BikerSpeechSlider				= { 0, 10, 1, 8, 0, 0.0F };
 SLIDER BikeCompSpeechSlider			= { 0, 10, 1, 8, 0, 0.0F };
 SLIDER FlagSfxSlider						= { 0, 10, 1, 10, 0, 0.0F };
@@ -1936,9 +1937,10 @@ MENU	MENU_NEW_Sound = {
 };
 
 MENU	MENU_NEW_InGameSound = {
-	(u_int8_t*)LT_MENU_NEW_InGameSound0 /*"sound"*/ , nullptr, nullptr, SetSoundLevels, 0,
+	(u_int8_t*)LT_MENU_NEW_InGameSound0 /*"sound"*/ , nullptr, (MenuFunc) SetGamePrefs, SetSoundLevels, 0,
 	{
 		{ 200, 128				 , 0, 0, 0, (u_int8_t*)LT_MENU_NEW_InGameSound1 /*"sfx volume    "		*/, 0, 0, &SfxSlider,						nullptr,						SelectSlider,	DrawSlider,		nullptr, 0 },
+		{ 200, 128 + (1*16)	 , 0, 0, 0, (u_int8_t*)LT_MENU_NEW_InGameSound2 /*"music volume  "		*/, 0, 0, &MusicSlider,					nullptr,						SelectSlider,	DrawSlider,		nullptr, 0 },
 		{ 200, 128 + (2*16)	 , 0, 0, 0, (u_int8_t*)LT_MENU_NEW_InGameSound3 /*"bike engines  "		*/, 0, 0, &VideoOpts.BikeEnginesOn,				(void*)ToggleBikeEngines,	SelectToggle,	DrawToggle,	nullptr, 0 },
 		{ 200, 128 + (3*16)  , 0, 0, 0, (u_int8_t*)LT_MENU_NEW_InGameSound4 /*"biker volume  "		*/, 0, 0, &BikerSpeechSlider,			nullptr,						SelectSlider,	DrawSlider,		nullptr, 0 },
 		{ 200, 128 + (4*16)  , 0, 0, 0, (u_int8_t*)LT_MENU_NEW_InGameSound5 /*"bike computer "	*/, 0, 0, &BikeCompSpeechSlider,	nullptr,						SelectSlider,	DrawSlider,		nullptr, 0 },
@@ -2506,6 +2508,9 @@ MENU	MENU_InGame = { (u_int8_t*)LT_MENU_InGame0 /*"Forsaken"*/ , InitInGameMenu 
 					  OLDMENUITEM( 200, 240, (u_int8_t*)LT_MENU_InGame25 /*"Quit to desktop"			*/,	nullptr,						nullptr,					SelectQuit,				MenuItemDrawName),
 
 					  OLDMENUITEM( 200, 256, (u_int8_t*)LT_MENU_InGame24 /*"Watch Player"*/, nullptr, &MENU_Watch_Options, MenuChange, MenuItemDrawName),
+#if defined(__3DS__)
+					  OLDMENUITEM( 200, 272, (u_int8_t*)"Sound Volume",                                nullptr,                       &MENU_NEW_InGameSound,      MenuChange,             MenuItemDrawName),
+#endif
 #ifdef DEBUG_ON
 					  OLDMENUITEM( 200, 272, (u_int8_t*)LT_MENU_InGame11 /*"Debugging"					*/,	&DebugViews.DebugInfo,					(void*)DebugModeChanged,		SelectToggle,			DrawToggle),
 #endif
@@ -2529,6 +2534,9 @@ MENU	MENU_InGameSingle = { (u_int8_t*)LT_MENU_InGame0 /*"Forsaken"*/ , InitInGam
 					  OLDMENUITEM( 200, 176, (u_int8_t*)"3DS Visual Settings",						nullptr,						&MENU_3DS_Visuals,		MenuChange,				MenuItemDrawName),
 #else
 					  OLDMENUITEM( 200, 176, (u_int8_t*)LT_MENU_InGame5  /*"Options"					*/,	nullptr,						&MENU_Options,			MenuChange,				MenuItemDrawName),
+#endif
+#if defined(__3DS__)
+					  OLDMENUITEM( 200, 192, (u_int8_t*)"Sound Volume",                                nullptr,                       &MENU_NEW_InGameSound,      MenuChange,             MenuItemDrawName),
 #endif
 #if defined(__3DS__)
 					  OLDMENUITEM( 200, 208, (u_int8_t*)"3DS Controls",                                nullptr,                       nullptr,                    SelectControlsRemap,    MenuItemDrawName),
@@ -8468,11 +8476,14 @@ void GetGamePrefs( void )
 	SetTextScale( &TextScaleSlider );
 
 	SfxSlider.value                  = config_get_int( "SfxVolume",					(int)(SfxSlider.max				* 1.00F) );
+	MusicSlider.value                = config_get_int( "MusicVolume",				(int)(MusicSlider.max			* 1.00F) );
 	FlagSfxSlider.value              = config_get_int( "FlagSfxVolume",				(int)(FlagSfxSlider.max			* 0.80F) );
 	BikerSpeechSlider.value          = config_get_int( "BikerSpeechVolume",			(int)(BikerSpeechSlider.max		* 0.60F) );
 	BikeCompSpeechSlider.value       = config_get_int( "BikeCompSpeechVol",			(int)(BikeCompSpeechSlider.max	* 0.60F) );
 
 	CLAMP( SfxSlider.value,				SfxSlider.max );
+	CLAMP( MusicSlider.value,			MusicSlider.max );
+	music_set_volume( (float)MusicSlider.value / (float)MusicSlider.max );
 	CLAMP( FlagSfxSlider.value,			FlagSfxSlider.max );
 	CLAMP( BikerSpeechSlider.value,		BikerSpeechSlider.max );
 	CLAMP( BikeCompSpeechSlider.value,	BikeCompSpeechSlider.max );
@@ -8629,6 +8640,7 @@ void SetGamePrefs( void )
 	config_set_int( "ScreenWidth",			render_info.Mode[ render_info.CurrMode ].w );
 	config_set_int( "ScreenHeight",			render_info.Mode[ render_info.CurrMode ].h );
 	config_set_int( "SfxVolume",			SfxSlider.value );
+	config_set_int( "MusicVolume",		MusicSlider.value );
 	config_set_int( "FlagSfxVolume",		FlagSfxSlider.value );
 	config_set_int( "Gamma",			GammaSlider.value );
 	config_set_int( "water",			WaterDetailSlider.value );

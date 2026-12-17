@@ -47,6 +47,7 @@ bool music_init(void);
 void music_shutdown(void);
 void music_play(int track);     /* play track N (2-10), looping */
 void music_stop(void);
+void music_set_volume(float volume);   /* 0.0 (silent) to 1.0 (full) */
 
 /* Called from ChangeLevel() / title screen to play the right track */
 void music_play_for_level(int level_num);

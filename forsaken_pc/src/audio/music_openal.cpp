@@ -74,6 +74,7 @@ class MusicPlayer {
 	void shutdown();
 	void play(int track);
 	void stop();
+	void set_volume(float v);
 
 	private:
 	bool   initialized = false;
@@ -94,6 +95,12 @@ void MusicPlayer::shutdown()
 {
 	stop();
 	initialized = false;
+}
+
+void MusicPlayer::set_volume(float v)
+{
+	volume = v;
+	if (source) alSourcef(source, AL_GAIN, volume);
 }
 
 void MusicPlayer::stop()
@@ -150,6 +157,7 @@ bool music_init(void) { return g_music.init(); }
 void music_shutdown(void) { g_music.shutdown(); }
 void music_play(int track) { g_music.play(track); }
 void music_stop(void) { g_music.stop(); }
+void music_set_volume(float volume) { g_music.set_volume(volume); }
 
 void music_play_for_level(int level_num)
 {
