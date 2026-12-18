@@ -4696,8 +4696,8 @@ bool DisplayTitle(void)
 			render_info.stereo_enabled = true;
 			gfxSet3D(true);
 			render_info.stereo_mode = STEREO_MODE_3DS;
-			/* Max 3D effect halved 2026-11-14 (see oct2.cpp slider drive). */
-			render_info.stereo_eye_sep = _slider * 15.0f;
+			/* See oct2.cpp slider drive. */
+			render_info.stereo_eye_sep = _slider * 30.0f;
 		}
 		else
 		{

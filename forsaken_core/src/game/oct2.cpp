@@ -3864,10 +3864,8 @@ bool MainGameRender(void)
 				render_info.stereo_enabled = true;
 				gfxSet3D(true);
 				render_info.stereo_mode = STEREO_MODE_3DS;
-				/* Max 3D effect halved 2026-11-14 (owner: full slider
-				 * was too strong; half-slider was the de facto max).
-				 * Slider now maps 0..15 instead of 0..30 eye-sep units. */
-				render_info.stereo_eye_sep = slider * 15.0f;
+				/* Slider maps 0..30 eye-sep units, as in May 2026. */
+				render_info.stereo_eye_sep = slider * 30.0f;
 			}
 			else
 			{
