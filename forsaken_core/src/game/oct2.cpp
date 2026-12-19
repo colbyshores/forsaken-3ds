@@ -3473,16 +3473,18 @@ bool RenderCurrentCameraInStereo( RenderCurrentCameraPt render_camera )
 	int16_t centre_group = CurrentCamera.GroupImIn;
 	int16_t left_group, right_group;
 
-	/* Compute the camera-right offset in world space.
-	 * In D3D row-vector convention (FinalMat), the camera local X axis in
-	 * world space is the first ROW of the rotation submatrix: (_11,_12,_13).
-	 * Do NOT use ApplyMatrix — it adds _41/_42/_43 (world translation). */
+	/* Compute the camera-right offset in world space.  The camera's local X
+	 * axis in world space is (_11,_21,_31) of CurrentCamera.Mat: what
+	 * ApplyMatrix makes of (1,0,0), and what Build_View's matrix projects
+	 * onto view X.  (_11,_12,_13) is the transpose, right only when facing
+	 * along some directions.  Do NOT use ApplyMatrix itself: it also adds
+	 * the translation in _41/_42/_43. */
 	{
 		float half_sep = render_info.stereo_eye_sep / 2.0f;
 		if (VideoOpts.g_stereo_invert) half_sep = -half_sep;  /* pop-out <-> depth */
 		cam_offset.x = CurrentCamera.Mat._11 * half_sep;
-		cam_offset.y = CurrentCamera.Mat._12 * half_sep;
-		cam_offset.z = CurrentCamera.Mat._13 * half_sep;
+		cam_offset.y = CurrentCamera.Mat._21 * half_sep;
+		cam_offset.z = CurrentCamera.Mat._31 * half_sep;
 	}
 	left_offset.x = -cam_offset.x;
 	left_offset.y = -cam_offset.y;
