@@ -388,6 +388,16 @@ struct VideoOptions {
 	   StereoDepth. Both drive stereo_style_eye_sep()/stereo_style_focal(). */
 	bool g_stereo_classic = false;
 	int  g_stereo_depth = 10;
+	/* 3DS only — the "800px Mode" row added for issue #8: render the top screen
+	   in its 800-column (240x800 portrait) display mode instead of 400x240 per
+	   eye. Default off, so an install keeps the picture it had. Persisted as
+	   Wide800, and only ever stored true on a console that can do it (an Old 2DS
+	   cannot, and GetGamePrefs forces false there whatever the file says). The
+	   PC build compiles the field and ignores it: nothing outside a __3DS__
+	   block reads it, so a Linux config is unaffected. Wide mode and
+	   stereoscopic 3D are mutually exclusive, so it only takes effect with the
+	   3D slider down — see rendering/wide_mode.h. */
+	bool g_wide_800 = false;
 };
 extern VideoOptions VideoOpts;
 

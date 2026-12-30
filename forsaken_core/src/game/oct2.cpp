@@ -3827,6 +3827,18 @@ void SetFOVBasedOnShipSpeed(void)
 
 bool MainGameRender(void)
 {
+#ifdef __3DS__
+	/* [3DS] Decide what the top screen shows before the scene opens, because
+	 * FSBeginScene reads the stereo state this produces (it gates the stereo
+	 * vertex memo on it) and binds the top-screen target this may have just
+	 * swapped. Gameplay renders the player's own 3D style and depth — only the
+	 * front-end forces Classic (DisplayTitle in ui/title.cpp) — and 800px wide
+	 * mode takes the panel over when the player turned it on and the 3D slider is
+	 * down (issue #8). platform_update_top_screen is the one place the panel's
+	 * mode is set, so the title and the game cannot fight over it. */
+	platform_update_top_screen( false );
+#endif
+
 	if (!FSBeginScene())
 	{
 		return false;
@@ -3864,44 +3876,11 @@ bool MainGameRender(void)
 
 		CurrentCamera.UseLowestLOD = false;
 
-#ifdef __3DS__
-		/* [3DS] Drive stereo from the 3D slider, the player's 3D style and the
-		 * player's 3D depth (3DS Visual Settings, persisted as StereoDeep and
-		 * StereoDepth). Gameplay always uses what the player chose; only the
-		 * front-end overrides the style, and it always shows Classic (see
-		 * DisplayTitle in ui/title.cpp).
-		 *
-		 * Set before anything can read it: SetFOV ran earlier in this frame's
-		 * camera update and the next stereo_adjust is inside the eye passes
-		 * below, so the style is in place for both eyes' projections.
-		 *
-		 * Depth 0 means flat: render one mono pass rather than stereo with a
-		 * zero separation, which would still cost the second eye pass. */
-		{
-
-			float slider = platform_get_3d_slider();
-			render_info.stereo_classic = VideoOpts.g_stereo_classic;
-			if (slider > 0.0f && VideoOpts.g_stereo_depth > 0)
-			{
-				render_info.stereo_enabled = true;
-				gfxSet3D(true);
-				render_info.stereo_mode = STEREO_MODE_3DS;
-				render_info.stereo_eye_sep = stereo_style_eye_sep( slider, VideoOpts.g_stereo_depth, render_info.stereo_classic );
-			}
-			else
-			{
-				gfxSet3D(false);
-				render_info.stereo_enabled = false;
-				/* stereo_eye_sep deliberately keeps its previous value when the
-				 * picture is mono. world/visi.cpp divides by it on the mono
-				 * sub-camera path (guarded by stereo_position, which is back to
-				 * ST_CENTER outside a stereo pass); leaving a zero there would
-				 * turn that into a division by zero for a future caller that
-				 * does not hold that guard. */
-			}
-		}
-#endif
-
+		/* [3DS] The stereo state (3D slider, style, depth) and the 800px wide
+		 * mode were settled at the top of this function, before FSBeginScene, by
+		 * platform_update_top_screen — see the note there. Depth 0 still means one
+		 * mono pass rather than stereo with a zero separation, and a wide frame is
+		 * mono by construction. */
 		if( render_info.stereo_enabled )
 		{
 			if(!RenderCurrentCameraInStereo(RenderCurrentCameraWithMainGameMenu))

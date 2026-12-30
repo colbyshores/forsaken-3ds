@@ -7,10 +7,36 @@
  * render targets (left and right top-screen eyes, and the bottom screen,
  * where the HUD is drawn), the 4 MB linear vertex scratch, the ProcTex
  * wall-grain tables and the fragment-light setup for object shine.
- * FSBeginScene opens the frame on the left target and sets the GPU state
- * draws depend on; c3d_present ends it, and C3D_FrameEnd's display transfer
- * puts it on screen. c3d_transfer_eye moves the second stereo pass to the
- * right target.
+ * FSBeginScene opens the frame on the live top-screen target and sets the GPU
+ * state draws depend on; c3d_present ends it, and C3D_FrameEnd's display
+ * transfer puts it on screen. c3d_transfer_eye moves the second stereo pass to
+ * the right target.
+ *
+ * Top-screen modes (issue #8). The panel shows one of two geometries, never
+ * both: the 240x400 left/right eye pair (mono or stereoscopic 3D) or a single
+ * 240x800 target for the 800px wide mode, which is what the top screen is
+ * called when its long edge runs 800 columns. c3d_set_top_wide swaps the pair
+ * for the wide target and back, and it is the only code that touches the panel's
+ * display mode — platform_update_top_screen (platform_3ds/main_3ds.cpp) calls it
+ * once per rendered frame before FSBeginScene, with the player's 800px Mode
+ * switch, the 3D slider and the model's capability already resolved
+ * (rendering/wide_mode.h). The swap is only legal between frames: the mode is
+ * read when a finished frame is swapped in, so it drains the GPU queue and waits
+ * for a blank first, and it frees the old targets before making the new ones
+ * because the two configurations together do not fit in VRAM. A switch that
+ * cannot get its target back restores the 400x240 pair and says so rather than
+ * leaving the panel in a mode with nothing behind it.
+ *
+ * The engine never renders 800 wide. The logical picture stays 400x240 (5:3) in
+ * every mode — render_info.ThisMode, the projection and the 2D HUD are untouched
+ * — and FSSetViewPort (08_viewport.inc) maps the logical rects onto whichever
+ * target is bound, doubling the axis that runs along the long edge in wide mode.
+ * Wide frames are mono by construction, so the stereo memo and the eye transfer
+ * do not run in them.
+ *
+ * Concurrency limits unchanged: the main thread owns all GPU state, the music
+ * thread never touches it, and the target swap happens on the main thread with no
+ * frame open.
  *
  * Engine vertex, index and normal buffers are linearAlloc memory holding
  * engine-format vertices. draw_render_object converts each texture group's

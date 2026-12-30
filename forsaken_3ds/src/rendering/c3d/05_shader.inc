@@ -31,6 +31,196 @@ void build_gamma_table(double gamma)
 }
 
 /*===================================================================
+	Render target geometry and the top-screen mode switch (issue #8)
+===================================================================*/
+
+/* The panel's two top-screen geometries, in PICA portrait units. The top screen
+ * is physically 240 wide; its long edge is 400 columns normally and 800 in wide
+ * mode, where a logical pixel is two physical rows (libctru: "pixels are not
+ * square, since scanlines are half as tall as they normally are"). The engine
+ * always renders the logical 400x240 (5:3) picture; FSSetViewPort
+ * (08_viewport.inc) is what maps it onto whichever geometry is live.
+ *
+ * gfxInit always allocates 800 rows per top framebuffer, so the wide target is
+ * free at the framebuffer level, and one 240x800 target is exactly as big as the
+ * two 240x400 eye targets it replaces — colour and depth together are ~1.5 MB
+ * either way. That is why the switch frees before it allocates: VRAM does not
+ * have room for both, and a leftover effect image behind the old targets can be
+ * enough to make the new one fail. */
+constexpr int TOP_PICA_W         = 240;
+constexpr int TOP_LONG_EDGE      = 400;
+constexpr int TOP_LONG_EDGE_WIDE = 800;
+
+/* The display transfer every target is bound with: no flip, no scaling, RGBA8
+ * out of the GPU into the RGB8 framebuffer. */
+constexpr u32 TARGET_TRANSFER_FLAGS =
+	GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) |
+	GX_TRANSFER_RAW_COPY(0) |
+	GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+	GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
+	GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+
+constexpr GPU_COLORBUF TARGET_COLOR_FMT  = GPU_RB_RGBA8;
+constexpr GPU_DEPTHBUF TARGET_DEPTH_FMT  = GPU_RB_DEPTH24_STENCIL8;
+
+/* The 240x400 left/right eye pair. On failure anything already made is freed and
+ * both pointers are null, so a caller never sees half a stereo pair. */
+static bool make_eye_targets(void)
+{
+	g_frame.targetLeft = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE, TARGET_COLOR_FMT,
+		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
+	if (!g_frame.targetLeft)
+		return false;
+	C3D_RenderTargetSetOutput(g_frame.targetLeft, GFX_TOP, GFX_LEFT, TARGET_TRANSFER_FLAGS);
+
+	g_frame.targetRight = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE, TARGET_COLOR_FMT,
+		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
+	if (!g_frame.targetRight) {
+		C3D_RenderTargetDelete(g_frame.targetLeft);
+		g_frame.targetLeft = nullptr;
+		return false;
+	}
+	C3D_RenderTargetSetOutput(g_frame.targetRight, GFX_TOP, GFX_RIGHT, TARGET_TRANSFER_FLAGS);
+
+	g_frame.wideActive = false;
+	return true;
+}
+
+/* The single 240x800 target wide mode draws into. */
+static bool make_wide_target(void)
+{
+	g_frame.targetWide = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE_WIDE, TARGET_COLOR_FMT,
+		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
+	if (!g_frame.targetWide)
+		return false;
+	C3D_RenderTargetSetOutput(g_frame.targetWide, GFX_TOP, GFX_LEFT, TARGET_TRANSFER_FLAGS);
+
+	g_frame.wideActive = true;
+	return true;
+}
+
+/* Free whichever top-screen targets are live.
+
+   Only ever called between frames, after the GPU queue has drained, so nothing
+   can still be drawing into them. citro3d and this backend both keep pointers to
+   the target that was last bound and to a clear queued outside a frame, so those
+   go null here too: a stale one is a use-after-free on the next frame. */
+static void free_top_targets(void)
+{
+	g_frame.targetCurrent = nullptr;
+	g_frame.targetSaved   = nullptr;
+	g_frame.pendingClearTarget = nullptr;
+
+	if (g_frame.targetLeft) {
+		C3D_RenderTargetDelete(g_frame.targetLeft);
+		g_frame.targetLeft = nullptr;
+	}
+	if (g_frame.targetRight) {
+		C3D_RenderTargetDelete(g_frame.targetRight);
+		g_frame.targetRight = nullptr;
+	}
+	if (g_frame.targetWide) {
+		C3D_RenderTargetDelete(g_frame.targetWide);
+		g_frame.targetWide = nullptr;
+	}
+	g_frame.wideActive = false;
+}
+
+/* The top-screen target a frame draws into: the wide target in wide mode, the
+ * left eye otherwise (the right eye is switched in mid-frame by
+ * c3d_transfer_eye, 04_hud_screen.inc). */
+static C3D_RenderTarget *top_target(void)
+{
+	return g_frame.wideActive ? g_frame.targetWide : g_frame.targetLeft;
+}
+
+/* Switch the top screen between 400x240-per-eye and the 800px wide mode, with
+ * the render targets that go with it. Called by platform_update_top_screen
+ * before FSBeginScene, never from inside a frame.
+
+   Idempotent: asking for the state already in force does nothing at all, so the
+   per-frame call in the frame loop costs nothing and the caller cannot make the
+   targets churn by asking repeatedly.
+
+   Returns the wide state actually in force. A wide switch the GPU refused (no
+   VRAM for the 240x800 colour buffer) leaves the 400x240 pair in place and
+   reports false rather than a panel in wide mode with no target behind it, which
+   would show nothing at all.
+
+   Ordering rules, both of them learned the hard way elsewhere:
+   - the display mode is read when a finished frame is swapped in, so the queue
+     is drained and a blank waited for before anything changes;
+   - the wide target exists before gfxSetWide(true), and gfxSetWide(false)
+     happens before the 400-column targets are made and before anything re-enables
+     stereo — libctru keeps stereo and wide in one mode byte, so the last of the
+     two calls is the state the panel gets. */
+bool c3d_set_top_wide(bool wide)
+{
+	if (wide == g_frame.wideActive)
+		return g_frame.wideActive;
+
+	if (g_frame.inFrame) {
+		/* Deleting a target the open frame is drawing into is a use-after-free.
+		 * Every caller runs before FSBeginScene; if that ever changes, keeping
+		 * the current mode is the wrong-but-safe answer, and it is loud. */
+		DebugPrintf("c3d_set_top_wide(%d) refused: a frame is open\n", (int)wide);
+		return g_frame.wideActive;
+	}
+
+	C3D_FrameSync();
+	gspWaitForVBlank();
+
+	if (wide) {
+		gfxSet3D(false);		/* wide and stereo are mutually exclusive on the panel */
+		free_top_targets();		/* ~1.5 MB back before ~1.5 MB is asked for */
+
+		if (!make_wide_target()) {
+			DebugPrintf("c3d_set_top_wide: the 240x800 target failed; staying at 400x240\n");
+			gfxSetWide(false);
+			if (!make_eye_targets())
+				DebugPrintf("c3d_set_top_wide: the 400x240 recovery FAILED\n");
+			return false;
+		}
+
+		gfxSetWide(true);
+		if (!gfxIsWide()) {
+			/* The console said no (an Old 2DS that got past the model query, an
+			 * emulator that does not model the mode). Do not draw a 400-column
+			 * picture into a panel expecting 800. */
+			DebugPrintf("c3d_set_top_wide: gfxIsWide() still false after gfxSetWide(true); reverting\n");
+			gfxSetWide(false);
+			free_top_targets();
+			if (!make_eye_targets())
+				DebugPrintf("c3d_set_top_wide: the 400x240 recovery FAILED\n");
+			return false;
+		}
+
+		/* C3D_FrameDrawOn gives a newly bound target the whole-target viewport,
+		 * so the wide frame starts at 240x800 without anything here setting it. */
+		return true;
+	}
+
+	gfxSetWide(false);
+	free_top_targets();
+
+	if (!make_eye_targets()) {
+		/* The pair the game has always used would not fit, which means the heap is
+		 * in worse shape than the wide target did; put the wide mode back rather
+		 * than leave the top screen with no target at all. */
+		DebugPrintf("c3d_set_top_wide: the 400x240 targets failed; putting wide mode back\n");
+		gfxSetWide(true);
+		if (!make_wide_target()) {
+			gfxSetWide(false);
+			DebugPrintf("c3d_set_top_wide: the wide recovery FAILED\n");
+			return false;
+		}
+		return true;
+	}
+
+	return false;
+}
+
+/*===================================================================
 	Shader init / cleanup
 ===================================================================*/
 
@@ -68,35 +258,24 @@ bool c3d_renderer_init(void)
 
 	/* Create render targets and link to display output.
 	 * Both left and right eye targets are created unconditionally —
-	 * the right target is only drawn to when stereo is active. */
+	 * the right target is only drawn to when stereo is active. Wide mode starts
+	 * off (platform_init_video), so the eye pair is the live top target here and
+	 * c3d_set_top_wide swaps it later if the player turns 800px Mode on. */
 	{
-		u32 transferFlags =
-			GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) |
-			GX_TRANSFER_RAW_COPY(0) |
-			GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
-			GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
-			GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
-
-		g_frame.targetLeft = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
-		if (!g_frame.targetLeft) {
+		if (!make_eye_targets()) {
 			return false;
 		}
-		C3D_RenderTargetSetOutput(g_frame.targetLeft, GFX_TOP, GFX_LEFT, transferFlags);
-
-		g_frame.targetRight = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
-		if (!g_frame.targetRight) {
-			return false;
-		}
-		C3D_RenderTargetSetOutput(g_frame.targetRight, GFX_TOP, GFX_RIGHT, transferFlags);
 
 		/* Bottom screen (320×240, mono). Stored in GPU as 240×320 portrait
 		 * like the top. Used for gameplay HUD text so the stereo 3D image
-		 * above isn't cluttered. */
-		g_frame.targetBottom = C3D_RenderTargetCreate(240, 320, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+		 * above isn't cluttered. It is never swapped: wide mode is a top-screen
+		 * mode, so the bottom target outlives every top-screen switch. */
+		g_frame.targetBottom = C3D_RenderTargetCreate(TOP_PICA_W, 320, TARGET_COLOR_FMT,
+			C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
 		if (!g_frame.targetBottom) {
 			return false;
 		}
-		C3D_RenderTargetSetOutput(g_frame.targetBottom, GFX_BOTTOM, GFX_LEFT, transferFlags);
+		C3D_RenderTargetSetOutput(g_frame.targetBottom, GFX_BOTTOM, GFX_LEFT, TARGET_TRANSFER_FLAGS);
 	}
 
 	/* Depth map scale 1.0, offset 1.0 (the values the earlier PICA200 GL shim used). */
@@ -286,6 +465,50 @@ bool c3d_renderer_init(void)
 
 void c3d_renderer_cleanup(void)
 {
+	/* The targets go before the shader and before C3D_Fini (c3d_context_exit
+	 * calls this first): citro3d's target list is context state, and freeing it
+	 * after C3D_Fini would be freeing into a torn-down allocator. Whatever the
+	 * last mode was, this frees whichever top pair is live plus the bottom
+	 * target, and nulls every pointer that could name one — including the ones
+	 * the frame state and a queued clear still hold.
+	 *
+	 * The GPU has to be finished with them first. C3D_FrameEnd(0) flushes the last
+	 * frame but does not wait for it, so the draws and the display transfer that
+	 * read a target's colour buffer can still be queued when the app exits, and
+	 * C3D_RenderTargetDelete hands that linear memory straight back to the
+	 * allocator. Issue #8 made this worth fixing rather than merely untidy: the
+	 * wide target is a single 240x800 colour+depth image, ~1.5 MB that the next
+	 * allocation can be handed over while the panel is still reading it.
+	 *
+	 * An open frame is closed first — FrameSync on a frame that was never ended
+	 * would wait on work that has not been submitted yet.
+	 *
+	 * The two waits are not guarded alike, deliberately:
+	 * - C3D_FrameSync() waits for OUR command queue to drain. It needs nothing
+	 *   from the LCD and nothing from the HOME menu, so it runs unconditionally;
+	 *   c3d_set_top_wide already calls it, unguarded, on every mode switch.
+	 * - gspWaitForVBlank() needs VBlank events, which stop being ours once the app
+	 *   is closing. c3d_release_level_cache (04_hud_screen.inc) records the
+	 *   measured incident: waiting for the GPU after HOME -> Close Software hung
+	 *   teardown with the music still playing, because the HOME menu holds the GPU
+	 *   by then. That path skips the wait for the same reason, and so does this. */
+	if (g_frame.inFrame)
+	{
+		C3D_FrameEnd(0);
+		g_frame.inFrame = false;
+	}
+	C3D_FrameSync();
+	if (!aptShouldClose())
+		gspWaitForVBlank();
+
+	free_top_targets();
+
+	if (g_frame.targetBottom)
+	{
+		C3D_RenderTargetDelete(g_frame.targetBottom);
+		g_frame.targetBottom = nullptr;
+	}
+
 	if (g_shader.shaderReady)
 	{
 		shaderProgramFree(&g_shader.shaderProgram);

@@ -16,6 +16,17 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
   which brings more of the world out in front of the screen — and a **3D
   depth** from 0 (flat) to 10 (full, the default). The front-end always
   draws in Classic; gameplay uses whatever you picked.
+- **800px Mode** (3DS only, off by default): with the option on and the 3D
+  slider all the way down, the top screen switches to its 800-column mode and
+  draws a single crisp 800×240 picture. It keeps the same 5:3 proportions, so
+  nothing is stretched — the pixels are simply twice as tall as they are wide.
+  Raising the slider gives stereoscopic 400×240-per-eye 3D back, which makes the
+  3D slider the mode selector. The **800px Mode** row is in both 3DS Visual
+  Settings menus (the front-end one and Pause → Options → 3DS Visual Settings), is
+  remembered on the SD card as `Wide800`. The row is **hidden** on the original
+  Old 2DS — the one model that cannot drive the panel at 800 columns — and offered
+  on every other 3DS model, New 2DS XL included. PC and Linux builds are
+  unaffected.
 - **HD textures** from the 4K community pack, compressed to ETC1 with
   Gaussian mipmaps: 512×512 on New 3DS (and Old 3DS with HIMEM), 256×256 on
   a standard Old 3DS install.

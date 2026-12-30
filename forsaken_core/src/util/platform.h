@@ -55,6 +55,28 @@ extern void platform_delay(u_int32_t ms);
 
 /* 3DS platform services used by the game (main_3ds.cpp, controls_3ds.cpp, stubs_3ds.cpp). */
 float platform_get_3d_slider(void);		/* 0..1, 0 = mono */
+
+/* The 800px (wide) top-screen mode of issue #8, and the one place that decides
+ * what the top screen shows each frame.
+ *
+ * platform_wide_mode_supported() is the hardware answer: every 3DS model except
+ * the Old 2DS can drive the top panel at 800 columns, and libctru's gfxSetWide
+ * says the same. The CFGU model query is done once and cached; if the service or
+ * the query fails the answer is false, so a console we cannot identify is
+ * treated as one that cannot do it and the menu row is grayed.
+ *
+ * platform_update_top_screen(force_classic) is the whole frame decision and
+ * must be called before FSBeginScene, which reads the stereo state it sets and
+ * binds the target it chose. It reads the 3D slider, the player's 800px Mode,
+ * 3D style and 3D depth, applies the wide-mode hysteresis of
+ * rendering/wide_mode.h, and drives gfxSet3D / gfxSetWide and the top-screen
+ * render targets through c3d_set_top_wide (render_c3d.cpp). It is the only
+ * caller of those display-mode calls: the title and the game used to each set
+ * stereo for themselves and fight over the panel. force_classic is true for the
+ * front-end, which is always Classic (issue #6), and false for gameplay, which
+ * uses the player's own style. */
+bool platform_wide_mode_supported(void);
+void platform_update_top_screen(bool force_classic);
 void controls_3ds_remap_menu(void);		/* open the button-remap overlay */
 bool controls_3ds_menu_is_open(void);
 void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen) */

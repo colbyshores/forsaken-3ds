@@ -51,11 +51,18 @@ bool render_init(render_info_t *info)
 		{
 			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 
-			C3D_RenderTargetClear(g_frame.targetLeft, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
-			C3D_FrameDrawOn(g_frame.targetLeft);
+			/* The top target(s) in force. Normally the eye pair; after a
+			 * render_mode_select that happened while wide mode was on, the single
+			 * 240x800 one (c3d_set_top_wide, 05_shader.inc). Clearing a null
+			 * target would be a crash, so this asks rather than assuming. */
+			C3D_RenderTargetClear(top_target(), C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
+			C3D_FrameDrawOn(top_target());
 
-			C3D_RenderTargetClear(g_frame.targetRight, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
-			C3D_FrameDrawOn(g_frame.targetRight);
+			if (g_frame.targetRight)
+			{
+				C3D_RenderTargetClear(g_frame.targetRight, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
+				C3D_FrameDrawOn(g_frame.targetRight);
+			}
 
 			C3D_RenderTargetClear(g_frame.targetBottom, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
 			C3D_FrameDrawOn(g_frame.targetBottom);
@@ -134,9 +141,16 @@ bool FSBeginScene(void)
 	 * (stereo_enabled, refreshed every frame) and the technique is 3DS
 	 * stereo. stereo_mode alone is the saved technique choice: it stays
 	 * STEREO_MODE_3DS after the slider goes down, which used to keep the
-	 * mono persistent cache off for good. The slider is read after this
-	 * point, so the gate lags a transition by one frame; both caches are
-	 * correct in either kind of frame, only the cost differs. */
+	 * mono persistent cache off for good.
+	 *
+	 * This gate no longer lags a transition by a frame. It used to: the slider was
+	 * read further down the render path, after FSBeginScene had already chosen the
+	 * memo mode from the previous frame's stereo state. platform_update_top_screen
+	 * (platform_3ds/main_3ds.cpp) now runs BEFORE FSBeginScene in both
+	 * DisplayTitle and MainGameRender, so stereo_enabled here is this frame's
+	 * decision and the panel is already in the mode it describes — wide mode
+	 * included, which leaves it false. Both caches are correct in either kind of
+	 * frame, only the cost differs. */
 	const bool stereo_frame = render_info.stereo_enabled &&
 		render_info.stereo_mode == STEREO_MODE_3DS;
 	g_frame.memoMode = stereo_frame ? SMEMO_RECORD : SMEMO_OFF;
@@ -146,10 +160,22 @@ bool FSBeginScene(void)
 	g_scratch.scratchUsed = 0;
 	if (!g_frame.inFrame)
 	{
+		/* The frame opens on whichever top-screen target is live: the single
+		 * 240x800 one in 800px mode, the left eye otherwise. C3D_FrameDrawOn also
+		 * gives it the whole-target viewport — 240x800 or 240x400 — which is what
+		 * the wide viewport mapping in 08_viewport.inc expects to start from.
+		 *
+		 * Wide mode is mono by construction (platform_update_top_screen leaves
+		 * stereo_enabled false), so the stereo_frame gate above is already false
+		 * and neither the memo nor the eye transfer runs in a wide frame. */
+		C3D_RenderTarget *top = top_target();
+		if (!top)
+			return false;		/* no top target: nothing sane can be drawn this frame */
+
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-		C3D_RenderTargetClear(g_frame.targetLeft, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
-		C3D_FrameDrawOn(g_frame.targetLeft);
-		g_frame.targetCurrent = g_frame.targetLeft;
+		C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
+		C3D_FrameDrawOn(top);
+		g_frame.targetCurrent = top;
 		C3D_BindProgram(&g_shader.shaderProgram);
 
 		/* Initialize GPU state for the frame — without this, the first

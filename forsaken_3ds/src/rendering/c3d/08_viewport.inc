@@ -164,14 +164,30 @@ bool FSSetViewPort(render_viewport_t *view)
 	 * The engine viewport is 400×240 landscape; PICA top-screen target
 	 * is 240×400 portrait (Y is across the long edge after the 90°
 	 * rotation). Compute the same x/y/w/h pair regardless of which
-	 * dispatch path we take below. */
+	 * dispatch path we take below.
+	 *
+	 * In 800px mode (issue #8) the logical picture is still 400×240 — the
+	 * projection, the HUD and the 2D layout all keep the 5:3 they have always
+	 * had — but the long edge of the target is 800 rows instead of 400, so the
+	 * axis that runs along it (game X) is scaled by two and the axis across it
+	 * (game Y) is not. That is what makes the picture fill an 800-column panel
+	 * without stretching the geometry: the pixels are twice as tall as they are
+	 * wide, which is the trade the mode is.
+	 *
+	 * The check is against the live wide target, not just the mode flag: during
+	 * the bottom-screen HUD pass targetCurrent is the bottom target, and a null
+	 * targetCurrent would otherwise compare equal to a null targetWide. */
+	const bool wide_vp = g_frame.wideActive && g_frame.targetCurrent == g_frame.targetWide;
+	const int long_edge  = wide_vp ? TOP_LONG_EDGE_WIDE : TOP_LONG_EDGE;
+	const int long_scale = wide_vp ? 2 : 1;
+
 	int bottom = (int)render_info.ThisMode.h - (int)(view->Y + view->Height);
 	int gl_x = (int)view->X;
 	int pica_x = bottom < 0 ? 0 : bottom;
-	int pica_y = (400 - (int)view->Width) - gl_x;
+	int pica_y = (long_edge - (int)view->Width * long_scale) - gl_x * long_scale;
 	if (pica_y < 0) pica_y = 0;
 	int pica_w = (int)view->Height;
-	int pica_h = (int)view->Width;
+	int pica_h = (int)view->Width * long_scale;
 
 	bool use_scissor = g_frame.next_view_use_scissor;
 	g_frame.next_view_use_scissor = false;	/* one-shot — reset after consume */
@@ -185,7 +201,9 @@ bool FSSetViewPort(render_viewport_t *view)
 		 * group shares the same projection — eliminates the per-group
 		 * magnified-projection flicker / cracks at portal boundaries
 		 * that PICA200 produced under the sub-rect-viewport path. */
-		C3D_SetViewport(0, 0, 240, 400);
+		/* Whole-target viewport; the scissor below is already in the scaled
+		 * portrait units, so it needs no separate wide case. */
+		C3D_SetViewport(0, 0, TOP_PICA_W, (u32)long_edge);
 		C3D_SetScissor(GPU_SCISSOR_NORMAL,
 					   (u32)pica_x, (u32)pica_y,
 					   (u32)(pica_x + pica_w), (u32)(pica_y + pica_h));

@@ -18,6 +18,8 @@
 #include "platform_3ds/main_3ds.h"
 #include "util/util.h"
 #include "rendering/render.h"
+#include "rendering/stereo_style.h"
+#include "rendering/wide_mode.h"
 #include "util/hunk_alloc.h"
 #include "audio/sound_3ds.h"
 #include "game/debugview.h"
@@ -106,6 +108,12 @@ extern "C" void __system_allocateHeaps(void)
 /* ---- init state tracking ---- */
 
 static bool _video_initialized = false;
+
+/* CFGU (the system-config service) is only here to answer one question: is this
+ * a model that can drive the top panel at 800 columns (issue #8)? Tracked so
+ * platform_shutdown only exits a service that actually started — cfguExit on an
+ * uninitialised CFGU is not something to discover on a console. */
+static bool _cfgu_initialized = false;
 
 /* ---- tick counter ---- */
 
@@ -229,6 +237,12 @@ bool platform_init(void)
 	mkdir("sdmc:/3ds/forsaken", 0777);
 	mkdir("sdmc:/3ds/forsaken/savegame", 0777);
 
+	/* CFGU: the model query behind platform_wide_mode_supported(). Failure is
+	 * not fatal — the wide-mode support query then answers "no", the menu row is
+	 * grayed and the option is forced off, which is the safe side of a service
+	 * we cannot read. */
+	_cfgu_initialized = R_SUCCEEDED(cfguInit());
+
 	/* Bring up IRRST so the New 3DS C-stick / OG Circle Pad Pro read works.
 	 * hidCstickRead is a macro for irrstCstickRead, but libctru does NOT
 	 * start IRRST in its default init — without this the read compiles,
@@ -292,10 +306,16 @@ bool platform_init_video(void)
 	 * c3d_renderer_init has created the targets.  Punted for now;
 	 * the initial corruption is cosmetic and short-lived. */
 
-	/* [3DS] Hardware stereoscopic 3D starts disabled; the 3D slider logic in
-	 * MainGameRender / DisplayTitle calls gfxSet3D(true/false) each frame based
-	 * on osGet3DSliderState().  Initialise to false so the first frame is always
-	 * mono regardless of slider position at boot. */
+	/* [3DS] The top screen starts flat: no stereoscopic 3D and no 800px wide
+	 * mode, whatever the config says, so the first frame is a plain 400x240
+	 * picture. platform_update_top_screen (called before every FSBeginScene by
+	 * DisplayTitle and MainGameRender) is the only thing that changes the mode
+	 * afterwards — see platform_wide_mode_supported and c3d_set_top_wide.
+	 *
+	 * gfxSet3D and gfxSetWide write the same mode byte in libctru (gfxTopMode:
+	 * 0 flat, 1 stereo, 2 wide), so the order here does not matter, but both are
+	 * written because both are the state being established. */
+	gfxSetWide(false);
 	gfxSet3D(false);
 
 	/* CIA installs don't bundle the Nintendo DSP firmware (legal blob), so
@@ -360,6 +380,124 @@ float platform_get_3d_slider(void)
 	return v;
 }
 
+/* ---- 800px (wide) top-screen mode (issue #8) ---- */
+
+/* The hardware answer, cached: the model cannot change while the game runs, and
+ * the Visual Settings row asks for it every frame it is drawn.
+ *
+ * Every model libctru documents can do 800 columns except the Old 2DS — the New
+ * 2DS XL is explicitly fine, which is why the test is "not Old 2DS" rather than
+ * a list. If CFGU did not start or the query fails, the answer is false: an
+ * unidentified console is treated as one that cannot do it, the menu row is
+ * grayed, and GetGamePrefs forces the option off. */
+bool platform_wide_mode_supported(void)
+{
+	static int cached = -1;	/* -1 unknown, 0 no, 1 yes */
+
+	if (cached >= 0)
+		return cached == 1;
+
+	if (!_cfgu_initialized) {
+		cached = 0;
+		return false;
+	}
+
+	u8 model = CFG_MODEL_2DS;
+	if (R_FAILED(CFGU_GetSystemModel(&model))) {
+		cached = 0;
+		return false;
+	}
+
+	cached = (model != CFG_MODEL_2DS) ? 1 : 0;
+	DebugPrintf("platform_wide_mode_supported: model %u -> %s\n",
+		(unsigned)model, cached ? "wide capable" : "Old 2DS, no wide mode");
+	return cached == 1;
+}
+
+/* The one place the top screen's display mode is decided, once per rendered
+ * frame, before FSBeginScene (which reads the stereo state set here and binds
+ * the target chosen here).
+ *
+ * Wide mode and stereoscopic 3D share one mode byte in libctru, so exactly one
+ * of gfxSetWide and gfxSet3D is written per frame: writing gfxSet3D(false) while
+ * wide would silently drop the panel back to 400 columns. The wide branch
+ * therefore returns before any gfxSet3D call.
+ *
+ * force_classic is true for the front-end, which is always Classic (issue #6),
+ * and false for gameplay, which uses the player's own style. */
+void platform_update_top_screen(bool force_classic)
+{
+	const float slider = platform_get_3d_slider();
+	const bool supported = platform_wide_mode_supported();
+
+	/* Two latches, because the panel can refuse.
+	 *
+	 * wide_asked is the hysteresis state: what the panel was last ASKED for, not
+	 * what was confirmed on it. c3d_set_top_wide is idempotent, so asking again
+	 * for the state already in force costs nothing.
+	 *
+	 * wide_refused remembers a wide switch the hardware would not grant — no VRAM
+	 * for the 240x800 target, or gfxIsWide() still false afterwards. Without it
+	 * the refusal repeats every frame: c3d_set_top_wide leaves wideActive false,
+	 * so the hysteresis state still says "not wide", the slider is still down, and
+	 * the next frame frees the 400x240 pair, fails the 240x800 allocation and
+	 * rebuilds the pair again — a full target rebuild and a VBlank wait on every
+	 * frame of the game. It is cleared the moment the player's intent changes: the
+	 * option goes off, the slider reaches the exit threshold (the same boundary at
+	 * which wide mode itself ends), or the console turns out not to support the
+	 * mode at all. So the next deliberate request is tried, and only a request made
+	 * while nothing has changed is skipped.
+	 *
+	 * The thresholds and the band between them are in rendering/wide_mode.h. */
+	static bool wide_asked = false;
+	static bool wide_refused = false;
+
+	if ( !VideoOpts.g_wide_800 || !supported || slider >= WIDE_EXIT_SLIDER )
+		wide_refused = false;
+
+	wide_asked = wide_mode_next( wide_asked, VideoOpts.g_wide_800 && !wide_refused,
+	                             supported, slider );
+
+	/* c3d_set_top_wide returns the wide state actually in force, and it can
+	 * disagree with the request in both directions: a wide switch that could not
+	 * get its target back falls back to the 400x240 pair, and a switch back that
+	 * could not get the PAIR back leaves wide mode up rather than leave the panel
+	 * with no target at all. The latch has to follow the panel, not the wish, or
+	 * the next frame asks for something the hardware already refused. */
+	const bool wide = c3d_set_top_wide(wide_asked);
+
+	if ( wide_asked && !wide ) {
+		wide_asked = false;
+		wide_refused = true;
+	} else {
+		wide_asked = wide;
+	}
+
+	render_info.stereo_classic = force_classic ? true : VideoOpts.g_stereo_classic;
+
+	if (wide) {
+		/* c3d_set_top_wide already put the panel in wide mode, which is stereo
+		 * off by definition. One eye pass, no memo, no eye transfer. */
+		render_info.stereo_enabled = false;
+		return;
+	}
+
+	if (wide_mode_stereo(wide, slider, VideoOpts.g_stereo_depth)) {
+		gfxSet3D(true);
+		render_info.stereo_enabled = true;
+		render_info.stereo_mode = STEREO_MODE_3DS;
+		render_info.stereo_eye_sep = stereo_style_eye_sep( slider, VideoOpts.g_stereo_depth,
+		                                                   render_info.stereo_classic );
+	} else {
+		gfxSet3D(false);
+		render_info.stereo_enabled = false;
+		/* stereo_eye_sep deliberately keeps its previous value while the picture
+		 * is mono: world/visi.cpp divides by it on the mono sub-camera path, so
+		 * a zero here would be a division by zero for a caller that does not hold
+		 * that guard. */
+	}
+}
+
 /* ---- frame present ---- */
 
 
@@ -381,6 +519,11 @@ void platform_shutdown(void)
 		c3d_context_exit();
 		gfxExit();
 		_video_initialized = false;
+	}
+	if (_cfgu_initialized)
+	{
+		cfguExit();
+		_cfgu_initialized = false;
 	}
 	romfsExit();
 }

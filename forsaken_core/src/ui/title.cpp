@@ -1476,16 +1476,21 @@ MENU	MENU_NEW_VisualsStereo = {
 	}
 };
 
-#ifdef __3DS__
-/* Declared in render_c3d.cpp. Toggle the new graphics features:
- *   VideoOpts.g_object_shine — Phong specular highlight on enemy / pickup / crate
- *                    surfaces. Free if disabled (skips fragment-lighting
- *                    binding + extra TexEnv stage).
- *   VideoOpts.g_wall_detail  — ADD_SIGNED detail-map modulation on wall textures
- *                    that ship with a sibling <name>_d.t3x file.
- * Saved as ObjectShine / WallDetail in configs/main.txt. */
-#endif
-
+/* The "800px Mode" row (issue #8) lives in both 3DS Visual Settings menus below
+ * and uses the standard toggle handlers — SelectToggle/DrawToggle in the old
+ * in-game menu, SelectFlatMenuToggle/DrawFlatMenuToggle in the flat front-end one.
+ * There is no custom gray/inert wrapper: on the one console that cannot drive the
+ * top panel at 800 columns — the original Old 2DS (CFG_MODEL_2DS) — the row is not
+ * shown at all. hide_unsupported_wide800_rows() (defined just after
+ * MENU_3DS_Visuals) removes it from each menu's Item[] array before any menu is
+ * drawn, so there is no grayed, blank, or selectable slot where it was.
+ *
+ * Every other 3DS-family model offers the row, New 2DS XL included; the check is
+ * "not Old 2DS" (platform_wide_mode_supported) rather than a model list, so it stays
+ * correct if libctru ever finds another exception. The same check is what
+ * GetGamePrefs uses to force the loaded setting off, so the row's presence and the
+ * loaded value always agree, and a config copied off a capable console cannot turn
+ * wide mode on here. */
 MENU	MENU_NEW_Visuals = {
 	(u_int8_t*)"", nullptr, nullptr, nullptr, TITLE_TIMER_Visuals,
 	{
@@ -1513,7 +1518,8 @@ MENU	MENU_NEW_3DS_Visuals = {
 		{ 20,  72, 150,  72, 0, (u_int8_t*)"Invert 3D depth",		FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_stereo_invert,     nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
 		{ 20,  88, 150,  88, SLIDER_User, (u_int8_t*)"3D style",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoStyleSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
 		{ 20, 104, 150, 104, SLIDER_Value, (u_int8_t*)"3D depth",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoDepthSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
-		{ 20, 132, 100, 132, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
+		{ 20, 120, 150, 120, 0, (u_int8_t*)"800px Mode",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_wide_800,        nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
+		{ 20, 148, 100, 148, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
 		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
 	}
 };
@@ -2461,9 +2467,62 @@ MENU	MENU_3DS_Visuals = {
 		{ 200, 128 + ( 2*16 ), 0, 0, 0, (u_int8_t*)"Invert 3D depth",   0, 0, &VideoOpts.g_stereo_invert,     nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 3*16 ), 0, 0, SLIDER_User, (u_int8_t*)"3D style", 0, 0, &StereoStyleSlider, nullptr, SelectSlider, Draw3DStyleSlider, nullptr, 0 },
 		{ 200, 128 + ( 4*16 ), 0, 0, SLIDER_Value, (u_int8_t*)"3D depth", 0, 0, &StereoDepthSlider, nullptr, SelectSlider, DrawSlider, nullptr, 0 },
+		{ 200, 128 + ( 5*16 ), 0, 0, 0, (u_int8_t*)"800px Mode",      0, 0, &VideoOpts.g_wide_800,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ -1 , -1, 0, 0, 0, (u_int8_t*)"" , 0, 0, nullptr, nullptr , nullptr , nullptr, nullptr, 0 }
 	}
 };
+
+/* Remove the "800px Mode" row from one 3DS Visual Settings menu. The row is found
+ * by the VideoOpts.g_wide_800 pointer it toggles — unique to it within these menus,
+ * so the search does not depend on label text or a fixed index — and every later
+ * item is shifted down one slot, the x == -1 terminator included, so the terminator
+ * closes the list where the row was and no blank or selectable slot is left behind.
+ *
+ * Idempotent: once removed no item carries that pointer, so a repeat call finds
+ * nothing and changes nothing. No allocation: the array is the menu's own fixed
+ * MENUITEM[MAXMENUITEMS] and the row count only shrinks, so capacity is never a
+ * concern (these menus hold a handful of rows). */
+static void hide_wide800_row( MENU *menu )
+{
+	int i = 0;
+
+	while ( menu->Item[i].x >= 0 && menu->Item[i].Variable != (void *)&VideoOpts.g_wide_800 )
+		i++;
+
+	if ( menu->Item[i].x < 0 )
+		return;		/* already removed, or this menu never had the row */
+
+	do {
+		menu->Item[i] = menu->Item[i + 1];
+		i++;
+	} while ( menu->Item[i].x >= 0 );
+}
+
+/* Drop the "800px Mode" row from both 3DS Visual Settings menus on a console that
+ * cannot do wide mode — the original Old 2DS. Called from GetGamePrefs, which runs
+ * once at start-up after platform_init (so the CFGU model query behind
+ * platform_wide_mode_supported is ready) and before any menu is drawn. On every
+ * other model the menus are left exactly as declared. */
+static void hide_unsupported_wide800_rows( void )
+{
+	if ( platform_wide_mode_supported() )
+		return;
+
+	hide_wide800_row( &MENU_NEW_3DS_Visuals );
+	hide_wide800_row( &MENU_3DS_Visuals );
+
+	/* The flat front-end menu laid its rows out at fixed y positions with the 800px
+	 * row at y=120 and "back" below it at y=148; removing the row leaves a gap, so
+	 * pull "back" up into the vacated slot. The old in-game menu's 800px row was the
+	 * last one, so nothing shifts there and its y positions stay put. */
+	for ( MENUITEM *item = MENU_NEW_3DS_Visuals.Item; item->x >= 0; item++ )
+		if ( item->FuncSelect == MenuItemBack ) {
+			item->y    = 120;
+			item->ymax = 120;
+			break;
+		}
+}
+
 #endif
 
 MENU	MENU_Options = {
@@ -4716,6 +4775,22 @@ bool DisplayTitle(void)
 	for( i = 0 ; i < MAX_SFX ; i++ )
 		LastDistance[i] = 100000.0F;
 
+#ifdef __3DS__
+	/* [3DS] What the top screen shows this frame, decided before the scene opens:
+	 * FSBeginScene reads the stereo state this produces (it gates the stereo
+	 * vertex memo on it) and binds the top-screen target this may have just
+	 * swapped. The front-end is ALWAYS Classic whatever the player picked for the
+	 * game — the crate and the holos are staged for a flat screen and sit far
+	 * nearer than a bike ever gets, so Deep's zero plane would leave them behind
+	 * the screen surface (issue #6). The depth is still the player's: it is a
+	 * comfort setting about how much stereo there is at all, and someone who runs
+	 * with depth 2 to avoid eye strain should not get the full effect on a menu
+	 * they cannot opt out of. Depth 0, or the 3D slider down, means one mono pass;
+	 * and with 800px Mode on and the slider down, this is where the front-end
+	 * switches to the wide panel (issue #8). */
+	platform_update_top_screen( true /* force classic front-end */ );
+#endif
+
 	if (!FSBeginScene())
 	{
 		Msg( "DisplayTitle() : BeginScene failed\n" );
@@ -4735,40 +4810,8 @@ bool DisplayTitle(void)
 	CurrentCamera.Viewport.ScaleX = CurrentCamera.Viewport.Width / (float)2.0;
 	CurrentCamera.Viewport.ScaleY = CurrentCamera.Viewport.Height / (float)2.0;
 
-#ifdef __3DS__
-	{
-		/* The front-end — the crate title, the disc menu and every flat menu
-		 * drawn here — is ALWAYS Classic, whatever the player picked for the
-		 * game. The title cameras are staged for a flat screen: the crate and
-		 * the holos sit far nearer than a bike ever gets, and Deep's zero plane
-		 * would leave them behind the screen surface. Gameplay (MainGameRender
-		 * in oct2.cpp) uses the player's own style instead.
-		 *
-		 * The depth is the player's: it is a comfort setting about how much
-		 * stereo there is at all, and someone who runs with depth 2 to avoid
-		 * eye strain should not get the full effect on a menu they cannot
-		 * opt out of. Depth 0 or the 3D slider down means one mono pass.
-		 *
-		 * Set before the render below: the SetFOV calls earlier in this
-		 * function only touch ST_CENTER, so nothing has read the style yet. */
-		float _slider = platform_get_3d_slider();
-		render_info.stereo_classic = true;
-		if (_slider > 0.0f && VideoOpts.g_stereo_depth > 0)
-		{
-			render_info.stereo_enabled = true;
-			gfxSet3D(true);
-			render_info.stereo_mode = STEREO_MODE_3DS;
-			render_info.stereo_eye_sep = stereo_style_eye_sep( _slider, VideoOpts.g_stereo_depth, true );
-		}
-		else
-		{
-			gfxSet3D(false);
-			render_info.stereo_enabled = false;
-			/* See oct2.cpp: stereo_eye_sep keeps its previous value while mono,
-			 * so nothing that divides by it can see a zero. */
-		}
-	}
-#endif
+	/* [3DS] The stereo state and the 800px wide mode were settled above, before
+	 * FSBeginScene, by platform_update_top_screen — see the note there. */
 	if( render_info.stereo_enabled )
 	{
 		if(!RenderCurrentCameraInStereo(RenderCurrentMenu))
@@ -8657,6 +8700,19 @@ void GetGamePrefs( void )
 		StereoDepthSlider.value = stereo_depth;
 		StereoDepthSlider.oldvalue = stereo_depth;
 	}
+
+	/* 800px Mode (issue #8), default off. Read through the hardware check rather
+	 * than around it: an Old 2DS gets false whatever configs/main.txt says, so a
+	 * config copied off a console that can do wide mode cannot put this one into
+	 * a mode it does not have, and hide_unsupported_wide800_rows() below then takes
+	 * the row out of the menus so the player is never offered a mode this console
+	 * cannot do. */
+	VideoOpts.g_wide_800 = platform_wide_mode_supported() && config_get_bool( "Wide800", false );
+
+	/* With the setting resolved, drop the row from both Visual Settings menus on a
+	 * console that cannot do wide mode. GetGamePrefs runs once at start-up before any
+	 * menu is drawn, so this is a safe pre-menu point to edit the menu tables. */
+	hide_unsupported_wide800_rows();
 #endif
 
 	// Stereo options
@@ -8799,6 +8855,13 @@ void SetGamePrefs( void )
 	VideoOpts.g_stereo_depth   = stereo_depth_clamp( StereoDepthSlider.value );
 	config_set_bool( "StereoDeep",        !VideoOpts.g_stereo_classic );
 	config_set_int(  "StereoDepth",       VideoOpts.g_stereo_depth );
+
+	/* 800px Mode (issue #8). The row is hidden on an Old 2DS so it cannot be toggled
+	 * there, but the value is still written through the hardware check and the
+	 * in-memory copy forced down with it, so a config copied in cannot leave Wide800
+	 * true in the file for the next boot to find. */
+	VideoOpts.g_wide_800 = platform_wide_mode_supported() && VideoOpts.g_wide_800;
+	config_set_bool( "Wide800",           VideoOpts.g_wide_800 );
 #endif
 
 	config_save();

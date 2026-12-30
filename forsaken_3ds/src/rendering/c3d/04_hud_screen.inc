@@ -144,6 +144,14 @@ void c3d_hud_end_bottom(void)
 {
 	if (!g_frame.targetSaved)
 		return;
+
+	/* Which top-screen target is coming back decides the viewport restored at the
+	 * bottom of this function, and the answer has to be taken BEFORE targetSaved
+	 * is cleared below: comparing it afterwards compares a null with targetWide
+	 * and is false in every frame, wide or not, which would leave a wide frame
+	 * drawing into its 240x800 target through a 240x400 viewport. */
+	const bool restore_wide = g_frame.wideActive && g_frame.targetSaved == g_frame.targetWide;
+
 	C3D_FrameDrawOn(g_frame.targetSaved);
 	g_frame.targetCurrent = g_frame.targetSaved;
 	g_frame.targetSaved = nullptr;
@@ -154,8 +162,16 @@ void c3d_hud_end_bottom(void)
 	render_info.window_size.cx = g_frame.hudSavedWinCx;
 	render_info.window_size.cy = g_frame.hudSavedWinCy;
 
-	/* Restore top-screen PICA portrait viewport (240×400). */
-	C3D_SetViewport(0, 0, 240, 400);
+	/* Restore the top-screen PICA portrait viewport. It is 240×800 when the
+	 * target being restored is the wide one (issue #8) and 240×400 otherwise —
+	 * the bottom pass has just left it at the bottom screen's 240×320, and the
+	 * rest of the frame assumes its target's own geometry. */
+	/* The geometry constants live in 05_shader.inc, which this file is included
+	 * BEFORE, so the numbers are spelled out here rather than named. */
+	if (restore_wide)
+		C3D_SetViewport(0, 0, 240, 800);
+	else
+		C3D_SetViewport(0, 0, 240, 400);
 
 	/* Re-bind shader state for the restored top target. */
 	C3D_BindProgram(&g_shader.shaderProgram);

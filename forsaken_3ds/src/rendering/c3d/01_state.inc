@@ -115,10 +115,17 @@ class ShaderState {
 };
 
 /* Where and in which frame the GPU draws (one instance, g_frame): the
- * render targets (left and right top-screen eyes, the bottom screen), the
- * one being drawn on, whether a frame is open, the HUD's bottom-screen
- * redirection, the stereo memo's mode, the frame-rate counter and the
- * viewport. */
+ * render targets (left and right top-screen eyes, the 800px wide top-screen
+ * target, the bottom screen), the one being drawn on, whether a frame is open,
+ * the HUD's bottom-screen redirection, the stereo memo's mode, the frame-rate
+ * counter and the viewport.
+ *
+ * The three top-screen pointers are a mode pair, not three live targets: the
+ * panel shows either the left/right 240x400 eye pair or the single 240x800 wide
+ * target, never both, and only the pair in force is non-null. c3d_set_top_wide
+ * (05_shader.inc) is the only thing that swaps them, and it does so only between
+ * frames. wideActive mirrors which pair is in force, so nothing has to compare
+ * pointers against a null to find out what the panel is doing. */
 class FrameState {
 	public:
 	void suspend_memo( bool suspend );  // was c3d_memo_suspend
@@ -136,7 +143,9 @@ class FrameState {
 
 	C3D_RenderTarget *targetLeft    = nullptr;
 	C3D_RenderTarget *targetRight   = nullptr;
+	C3D_RenderTarget *targetWide    = nullptr;  /* 800px mode: one 240×800 top target */
 	C3D_RenderTarget *targetBottom  = nullptr;  /* mono 320×240 for HUD */
+	bool wideActive = false;  /* the wide target is the live top target (issue #8) */
 	C3D_RenderTarget *targetCurrent = nullptr;  /* active render target */
 	C3D_RenderTarget *targetSaved   = nullptr;  /* stashed target for HUD restore */
 	bool hudDrawnThisFrame = false;          /* HUD drawn once per frame */
