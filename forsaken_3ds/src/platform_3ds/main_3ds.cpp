@@ -310,7 +310,13 @@ bool platform_init_video(void)
 	 * mode, whatever the config says, so the first frame is a plain 400x240
 	 * picture. platform_update_top_screen (called before every FSBeginScene by
 	 * DisplayTitle and MainGameRender) is the only thing that changes the mode
-	 * afterwards — see platform_wide_mode_supported and c3d_set_top_wide.
+	 * afterwards — see platform_wide_mode_supported and c3d_set_top_mode.
+	 *
+	 * The same is true of 2x antialiasing: the config is not read until GetGamePrefs,
+	 * which runs after this, so render_init -> c3d_renderer_init makes the initial
+	 * eye pair at scale 1 and topWantsAA off. The first platform_update_top_screen
+	 * sees the config's AA setting disagreeing with that and rebuilds the pair at
+	 * 480x400 before anything has been drawn to the old one.
 	 *
 	 * gfxSet3D and gfxSetWide write the same mode byte in libctru (gfxTopMode:
 	 * 0 flat, 1 stereo, 2 wide), so the order here does not matter, but both are
@@ -423,6 +429,14 @@ bool platform_wide_mode_supported(void)
  * wide would silently drop the panel back to 400 columns. The wide branch
  * therefore returns before any gfxSet3D call.
  *
+ * 2x antialiasing rides the same rebuild: it is a size change to the same targets,
+ * so the player's AA setting goes into c3d_set_top_mode alongside the wide request
+ * and there is no second mode switch to sequence. Nothing here gates it on hardware
+ * — every 3DS model can do it, Old 2DS included — and nothing here has to handle a
+ * refusal: if VRAM cannot hold the doubled targets c3d_set_top_mode makes the same
+ * mode at 1x, logs it, and returns the wide state that is actually in force, which
+ * is what the latch below reads.
+ *
  * force_classic is true for the front-end, which is always Classic (issue #6),
  * and false for gameplay, which uses the player's own style. */
 void platform_update_top_screen(bool force_classic)
@@ -433,14 +447,14 @@ void platform_update_top_screen(bool force_classic)
 	/* Two latches, because the panel can refuse.
 	 *
 	 * wide_asked is the hysteresis state: what the panel was last ASKED for, not
-	 * what was confirmed on it. c3d_set_top_wide is idempotent, so asking again
+	 * what was confirmed on it. c3d_set_top_mode is idempotent, so asking again
 	 * for the state already in force costs nothing.
 	 *
 	 * wide_refused remembers a wide switch the hardware would not grant — no VRAM
-	 * for the 240x800 target, or gfxIsWide() still false afterwards. Without it
-	 * the refusal repeats every frame: c3d_set_top_wide leaves wideActive false,
-	 * so the hysteresis state still says "not wide", the slider is still down, and
-	 * the next frame frees the 400x240 pair, fails the 240x800 allocation and
+	 * for the wide target at either size, or gfxIsWide() still false afterwards.
+	 * Without it the refusal repeats every frame: c3d_set_top_mode leaves wideActive
+	 * false, so the hysteresis state still says "not wide", the slider is still down,
+	 * and the next frame frees the 400x240 pair, fails the wide allocation and
 	 * rebuilds the pair again — a full target rebuild and a VBlank wait on every
 	 * frame of the game. It is cleared the moment the player's intent changes: the
 	 * option goes off, the slider reaches the exit threshold (the same boundary at
@@ -458,13 +472,15 @@ void platform_update_top_screen(bool force_classic)
 	wide_asked = wide_mode_next( wide_asked, VideoOpts.g_wide_800 && !wide_refused,
 	                             supported, slider );
 
-	/* c3d_set_top_wide returns the wide state actually in force, and it can
+	/* c3d_set_top_mode returns the wide state actually in force, and it can
 	 * disagree with the request in both directions: a wide switch that could not
 	 * get its target back falls back to the 400x240 pair, and a switch back that
 	 * could not get the PAIR back leaves wide mode up rather than leave the panel
 	 * with no target at all. The latch has to follow the panel, not the wish, or
-	 * the next frame asks for something the hardware already refused. */
-	const bool wide = c3d_set_top_wide(wide_asked);
+	 * the next frame asks for something the hardware already refused. An AA request
+	 * that did not fit does not show up here at all — same mode, smaller targets,
+	 * still the wide state asked for. */
+	const bool wide = c3d_set_top_mode(wide_asked, VideoOpts.g_antialias);
 
 	if ( wide_asked && !wide ) {
 		wide_asked = false;
@@ -476,7 +492,7 @@ void platform_update_top_screen(bool force_classic)
 	render_info.stereo_classic = force_classic ? true : VideoOpts.g_stereo_classic;
 
 	if (wide) {
-		/* c3d_set_top_wide already put the panel in wide mode, which is stereo
+		/* c3d_set_top_mode already put the panel in wide mode, which is stereo
 		 * off by definition. One eye pass, no memo, no eye transfer. */
 		render_info.stereo_enabled = false;
 		return;

@@ -398,6 +398,18 @@ struct VideoOptions {
 	   stereoscopic 3D are mutually exclusive, so it only takes effect with the
 	   3D slider down — see rendering/wide_mode.h. */
 	bool g_wide_800 = false;
+	/* 3DS only — 2x antialiasing of the top screen. The PICA200 has no MSAA, so
+	   this is supersampling: the live top-screen target is twice as wide along the
+	   panel's 240-line axis (480x400 per eye, or 480x800 in 800px Mode) and the
+	   display transfer that presents a finished frame box-averages each pair of
+	   samples into one pixel (GX_TRANSFER_SCALE_X). The GPU fills twice the
+	   samples; the CPU does nothing extra, and the projection and the logical
+	   400x240 picture are unchanged. The bottom screen and its HUD are untouched,
+	   and so is the PC build: nothing outside a __3DS__ block reads this field, so
+	   a Linux config is unaffected. Default off, persisted as Antialias. If VRAM
+	   cannot hold the doubled targets the renderer runs at 1x and says so in the
+	   debug log rather than failing — see c3d_set_top_mode (render_c3d.cpp). */
+	bool g_antialias = false;
 };
 extern VideoOptions VideoOpts;
 

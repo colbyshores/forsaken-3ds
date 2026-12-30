@@ -27,6 +27,17 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
   Old 2DS — the one model that cannot drive the panel at 800 columns — and offered
   on every other 3DS model, New 2DS XL included. PC and Linux builds are
   unaffected.
+- **2x AA** (3DS only, off by default): the top screen renders **twice the samples**
+  across its 240 lines — 480 instead of 240, per eye or in 800px Mode — and the
+  hardware averages each pair into one pixel as it puts the finished frame on the
+  panel. Edges stop stair-stepping and the CPU does nothing extra for it; the cost is
+  GPU fill, so a heavy level on an Old 3DS can lose frame-rate. The **2x AA** row sits
+  next to **800px Mode** in both 3DS Visual Settings menus (the front-end one and
+  Pause → Options → 3DS Visual Settings) and is remembered on the SD card as
+  `Antialias`. Every 3DS model can do it, the original Old 2DS included, so the row
+  is never hidden; if video RAM cannot hold the doubled targets the game runs at 1x
+  instead. The bottom screen and its HUD are not supersampled, and PC and Linux
+  builds are unaffected.
 - **HD textures** from the 4K community pack, compressed to ETC1 with
   Gaussian mipmaps: 512×512 on New 3DS (and Old 3DS with HIMEM), 256×256 on
   a standard Old 3DS install.

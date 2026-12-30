@@ -68,9 +68,9 @@ float platform_get_3d_slider(void);		/* 0..1, 0 = mono */
  * platform_update_top_screen(force_classic) is the whole frame decision and
  * must be called before FSBeginScene, which reads the stereo state it sets and
  * binds the target it chose. It reads the 3D slider, the player's 800px Mode,
- * 3D style and 3D depth, applies the wide-mode hysteresis of
+ * 3D style, 3D depth and 2x AA, applies the wide-mode hysteresis of
  * rendering/wide_mode.h, and drives gfxSet3D / gfxSetWide and the top-screen
- * render targets through c3d_set_top_wide (render_c3d.cpp). It is the only
+ * render targets through c3d_set_top_mode (render_c3d.cpp). It is the only
  * caller of those display-mode calls: the title and the game used to each set
  * stereo for themselves and fight over the panel. force_classic is true for the
  * front-end, which is always Classic (issue #6), and false for gameplay, which

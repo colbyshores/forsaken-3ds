@@ -13,26 +13,38 @@
  * the right target.
  *
  * Top-screen modes (issue #8). The panel shows one of two geometries, never
- * both: the 240x400 left/right eye pair (mono or stereoscopic 3D) or a single
- * 240x800 target for the 800px wide mode, which is what the top screen is
- * called when its long edge runs 800 columns. c3d_set_top_wide swaps the pair
- * for the wide target and back, and it is the only code that touches the panel's
- * display mode — platform_update_top_screen (platform_3ds/main_3ds.cpp) calls it
- * once per rendered frame before FSBeginScene, with the player's 800px Mode
- * switch, the 3D slider and the model's capability already resolved
- * (rendering/wide_mode.h). The swap is only legal between frames: the mode is
- * read when a finished frame is swapped in, so it drains the GPU queue and waits
- * for a blank first, and it frees the old targets before making the new ones
- * because the two configurations together do not fit in VRAM. A switch that
- * cannot get its target back restores the 400x240 pair and says so rather than
- * leaving the panel in a mode with nothing behind it.
+ * both: the left/right eye pair (mono or stereoscopic 3D) or a single target for
+ * the 800px wide mode, which is what the top screen is called when its long edge
+ * runs 800 columns. c3d_set_top_mode swaps the pair for the wide target and back,
+ * and it is the only code that touches the panel's display mode —
+ * platform_update_top_screen (platform_3ds/main_3ds.cpp) calls it once per
+ * rendered frame before FSBeginScene, with the player's 800px Mode switch, the 3D
+ * slider and the model's capability already resolved (rendering/wide_mode.h). The
+ * swap is only legal between frames: the mode is read when a finished frame is
+ * swapped in, so it drains the GPU queue and waits for a blank first, and it frees
+ * the old targets before making the new ones because the two configurations
+ * together do not fit in VRAM. A switch that cannot get its target back restores
+ * the 400x240 pair and says so rather than leaving the panel in a mode with
+ * nothing behind it.
  *
- * The engine never renders 800 wide. The logical picture stays 400x240 (5:3) in
- * every mode — render_info.ThisMode, the projection and the 2D HUD are untouched
- * — and FSSetViewPort (08_viewport.inc) maps the logical rects onto whichever
- * target is bound, doubling the axis that runs along the long edge in wide mode.
- * Wide frames are mono by construction, so the stereo memo and the eye transfer
- * do not run in them.
+ * 2x ANTIALIASING is a size, not a third mode, and it rides that same rebuild. The
+ * PICA200 has no MSAA, so AA is supersampling: at 2x the live top target is twice
+ * as wide along the panel's 240-line axis — 480x400 per eye, 480x800 wide — and the
+ * display transfer that presents a finished frame box-averages each pair of samples
+ * into one panel pixel (GX_TRANSFER_SCALE_X). The CPU does nothing for it and the
+ * projection does not change; the GPU fills twice the samples, which is the whole
+ * cost, and only the short axis doubles because doubling both would quadruple fill
+ * for edges nobody sees at panel size. g_frame.topScale is the scale actually in
+ * force, so a 2x the VRAM could not afford runs at 1x and everything that maps a
+ * rect into a top target follows the size that exists.
+ *
+ * The engine never renders 800 wide or 480 across. The logical picture stays
+ * 400x240 (5:3) in every mode and at every scale — render_info.ThisMode, the
+ * projection and the 2D HUD are untouched — and FSSetViewPort (08_viewport.inc)
+ * maps the logical rects onto whichever target is bound, doubling the axis that
+ * runs along the long edge in wide mode and the axis across the panel's 240 lines
+ * when the target is supersampled. Wide frames are mono by construction, so the
+ * stereo memo and the eye transfer do not run in them.
  *
  * Concurrency limits unchanged: the main thread owns all GPU state, the music
  * thread never touches it, and the target swap happens on the main thread with no

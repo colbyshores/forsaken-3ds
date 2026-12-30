@@ -1476,9 +1476,17 @@ MENU	MENU_NEW_VisualsStereo = {
 	}
 };
 
-/* The "800px Mode" row (issue #8) lives in both 3DS Visual Settings menus below
- * and uses the standard toggle handlers — SelectToggle/DrawToggle in the old
- * in-game menu, SelectFlatMenuToggle/DrawFlatMenuToggle in the flat front-end one.
+/* The "800px Mode" row (issue #8) and the "2x AA" row live in both 3DS Visual
+ * Settings menus below and use the standard toggle handlers — SelectToggle/DrawToggle
+ * in the old in-game menu, SelectFlatMenuToggle/DrawFlatMenuToggle in the flat
+ * front-end one. The two rows sit next to each other and are the last two before
+ * "back" in each menu.
+ *
+ * Only the wide row is hardware-gated. 2x antialiasing is a display-transfer
+ * downscale every 3DS model can do (Old 2DS included), so its row is always shown
+ * and its setting is never forced off; if the doubled targets do not fit in VRAM the
+ * renderer runs at 1x instead. The wide row's gating is what the rest of this
+ * comment is about.
  * There is no custom gray/inert wrapper: on the one console that cannot drive the
  * top panel at 800 columns — the original Old 2DS (CFG_MODEL_2DS) — the row is not
  * shown at all. hide_unsupported_wide800_rows() (defined just after
@@ -1518,8 +1526,9 @@ MENU	MENU_NEW_3DS_Visuals = {
 		{ 20,  72, 150,  72, 0, (u_int8_t*)"Invert 3D depth",		FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_stereo_invert,     nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
 		{ 20,  88, 150,  88, SLIDER_User, (u_int8_t*)"3D style",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoStyleSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
 		{ 20, 104, 150, 104, SLIDER_Value, (u_int8_t*)"3D depth",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoDepthSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
-		{ 20, 120, 150, 120, 0, (u_int8_t*)"800px Mode",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_wide_800,        nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
-		{ 20, 148, 100, 148, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
+		{ 20, 120, 150, 120, 0, (u_int8_t*)"2x AA",				FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_antialias,       nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
+		{ 20, 136, 150, 136, 0, (u_int8_t*)"800px Mode",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_wide_800,        nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
+		{ 20, 164, 100, 164, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
 		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
 	}
 };
@@ -2467,7 +2476,8 @@ MENU	MENU_3DS_Visuals = {
 		{ 200, 128 + ( 2*16 ), 0, 0, 0, (u_int8_t*)"Invert 3D depth",   0, 0, &VideoOpts.g_stereo_invert,     nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 3*16 ), 0, 0, SLIDER_User, (u_int8_t*)"3D style", 0, 0, &StereoStyleSlider, nullptr, SelectSlider, Draw3DStyleSlider, nullptr, 0 },
 		{ 200, 128 + ( 4*16 ), 0, 0, SLIDER_Value, (u_int8_t*)"3D depth", 0, 0, &StereoDepthSlider, nullptr, SelectSlider, DrawSlider, nullptr, 0 },
-		{ 200, 128 + ( 5*16 ), 0, 0, 0, (u_int8_t*)"800px Mode",      0, 0, &VideoOpts.g_wide_800,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
+		{ 200, 128 + ( 5*16 ), 0, 0, 0, (u_int8_t*)"2x AA",           0, 0, &VideoOpts.g_antialias,     nullptr, SelectToggle, DrawToggle, nullptr, 0 },
+		{ 200, 128 + ( 6*16 ), 0, 0, 0, (u_int8_t*)"800px Mode",      0, 0, &VideoOpts.g_wide_800,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ -1 , -1, 0, 0, 0, (u_int8_t*)"" , 0, 0, nullptr, nullptr , nullptr , nullptr, nullptr, 0 }
 	}
 };
@@ -2511,14 +2521,18 @@ static void hide_unsupported_wide800_rows( void )
 	hide_wide800_row( &MENU_NEW_3DS_Visuals );
 	hide_wide800_row( &MENU_3DS_Visuals );
 
-	/* The flat front-end menu laid its rows out at fixed y positions with the 800px
-	 * row at y=120 and "back" below it at y=148; removing the row leaves a gap, so
-	 * pull "back" up into the vacated slot. The old in-game menu's 800px row was the
-	 * last one, so nothing shifts there and its y positions stay put. */
+	/* The flat front-end menu lays its rows out at fixed y positions, with the 800px
+	 * row at y=136 and "back" below it at y=164; removing the row leaves a gap, so
+	 * pull "back" up into the vacated slot. It moves to 136 and not to 120 because
+	 * 120 is the "2x AA" row, which every 3DS model has — an Old 2DS shows the AA
+	 * row and hides only the wide one, so the two must not overlap.
+	 *
+	 * The old in-game menu's 800px row is the last one, so removing it shifts nothing
+	 * and the "2x AA" row at 128+(5*16) simply becomes the last row there. */
 	for ( MENUITEM *item = MENU_NEW_3DS_Visuals.Item; item->x >= 0; item++ )
 		if ( item->FuncSelect == MenuItemBack ) {
-			item->y    = 120;
-			item->ymax = 120;
+			item->y    = 136;
+			item->ymax = 136;
 			break;
 		}
 }
@@ -8709,6 +8723,13 @@ void GetGamePrefs( void )
 	 * cannot do. */
 	VideoOpts.g_wide_800 = platform_wide_mode_supported() && config_get_bool( "Wide800", false );
 
+	/* 2x antialiasing, default off. Nothing gates it on hardware and nothing forces
+	 * it down: the display-transfer downscale it asks for is available on every 3DS
+	 * model, the original Old 2DS included, so the row is always offered and a loaded
+	 * value always stands. A console whose VRAM cannot hold the doubled top-screen
+	 * targets runs at 1x anyway — the renderer falls back and logs it. */
+	VideoOpts.g_antialias = config_get_bool( "Antialias", false );
+
 	/* With the setting resolved, drop the row from both Visual Settings menus on a
 	 * console that cannot do wide mode. GetGamePrefs runs once at start-up before any
 	 * menu is drawn, so this is a safe pre-menu point to edit the menu tables. */
@@ -8862,6 +8883,10 @@ void SetGamePrefs( void )
 	 * true in the file for the next boot to find. */
 	VideoOpts.g_wide_800 = platform_wide_mode_supported() && VideoOpts.g_wide_800;
 	config_set_bool( "Wide800",           VideoOpts.g_wide_800 );
+
+	/* 2x antialiasing, written as the player left it — no hardware check, because
+	 * there is no model that cannot do it (see GetGamePrefs). */
+	config_set_bool( "Antialias",         VideoOpts.g_antialias );
 #endif
 
 	config_save();

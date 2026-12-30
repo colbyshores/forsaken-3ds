@@ -162,16 +162,24 @@ void c3d_hud_end_bottom(void)
 	render_info.window_size.cx = g_frame.hudSavedWinCx;
 	render_info.window_size.cy = g_frame.hudSavedWinCy;
 
-	/* Restore the top-screen PICA portrait viewport. It is 240×800 when the
-	 * target being restored is the wide one (issue #8) and 240×400 otherwise —
-	 * the bottom pass has just left it at the bottom screen's 240×320, and the
-	 * rest of the frame assumes its target's own geometry. */
-	/* The geometry constants live in 05_shader.inc, which this file is included
+	/* Restore the top-screen PICA portrait viewport. Its long edge is 800 rows when
+	 * the target being restored is the wide one (issue #8) and 400 otherwise, and its
+	 * short edge is 240 * g_frame.topScale — 480 with 2x antialiasing, because the
+	 * target is supersampled across that axis and the display transfer averages it
+	 * back to the panel's 240 lines. The bottom pass has just left the viewport at
+	 * the bottom screen's 240×320, and the rest of the frame assumes its own target's
+	 * geometry, so both axes have to come back from the state that describes it.
+	 *
+	 * topScale is read here rather than the requested AA setting: if VRAM could not
+	 * hold the doubled target the one being restored is 240 across, and the viewport
+	 * has to match the target that exists, not the one that was asked for.
+	 *
+	 * The geometry constants live in 05_shader.inc, which this file is included
 	 * BEFORE, so the numbers are spelled out here rather than named. */
 	if (restore_wide)
-		C3D_SetViewport(0, 0, 240, 800);
+		C3D_SetViewport(0, 0, 240 * g_frame.topScale, 800);
 	else
-		C3D_SetViewport(0, 0, 240, 400);
+		C3D_SetViewport(0, 0, 240 * g_frame.topScale, 400);
 
 	/* Re-bind shader state for the restored top target. */
 	C3D_BindProgram(&g_shader.shaderProgram);
@@ -197,7 +205,10 @@ void c3d_transfer_eye(unsigned int eye)
 		if (g_frame.memoMode == SMEMO_RECORD)
 			g_frame.memoMode = SMEMO_LOOKUP;
 
-		/* Switch to right eye target */
+		/* Switch to right eye target. Both eyes are the same size — 240×400, or
+		 * 480×400 with 2x antialiasing, since the supersample is per eye and not a
+		 * third mode — and C3D_FrameDrawOn gives the newly bound target its own
+		 * whole-target viewport, so the doubled width needs nothing here. */
 		C3D_RenderTargetClear(g_frame.targetRight, C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
 		C3D_FrameDrawOn(g_frame.targetRight);
 		g_frame.targetCurrent = g_frame.targetRight;

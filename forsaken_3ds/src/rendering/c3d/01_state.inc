@@ -121,11 +121,21 @@ class ShaderState {
  * counter and the viewport.
  *
  * The three top-screen pointers are a mode pair, not three live targets: the
- * panel shows either the left/right 240x400 eye pair or the single 240x800 wide
- * target, never both, and only the pair in force is non-null. c3d_set_top_wide
- * (05_shader.inc) is the only thing that swaps them, and it does so only between
- * frames. wideActive mirrors which pair is in force, so nothing has to compare
- * pointers against a null to find out what the panel is doing. */
+ * panel shows either the left/right eye pair or the single wide target, never
+ * both, and only the pair in force is non-null. c3d_set_top_mode (05_shader.inc)
+ * is the only thing that swaps them, and it does so only between frames.
+ * wideActive mirrors which pair is in force, so nothing has to compare pointers
+ * against a null to find out what the panel is doing.
+ *
+ * Each pair is also rebuilt for the antialiasing setting, which is a size change
+ * and not a third mode: at 2x the eye pair is 480x400 and the wide target 480x800,
+ * and the display transfer averages each pair of samples into one panel pixel. So
+ * the top targets are swapped in mode pairs AND rebuilt for AA scale, and the two
+ * numbers below describe what is live: topScale is the scale actually in force
+ * (1 or 2 — a 2x request that VRAM refused is 1), topWantsAA is the setting the
+ * targets were last built for, so a refused 2x is not retried on every frame.
+ * Anything that maps a logical rect into a top target multiplies the axis that
+ * runs across the panel's 240 lines by topScale — see FSSetViewPort. */
 class FrameState {
 	public:
 	void suspend_memo( bool suspend );  // was c3d_memo_suspend
@@ -146,6 +156,18 @@ class FrameState {
 	C3D_RenderTarget *targetWide    = nullptr;  /* 800px mode: one 240×800 top target */
 	C3D_RenderTarget *targetBottom  = nullptr;  /* mono 320×240 for HUD */
 	bool wideActive = false;  /* the wide target is the live top target (issue #8) */
+	/* 2x antialiasing: the live scale of the top targets (1 or 2) and the AA setting
+	 * they were last built for. topScale is what the geometry actually is, so a 2x
+	 * request that VRAM refused reports 1 and every viewport maths follows the real
+	 * size; topWantsAA is what was asked for, and it is what makes the mode switch
+	 * idempotent — without it a 2x that cannot be afforded would rebuild the targets
+	 * on every frame. Both are owned by c3d_set_top_mode (05_shader.inc). */
+	int  topScale   = 1;
+	bool topWantsAA = false;
+	/* Set once the rebuild has logged that it could not make any top target at all,
+	 * so the retry-every-frame path does not write a log line every frame. Cleared
+	 * by the first successful rebuild. */
+	bool topFailureLogged = false;
 	C3D_RenderTarget *targetCurrent = nullptr;  /* active render target */
 	C3D_RenderTarget *targetSaved   = nullptr;  /* stashed target for HUD restore */
 	bool hudDrawnThisFrame = false;          /* HUD drawn once per frame */

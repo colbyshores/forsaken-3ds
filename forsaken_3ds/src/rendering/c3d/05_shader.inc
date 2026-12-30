@@ -31,7 +31,8 @@ void build_gamma_table(double gamma)
 }
 
 /*===================================================================
-	Render target geometry and the top-screen mode switch (issue #8)
+	Render target geometry, 2x antialiasing and the top-screen mode switch
+	(issue #8)
 ===================================================================*/
 
 /* The panel's two top-screen geometries, in PICA portrait units. The top screen
@@ -46,13 +47,40 @@ void build_gamma_table(double gamma)
  * two 240x400 eye targets it replaces — colour and depth together are ~1.5 MB
  * either way. That is why the switch frees before it allocates: VRAM does not
  * have room for both, and a leftover effect image behind the old targets can be
- * enough to make the new one fail. */
+ * enough to make the new one fail.
+ *
+ * 2x ANTIALIASING doubles the OTHER axis, and it is a size, not a third mode. The
+ * PICA200 has no MSAA, so AA here is supersampling: the live top target is made
+ * twice as wide along the portrait short axis — (240*2, 400) per eye, or
+ * (240*2, 800) wide — and the display transfer that brings a finished frame to the
+ * panel box-averages each pair of samples into one pixel (GX_TRANSFER_SCALE_X).
+ * The CPU does nothing for it and the projection does not change: the same NDC
+ * rasterizes over twice the samples, which IS the antialiasing. Only the short
+ * axis is doubled, never both: SCALE_XY quadruples fill and takes half of VRAM,
+ * which on an Old 3DS costs real milliseconds for edges nobody can see at panel
+ * size. VRAM: ~1.5 MB per eye at 2x (colour and depth each 480x400), so the pair
+ * is ~3.0 MB against the ~1.5 MB it replaces. */
 constexpr int TOP_PICA_W         = 240;
 constexpr int TOP_LONG_EDGE      = 400;
 constexpr int TOP_LONG_EDGE_WIDE = 800;
 
-/* The display transfer every target is bound with: no flip, no scaling, RGBA8
- * out of the GPU into the RGB8 framebuffer. */
+/* The display transfer a top-screen target is bound with: no flip, RGBA8 out of
+ * the GPU into the RGB8 framebuffer, and for scale 2 the box-downscale across the
+ * target's width that turns the supersample into the panel picture. scale 1 is
+ * exactly the 1:1 transfer this backend has always used, so a run with AA off — or
+ * with AA on and no VRAM to afford it — presents frames unchanged. */
+static u32 target_transfer_flags(int scale)
+{
+	return GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) |
+		GX_TRANSFER_RAW_COPY(0) |
+		GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+		GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
+		GX_TRANSFER_SCALING(scale > 1 ? GX_TRANSFER_SCALE_X : GX_TRANSFER_SCALE_NO);
+}
+
+/* The bottom screen's transfer: always 1:1. The bottom is the HUD and the map,
+ * laid out for the 4x5 font at its native size; supersampling it would only soften
+ * the text, and the AA option is a top-screen one. */
 constexpr u32 TARGET_TRANSFER_FLAGS =
 	GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) |
 	GX_TRANSFER_RAW_COPY(0) |
@@ -63,39 +91,63 @@ constexpr u32 TARGET_TRANSFER_FLAGS =
 constexpr GPU_COLORBUF TARGET_COLOR_FMT  = GPU_RB_RGBA8;
 constexpr GPU_DEPTHBUF TARGET_DEPTH_FMT  = GPU_RB_DEPTH24_STENCIL8;
 
-/* The 240x400 left/right eye pair. On failure anything already made is freed and
- * both pointers are null, so a caller never sees half a stereo pair. */
-static bool make_eye_targets(void)
+/* A rebuild that could not make ANY top target: the top screen has nothing to draw
+ * into, and c3d_set_top_mode retries every frame until it does. That retry is
+ * silent — a log line is an SD write (AGENTS.md P5) and this would be one per frame
+ * — so the first failure of a spell says so and the rest wait. Cleared by whichever
+ * make succeeds, because a live target means the spell is over. */
+static void top_targets_failed(const char *what)
 {
-	g_frame.targetLeft = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE, TARGET_COLOR_FMT,
+	if (g_frame.topFailureLogged)
+		return;
+	g_frame.topFailureLogged = true;
+	DebugPrintf("c3d_set_top_mode: %s FAILED; the top screen has no target, retrying every frame\n", what);
+}
+
+/* The left/right eye pair at AA scale `scale`: 240*scale x 400 each, bound to the
+ * panel with the matching transfer (SCALE_X at 2x, plain 1:1 at 1x). On failure
+ * anything already made is freed and both pointers are null, so a caller never sees
+ * half a stereo pair, and topScale keeps the size actually in force. */
+static bool make_eye_targets(int scale)
+{
+	const u32 flags = target_transfer_flags(scale);
+
+	g_frame.targetLeft = C3D_RenderTargetCreate(TOP_PICA_W * scale, TOP_LONG_EDGE, TARGET_COLOR_FMT,
 		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
 	if (!g_frame.targetLeft)
 		return false;
-	C3D_RenderTargetSetOutput(g_frame.targetLeft, GFX_TOP, GFX_LEFT, TARGET_TRANSFER_FLAGS);
+	C3D_RenderTargetSetOutput(g_frame.targetLeft, GFX_TOP, GFX_LEFT, flags);
 
-	g_frame.targetRight = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE, TARGET_COLOR_FMT,
+	g_frame.targetRight = C3D_RenderTargetCreate(TOP_PICA_W * scale, TOP_LONG_EDGE, TARGET_COLOR_FMT,
 		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
 	if (!g_frame.targetRight) {
 		C3D_RenderTargetDelete(g_frame.targetLeft);
 		g_frame.targetLeft = nullptr;
 		return false;
 	}
-	C3D_RenderTargetSetOutput(g_frame.targetRight, GFX_TOP, GFX_RIGHT, TARGET_TRANSFER_FLAGS);
+	C3D_RenderTargetSetOutput(g_frame.targetRight, GFX_TOP, GFX_RIGHT, flags);
 
 	g_frame.wideActive = false;
+	g_frame.topScale = scale;
+	g_frame.topFailureLogged = false;
 	return true;
 }
 
-/* The single 240x800 target wide mode draws into. */
-static bool make_wide_target(void)
+/* The single target wide mode draws into at AA scale `scale`: 240*scale x 800. The
+ * AA pair is the same doubling as for the eye pair, and the same SCALE_X transfer
+ * averages it: in wide mode a panel pixel is already two scanlines tall, and the
+ * transfer only ever averages across the width. */
+static bool make_wide_target(int scale)
 {
-	g_frame.targetWide = C3D_RenderTargetCreate(TOP_PICA_W, TOP_LONG_EDGE_WIDE, TARGET_COLOR_FMT,
+	g_frame.targetWide = C3D_RenderTargetCreate(TOP_PICA_W * scale, TOP_LONG_EDGE_WIDE, TARGET_COLOR_FMT,
 		C3D_DEPTHTYPE(TARGET_DEPTH_FMT));
 	if (!g_frame.targetWide)
 		return false;
-	C3D_RenderTargetSetOutput(g_frame.targetWide, GFX_TOP, GFX_LEFT, TARGET_TRANSFER_FLAGS);
+	C3D_RenderTargetSetOutput(g_frame.targetWide, GFX_TOP, GFX_LEFT, target_transfer_flags(scale));
 
 	g_frame.wideActive = true;
+	g_frame.topScale = scale;
+	g_frame.topFailureLogged = false;
 	return true;
 }
 
@@ -124,6 +176,10 @@ static void free_top_targets(void)
 		g_frame.targetWide = nullptr;
 	}
 	g_frame.wideActive = false;
+	/* Nothing is live, so nothing is supersampled: the size goes back to the plain
+	 * 240-wide geometry every caller assumes when there is no target at all, and a
+	 * make that follows sets it for real. */
+	g_frame.topScale = 1;
 }
 
 /* The top-screen target a frame draws into: the wide target in wide mode, the
@@ -134,18 +190,24 @@ static C3D_RenderTarget *top_target(void)
 	return g_frame.wideActive ? g_frame.targetWide : g_frame.targetLeft;
 }
 
-/* Switch the top screen between 400x240-per-eye and the 800px wide mode, with
- * the render targets that go with it. Called by platform_update_top_screen
- * before FSBeginScene, never from inside a frame.
+/* Put the top screen in the mode asked for — the 400x240-per-eye pair or the 800px
+ * wide mode — at the antialiasing scale asked for, with the render targets that go
+ * with both. Called by platform_update_top_screen before FSBeginScene, never from
+ * inside a frame.
 
-   Idempotent: asking for the state already in force does nothing at all, so the
-   per-frame call in the frame loop costs nothing and the caller cannot make the
-   targets churn by asking repeatedly.
+   Idempotent: asking for the mode AND the AA setting already in force does nothing
+   at all, so the per-frame call in the frame loop costs nothing and the caller
+   cannot make the targets churn by asking repeatedly. The AA half of that test is
+   what makes a 2x the VRAM could not afford a settled answer instead of a rebuild
+   on every frame: topWantsAA remembers the request, topScale reports the size that
+   actually got made.
 
-   Returns the wide state actually in force. A wide switch the GPU refused (no
-   VRAM for the 240x800 colour buffer) leaves the 400x240 pair in place and
-   reports false rather than a panel in wide mode with no target behind it, which
-   would show nothing at all.
+   Returns the wide state actually in force. A wide switch the GPU refused (no VRAM
+   for the wide colour buffer) leaves the 400x240 pair in place and reports false
+   rather than a panel in wide mode with no target behind it, which would show
+   nothing at all. A size the VRAM could not hold falls back to 1x for the same mode
+   — the game runs, without the smoothing — and only a mode that cannot be fed at
+   either size is refused.
 
    Ordering rules, both of them learned the hard way elsewhere:
    - the display mode is read when a finished frame is swapped in, so the queue
@@ -154,69 +216,75 @@ static C3D_RenderTarget *top_target(void)
      happens before the 400-column targets are made and before anything re-enables
      stereo — libctru keeps stereo and wide in one mode byte, so the last of the
      two calls is the state the panel gets. */
-bool c3d_set_top_wide(bool wide)
+bool c3d_set_top_mode(bool wide, bool aa)
 {
-	if (wide == g_frame.wideActive)
+	const int scale = aa ? 2 : 1;
+
+	/* The fast path needs a live target too: a rebuild that made nothing at all
+	 * left the top screen with nothing to draw into, and that is retried every
+	 * frame until it succeeds. */
+	if (wide == g_frame.wideActive && aa == g_frame.topWantsAA && top_target())
 		return g_frame.wideActive;
 
 	if (g_frame.inFrame) {
 		/* Deleting a target the open frame is drawing into is a use-after-free.
 		 * Every caller runs before FSBeginScene; if that ever changes, keeping
 		 * the current mode is the wrong-but-safe answer, and it is loud. */
-		DebugPrintf("c3d_set_top_wide(%d) refused: a frame is open\n", (int)wide);
+		DebugPrintf("c3d_set_top_mode(wide=%d aa=%d) refused: a frame is open\n",
+			(int)wide, (int)aa);
 		return g_frame.wideActive;
 	}
 
 	C3D_FrameSync();
 	gspWaitForVBlank();
 
+	/* Remember the request before trying it, so a size VRAM refused is not asked
+	 * for again on the next frame. topScale keeps the size that is in force. */
+	g_frame.topWantsAA = aa;
+
 	if (wide) {
 		gfxSet3D(false);		/* wide and stereo are mutually exclusive on the panel */
-		free_top_targets();		/* ~1.5 MB back before ~1.5 MB is asked for */
+		free_top_targets();		/* ~1.5 MB (3 MB at 2x) back before it is asked for */
 
-		if (!make_wide_target()) {
-			DebugPrintf("c3d_set_top_wide: the 240x800 target failed; staying at 400x240\n");
-			gfxSetWide(false);
-			if (!make_eye_targets())
-				DebugPrintf("c3d_set_top_wide: the 400x240 recovery FAILED\n");
-			return false;
-		}
+		if (make_wide_target(scale) || make_wide_target(1)) {
+			gfxSetWide(true);
+			if (gfxIsWide())
+				return true;
 
-		gfxSetWide(true);
-		if (!gfxIsWide()) {
 			/* The console said no (an Old 2DS that got past the model query, an
 			 * emulator that does not model the mode). Do not draw a 400-column
 			 * picture into a panel expecting 800. */
-			DebugPrintf("c3d_set_top_wide: gfxIsWide() still false after gfxSetWide(true); reverting\n");
+			DebugPrintf("c3d_set_top_mode: gfxIsWide() still false after gfxSetWide(true); reverting\n");
 			gfxSetWide(false);
 			free_top_targets();
-			if (!make_eye_targets())
-				DebugPrintf("c3d_set_top_wide: the 400x240 recovery FAILED\n");
-			return false;
+		} else {
+			DebugPrintf("c3d_set_top_mode: no room for the wide target at %dx800 or 240x800; staying at 400x240\n",
+				TOP_PICA_W * scale);
 		}
 
-		/* C3D_FrameDrawOn gives a newly bound target the whole-target viewport,
-		 * so the wide frame starts at 240x800 without anything here setting it. */
-		return true;
+		/* Wide is off, so the eye pair has to come back — at the requested AA size
+		 * if VRAM has room for it, at 1x if not. */
+		if (make_eye_targets(scale) || make_eye_targets(1))
+			return false;
+		top_targets_failed("the 400x240 recovery");
+		return false;
 	}
 
 	gfxSetWide(false);
 	free_top_targets();
 
-	if (!make_eye_targets()) {
-		/* The pair the game has always used would not fit, which means the heap is
-		 * in worse shape than the wide target did; put the wide mode back rather
-		 * than leave the top screen with no target at all. */
-		DebugPrintf("c3d_set_top_wide: the 400x240 targets failed; putting wide mode back\n");
-		gfxSetWide(true);
-		if (!make_wide_target()) {
-			gfxSetWide(false);
-			DebugPrintf("c3d_set_top_wide: the wide recovery FAILED\n");
-			return false;
-		}
-		return true;
-	}
+	if (make_eye_targets(scale) || make_eye_targets(1))
+		return false;
 
+	/* The pair the game has always used would not fit, which means the heap is in
+	 * worse shape than the wide target did; put the wide mode back rather than
+	 * leave the top screen with no target at all. */
+	DebugPrintf("c3d_set_top_mode: the 400x240 targets failed; putting wide mode back\n");
+	gfxSetWide(true);
+	if (make_wide_target(scale) || make_wide_target(1))
+		return true;
+	gfxSetWide(false);
+	top_targets_failed("the wide recovery");
 	return false;
 }
 
@@ -258,11 +326,15 @@ bool c3d_renderer_init(void)
 
 	/* Create render targets and link to display output.
 	 * Both left and right eye targets are created unconditionally —
-	 * the right target is only drawn to when stereo is active. Wide mode starts
-	 * off (platform_init_video), so the eye pair is the live top target here and
-	 * c3d_set_top_wide swaps it later if the player turns 800px Mode on. */
+	 * the right target is only drawn to when stereo is active. Both start at scale
+	 * 1: the config is read after platform_init_video, so nothing here knows yet
+	 * whether the player wants 2x AA, and topWantsAA starts at the matching "off".
+	 * The first platform_update_top_screen of the first frame sees the difference
+	 * and rebuilds the pair at 480x400 if AA is on. Wide mode starts off too
+	 * (platform_init_video), so the eye pair is the live top target here and
+	 * c3d_set_top_mode swaps it later if the player turns 800px Mode on. */
 	{
-		if (!make_eye_targets()) {
+		if (!make_eye_targets(1)) {
 			return false;
 		}
 
@@ -486,7 +558,7 @@ void c3d_renderer_cleanup(void)
 	 * The two waits are not guarded alike, deliberately:
 	 * - C3D_FrameSync() waits for OUR command queue to drain. It needs nothing
 	 *   from the LCD and nothing from the HOME menu, so it runs unconditionally;
-	 *   c3d_set_top_wide already calls it, unguarded, on every mode switch.
+	 *   c3d_set_top_mode already calls it, unguarded, on every mode switch.
 	 * - gspWaitForVBlank() needs VBlank events, which stop being ours once the app
 	 *   is closing. c3d_release_level_cache (04_hud_screen.inc) records the
 	 *   measured incident: waiting for the GPU after HOME -> Close Software hung

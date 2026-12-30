@@ -53,8 +53,10 @@ bool render_init(render_info_t *info)
 
 			/* The top target(s) in force. Normally the eye pair; after a
 			 * render_mode_select that happened while wide mode was on, the single
-			 * 240x800 one (c3d_set_top_wide, 05_shader.inc). Clearing a null
-			 * target would be a crash, so this asks rather than assuming. */
+			 * wide one (c3d_set_top_mode, 05_shader.inc) — at either size, 240 or
+			 * 480 across depending on the AA setting, which is why this clears the
+			 * live target rather than a geometry it assumes. Clearing a null target
+			 * would be a crash, so this asks rather than assuming. */
 			C3D_RenderTargetClear(top_target(), C3D_CLEAR_ALL, 0x000000FF, 0xFFFFFF);
 			C3D_FrameDrawOn(top_target());
 
@@ -160,10 +162,13 @@ bool FSBeginScene(void)
 	g_scratch.scratchUsed = 0;
 	if (!g_frame.inFrame)
 	{
-		/* The frame opens on whichever top-screen target is live: the single
-		 * 240x800 one in 800px mode, the left eye otherwise. C3D_FrameDrawOn also
-		 * gives it the whole-target viewport — 240x800 or 240x400 — which is what
-		 * the wide viewport mapping in 08_viewport.inc expects to start from.
+		/* The frame opens on whichever top-screen target is live: the single wide
+		 * one in 800px mode, the left eye otherwise — 240 across, or 480 with 2x
+		 * antialiasing. C3D_FrameDrawOn gives it the whole-target viewport whatever
+		 * its size, which is what the wide and AA viewport mapping in 08_viewport.inc
+		 * expects to start from: the supersample is the same NDC spread over twice the
+		 * samples across, so nothing here has to know the scale to open the frame
+		 * correctly.
 		 *
 		 * Wide mode is mono by construction (platform_update_top_screen leaves
 		 * stereo_enabled false), so the stereo_frame gate above is already false

@@ -49,15 +49,22 @@ bool c3d_hud_begin_bottom(void);
 void c3d_hud_end_bottom(void);
 void c3d_clear_bottom_screen(void);
 
-/* The top screen's display mode and its render targets (issue #8). Called by
+/* The top screen's display mode, its antialiasing scale, and the render targets
+ * that go with both (issue #8 and the 2x AA option). Called by
  * platform_update_top_screen, never by the frame loop directly: the hardware
  * reads the display mode when a finished frame is swapped in, so it changes only
  * between frames, after the GPU queue has drained.
  *
- * c3d_set_top_wide(true) frees the two 400x240 eye targets and makes one
- * 240x800 target for the wide panel; c3d_set_top_wide(false) does the reverse.
- * It is idempotent — asking for the state already in force costs nothing — and
- * returns the wide state actually in force, so a switch the GPU refused (no VRAM
- * for the target) reports false and leaves the 400x240 pair in place rather than
- * a half-made wide configuration. */
-bool c3d_set_top_wide(bool wide);
+ * c3d_set_top_mode(true, aa) frees the eye pair and makes one 240x800 target for
+ * the wide panel; c3d_set_top_mode(false, aa) does the reverse. aa doubles the
+ * targets across the panel's 240-line axis — 480x400 per eye, 480x800 wide — and
+ * the display transfer averages each pair of samples into one panel pixel, which
+ * is what the PICA200 has instead of MSAA. It is a size, not a third mode: the
+ * wide state and the AA setting are settled in one rebuild.
+ *
+ * It is idempotent — asking for the mode and the AA setting already in force costs
+ * nothing — and returns the wide state actually in force. A size VRAM could not
+ * hold falls back to 1x for the same mode (logged, and not retried every frame);
+ * only a mode that cannot be fed at either size is refused, which leaves the
+ * 400x240 pair in place and reports false rather than a half-made configuration. */
+bool c3d_set_top_mode(bool wide, bool aa);

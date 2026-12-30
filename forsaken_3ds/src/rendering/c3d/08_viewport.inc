@@ -174,19 +174,36 @@ bool FSSetViewPort(render_viewport_t *view)
 	 * without stretching the geometry: the pixels are twice as tall as they are
 	 * wide, which is the trade the mode is.
 	 *
-	 * The check is against the live wide target, not just the mode flag: during
-	 * the bottom-screen HUD pass targetCurrent is the bottom target, and a null
-	 * targetCurrent would otherwise compare equal to a null targetWide. */
+	 * 2x antialiasing scales the OTHER axis, and it scales it on the target rather
+	 * than on the panel: the target is 480 columns across instead of 240, and the
+	 * display transfer averages each pair back down to one panel pixel. So the game
+	 * Y mapping (pica_x / pica_w, the short-axis pair) is multiplied by the live AA
+	 * scale, the long-edge mapping is not, and the projection still maps the logical
+	 * 400×240 to all of NDC — the same picture rasterized over twice the samples is
+	 * the antialiasing. A full-screen rect therefore becomes 480×400 (or 480×800
+	 * wide) instead of 240×400, and a sub-rect lands at twice its offset across with
+	 * twice its width across, which is the same physical rectangle at double sample
+	 * density.
+	 *
+	 * Both checks are against the live targets, not the mode flags: during the
+	 * bottom-screen HUD pass targetCurrent is the bottom target, where a null would
+	 * otherwise compare equal to a null targetWide, and the bottom is never
+	 * supersampled — its viewport stays 240×320 whatever AA is set to. */
 	const bool wide_vp = g_frame.wideActive && g_frame.targetCurrent == g_frame.targetWide;
 	const int long_edge  = wide_vp ? TOP_LONG_EDGE_WIDE : TOP_LONG_EDGE;
 	const int long_scale = wide_vp ? 2 : 1;
 
+	const bool top_vp = g_frame.targetCurrent == g_frame.targetLeft ||
+						g_frame.targetCurrent == g_frame.targetRight ||
+						g_frame.targetCurrent == g_frame.targetWide;
+	const int aa_scale = top_vp ? g_frame.topScale : 1;
+
 	int bottom = (int)render_info.ThisMode.h - (int)(view->Y + view->Height);
 	int gl_x = (int)view->X;
-	int pica_x = bottom < 0 ? 0 : bottom;
+	int pica_x = (bottom < 0 ? 0 : bottom) * aa_scale;
 	int pica_y = (long_edge - (int)view->Width * long_scale) - gl_x * long_scale;
 	if (pica_y < 0) pica_y = 0;
-	int pica_w = (int)view->Height;
+	int pica_w = (int)view->Height * aa_scale;
 	int pica_h = (int)view->Width * long_scale;
 
 	bool use_scissor = g_frame.next_view_use_scissor;
@@ -201,9 +218,10 @@ bool FSSetViewPort(render_viewport_t *view)
 		 * group shares the same projection — eliminates the per-group
 		 * magnified-projection flicker / cracks at portal boundaries
 		 * that PICA200 produced under the sub-rect-viewport path. */
-		/* Whole-target viewport; the scissor below is already in the scaled
-		 * portrait units, so it needs no separate wide case. */
-		C3D_SetViewport(0, 0, TOP_PICA_W, (u32)long_edge);
+		/* Whole-target viewport — 480 columns across when the top target is
+		 * supersampled — and the scissor below is already in the scaled portrait
+		 * units, so it needs no separate wide or AA case. */
+		C3D_SetViewport(0, 0, TOP_PICA_W * aa_scale, (u32)long_edge);
 		C3D_SetScissor(GPU_SCISSOR_NORMAL,
 					   (u32)pica_x, (u32)pica_y,
 					   (u32)(pica_x + pica_w), (u32)(pica_y + pica_h));
