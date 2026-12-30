@@ -77,6 +77,21 @@ float platform_get_3d_slider(void);		/* 0..1, 0 = mono */
  * uses the player's own style. */
 bool platform_wide_mode_supported(void);
 void platform_update_top_screen(bool force_classic);
+
+/* Issue #9 Old 2DS single-panel guard: true on the original wedge Old 2DS
+ * (CFG_MODEL_2DS), where the top and bottom screens are one rigid LCD panel with
+ * one shared backlight, and also true when the CFGU model query fails/is
+ * unknown (keep the display lit). False on clamshell 3DS units and the New 2DS
+ * XL, which have separate panels/backlights.
+ *
+ * AUDIT: no bottom-backlight-off / battery-saver / dim-bottom path exists in
+ * this tree today (the bottom screen is always drawn). Any future path MUST
+ * test this helper and MUST NOT call GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_BOTTOM)
+ * when it returns true — that would blank the entire display on an Old 2DS. When
+ * lighting is needed on such a console, use GSPLCD_PowerOnBacklight through the
+ * transient gspLcdInit()/gspLcdExit() idiom and log the intentional keep-lit
+ * reason distinctly. */
+bool platform_single_panel_backlight(void);
 void controls_3ds_remap_menu(void);		/* open the button-remap overlay */
 bool controls_3ds_menu_is_open(void);
 void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen) */

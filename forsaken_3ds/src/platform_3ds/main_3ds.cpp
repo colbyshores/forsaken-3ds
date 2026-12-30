@@ -109,8 +109,9 @@ extern "C" void __system_allocateHeaps(void)
 
 static bool _video_initialized = false;
 
-/* CFGU (the system-config service) is only here to answer one question: is this
- * a model that can drive the top panel at 800 columns (issue #8)? Tracked so
+/* CFGU (the system-config service) answers the model-gated 3DS guards:
+ * whether this console can drive the top panel at 800 columns (issue #8) and
+ * whether the bottom backlight shares the top LCD panel (issue #9). Tracked so
  * platform_shutdown only exits a service that actually started — cfguExit on an
  * uninitialised CFGU is not something to discover on a console. */
 static bool _cfgu_initialized = false;
@@ -386,6 +387,65 @@ float platform_get_3d_slider(void)
 	return v;
 }
 
+/* ---- System-model guards (issues #8 and #9) ----
+ *
+ * AUDIT (issue #9 — Old 2DS single-panel backlight): this tree has NO
+ * GSPLCD_PowerOffBacklight / GSPLCD_SCREEN_BOTTOM / gspLcd backlight-off path;
+ * the bottom screen is always actively drawn (gameplay HUD, automap, control
+ * remap overlay, chat, text editor), so the original wedge 2DS cannot be
+ * blanked by one today. Any future bottom-backlight-off, battery-saver or
+ * dim-bottom path MUST consult platform_single_panel_backlight() first and
+ * MUST NOT call GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_BOTTOM) when it is true.
+ * The original 2DS (CFG_MODEL_2DS) is one rigid LCD panel with one shared
+ * backlight: switching off the bottom backlight blanks the whole display while
+ * the game and audio keep running. An unidentified console (CFGU unavailable or
+ * query failed) is treated as single-panel so it stays lit. When lighting is
+ * needed, call GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTTOM) through the
+ * transient gspLcdInit()/gspLcdExit() one-command idiom. Log distinctly:
+ * "stays on (one LCD panel)" for CFG_MODEL_2DS, "stays on (model unknown)" when
+ * the query failed, and normal "can go dark" for clamshells; clamshell
+ * backlight off/on behavior is unchanged. */
+
+/* CFGU model query cached once: it cannot change while the game runs and the
+ * per-frame Visual Settings/guard callers must not hit the service every frame.
+ * Returns false when CFGU did not start or the query fails. */
+static bool platform_cached_system_model(u8 *model)
+{
+	static bool queried = false;
+	static bool valid = false;
+	static u8 cached = 0xFF;
+
+	if (!_cfgu_initialized)
+		return false;
+
+	if (!queried) {
+		queried = true;
+		u8 got = 0xFF;
+		if (R_SUCCEEDED(CFGU_GetSystemModel(&got))) {
+			cached = got;
+			valid = true;
+		}
+	}
+
+	if (!valid)
+		return false;
+	if (model)
+		*model = cached;
+	return true;
+}
+
+/* Issue #9 guard for any future bottom-backlight control: true on the original
+ * wedge Old 2DS (one LCD panel, one shared backlight) and when the model is
+ * unknown; false on clamshell 3DS units and the New 2DS XL, which have separate
+ * top/bottom backlights. No backlight path exists in this tree today. */
+bool platform_single_panel_backlight(void)
+{
+	u8 model = 0xFF;
+	if (!platform_cached_system_model(&model))
+		return true;	/* unknown: keep the display lit */
+	return model == CFG_MODEL_2DS;
+}
+
 /* ---- 800px (wide) top-screen mode (issue #8) ---- */
 
 /* The hardware answer, cached: the model cannot change while the game runs, and
@@ -395,7 +455,7 @@ float platform_get_3d_slider(void)
  * 2DS XL is explicitly fine, which is why the test is "not Old 2DS" rather than
  * a list. If CFGU did not start or the query fails, the answer is false: an
  * unidentified console is treated as one that cannot do it, the menu row is
- * grayed, and GetGamePrefs forces the option off. */
+ * hidden, and GetGamePrefs forces the option off. */
 bool platform_wide_mode_supported(void)
 {
 	static int cached = -1;	/* -1 unknown, 0 no, 1 yes */
@@ -403,14 +463,10 @@ bool platform_wide_mode_supported(void)
 	if (cached >= 0)
 		return cached == 1;
 
-	if (!_cfgu_initialized) {
+	u8 model = 0xFF;
+	if (!platform_cached_system_model(&model)) {
 		cached = 0;
-		return false;
-	}
-
-	u8 model = CFG_MODEL_2DS;
-	if (R_FAILED(CFGU_GetSystemModel(&model))) {
-		cached = 0;
+		DebugPrintf("platform_wide_mode_supported: model query failed -> no wide mode\n");
 		return false;
 	}
 
