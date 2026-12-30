@@ -83,6 +83,14 @@ struct render_info_t {
 	stereo_position_t     stereo_position;
 	float                 stereo_eye_sep;
 	float                 stereo_focal_dist;
+	/* Which stereoscopic style this frame renders: false = Deep (the shipped
+	   look), true = Classic (zero plane at half the focal distance, larger
+	   far disparity — see rendering/stereo_style.h). Zero-initialised, so the
+	   PC and the anaglyph modes keep Deep's maths, where stereo_adjust's
+	   effective focal is the configured one unchanged. The 3DS sets it from
+	   the player's setting every frame in MainGameRender, and forces it true
+	   for the front-end in DisplayTitle. */
+	bool                  stereo_classic;
 };
 
 /* The one render state (defined in main.cpp). */
@@ -370,6 +378,16 @@ struct VideoOptions {
 	float UV_Fix = 0.5F;				// texel inset mload applies to level UVs (UVFix: on the command line)
 	float WATER_CELLSIZE = 64.0F;		// world units between water surface vertices
 	bool g_stereo_invert = false;		// flips the per-eye parallax sign (Invert3D in the config)
+	/* 3DS only — the Visual Settings rows added for issue #6. The PC build
+	   compiles them and ignores them: nothing outside a __3DS__ block reads
+	   them, so a Linux config is unaffected.
+	   g_stereo_classic: false = Deep (glass at the ship, the shipped look),
+	   true = Classic. Persisted as StereoDeep, which stores the Deep choice,
+	   so a missing key defaults to Deep (StereoDeep default true).
+	   g_stereo_depth: 0 (flat) .. 10 (full, the shipped look). Persisted as
+	   StereoDepth. Both drive stereo_style_eye_sep()/stereo_style_focal(). */
+	bool g_stereo_classic = false;
+	int  g_stereo_depth = 10;
 };
 extern VideoOptions VideoOpts;
 

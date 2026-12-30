@@ -54,6 +54,7 @@
 #include "scripting/lua_games.h"
 #include "util/timer.h"
 #include "rendering/render.h"
+#include "rendering/stereo_style.h"
 #include "data/file.h"
 #include "game/oct2.h"
 #include "data/tload.h"
@@ -347,6 +348,7 @@ int MatureContent;
 int InGameMenuColour;
 
 void DrawColToggle( MENUITEM *Item);			// collisoin perspective - in game
+void Draw3DStyleSlider( MENUITEM *Item);		// 3D style (Deep/Classic) in the old in-game menu
 void SelectFlatMenuKey( MENUITEM *Item );
 void CheckKeysForChanges( void );
 void DrawFlatMenuKeyText( MENUITEM *Item );
@@ -1421,6 +1423,47 @@ bool SetStereoMode( SLIDER *slider )
 SLIDER StereoColorSlider = {0, 2, 1, 2, 2, 0.0F, 0.0F, 0, true, StereoColorSliderFunc, SetStereoColor, nullptr };
 SLIDER StereoModeSlider = {0, 2, 1, 2, 2, 0.0F, 0.0F, 0, true, StereoModeSliderFunc, SetStereoMode, nullptr };
 
+#ifdef __3DS__
+/* The two stereoscopic settings added for issue #6, both 3DS-only and both
+ * shown under 3DS Visual Settings (the flat front-end menu and the old
+ * in-game one). They decide how far apart the eyes are and where the screen
+ * surface sits; the arithmetic itself is in rendering/stereo_style.h so it can
+ * be tested without a console.
+ *
+ * StereoStyleSlider is the style: value 1 = Deep (the shipped look, glass at
+ * the ship), value 0 = Classic (glass at half the focal distance, more of
+ * everything popping out). It stores the Deep choice the way the config key
+ * StereoDeep does, so the default value 1 is Deep.
+ *
+ * StereoDepthSlider is the depth, 0 (flat) to 10 (full, the shipped look).
+ * Depth scales the eye separation only, so the screen surface does not move.
+ *
+ * Both write VideoOpts straight away, so the picture changes as the slider is
+ * moved, and SetGamePrefs persists them when the menu is left. */
+const char *StereoStyleSliderFunc( SLIDER *slider )
+{
+	return stereo_style_name( slider->value == 0 );
+}
+
+bool SetStereoStyle( SLIDER *slider )
+{
+	VideoOpts.g_stereo_classic = ( slider->value == 0 );
+	return true;
+}
+
+bool SetStereoDepth( SLIDER *slider )
+{
+	VideoOpts.g_stereo_depth = stereo_depth_clamp( slider->value );
+	/* Keep the slider itself inside the range it claims, in case a config value
+	 * arrived out of bounds. */
+	slider->value = VideoOpts.g_stereo_depth;
+	return true;
+}
+
+SLIDER StereoStyleSlider = {0, 1, 1, 1, 1, 0.0F, 0.0F, 0, true, StereoStyleSliderFunc, SetStereoStyle, nullptr };
+SLIDER StereoDepthSlider = {0, 10, 1, 10, 10, 0.0F, 0.0F, 0, true, nullptr, SetStereoDepth, nullptr };
+#endif
+
 MENU	MENU_NEW_VisualsStereo = {
 	(u_int8_t*)"Stereo", nullptr, nullptr, nullptr, 0,
 	{
@@ -1468,7 +1511,9 @@ MENU	MENU_NEW_3DS_Visuals = {
 		{ 20,  40, 150,  40, 0, (u_int8_t*)"Object shine",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_object_shine,      nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
 		{ 20,  56, 150,  56, 0, (u_int8_t*)"Wall detail",			FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_wall_detail,       nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
 		{ 20,  72, 150,  72, 0, (u_int8_t*)"Invert 3D depth",		FONT_Small, TEXTFLAG_CentreY, &VideoOpts.g_stereo_invert,     nullptr, SelectFlatMenuToggle, DrawFlatMenuToggle, nullptr, 0 },
-		{ 20,  88, 100,  88, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
+		{ 20,  88, 150,  88, SLIDER_User, (u_int8_t*)"3D style",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoStyleSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
+		{ 20, 104, 150, 104, SLIDER_Value, (u_int8_t*)"3D depth",	FONT_Small, TEXTFLAG_AutoSelect | TEXTFLAG_CentreY, &StereoDepthSlider, nullptr, SelectSlider, DrawFlatMenuSlider, nullptr, 0 },
+		{ 20, 132, 100, 132, 0, (u_int8_t*)"back",					FONT_Small, TEXTFLAG_CentreY, nullptr, nullptr, MenuItemBack, DrawFlatMenuItem, nullptr, 0 },
 		{ -1, -1, 0, 0, 0, (u_int8_t*)"", 0, 0,  nullptr, nullptr, nullptr, nullptr, nullptr, 0 }
 	}
 };
@@ -2414,6 +2459,8 @@ MENU	MENU_3DS_Visuals = {
 		{ 200, 128 + ( 0*16 ), 0, 0, 0, (u_int8_t*)"Object shine",      0, 0, &VideoOpts.g_object_shine,      nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 1*16 ), 0, 0, 0, (u_int8_t*)"Wall detail",       0, 0, &VideoOpts.g_wall_detail,       nullptr, SelectToggle, DrawToggle, nullptr, 0 },
 		{ 200, 128 + ( 2*16 ), 0, 0, 0, (u_int8_t*)"Invert 3D depth",   0, 0, &VideoOpts.g_stereo_invert,     nullptr, SelectToggle, DrawToggle, nullptr, 0 },
+		{ 200, 128 + ( 3*16 ), 0, 0, SLIDER_User, (u_int8_t*)"3D style", 0, 0, &StereoStyleSlider, nullptr, SelectSlider, Draw3DStyleSlider, nullptr, 0 },
+		{ 200, 128 + ( 4*16 ), 0, 0, SLIDER_Value, (u_int8_t*)"3D depth", 0, 0, &StereoDepthSlider, nullptr, SelectSlider, DrawSlider, nullptr, 0 },
 		{ -1 , -1, 0, 0, 0, (u_int8_t*)"" , 0, 0, nullptr, nullptr , nullptr , nullptr, nullptr, 0 }
 	}
 };
@@ -4690,19 +4737,35 @@ bool DisplayTitle(void)
 
 #ifdef __3DS__
 	{
+		/* The front-end — the crate title, the disc menu and every flat menu
+		 * drawn here — is ALWAYS Classic, whatever the player picked for the
+		 * game. The title cameras are staged for a flat screen: the crate and
+		 * the holos sit far nearer than a bike ever gets, and Deep's zero plane
+		 * would leave them behind the screen surface. Gameplay (MainGameRender
+		 * in oct2.cpp) uses the player's own style instead.
+		 *
+		 * The depth is the player's: it is a comfort setting about how much
+		 * stereo there is at all, and someone who runs with depth 2 to avoid
+		 * eye strain should not get the full effect on a menu they cannot
+		 * opt out of. Depth 0 or the 3D slider down means one mono pass.
+		 *
+		 * Set before the render below: the SetFOV calls earlier in this
+		 * function only touch ST_CENTER, so nothing has read the style yet. */
 		float _slider = platform_get_3d_slider();
-		if (_slider > 0.0f)
+		render_info.stereo_classic = true;
+		if (_slider > 0.0f && VideoOpts.g_stereo_depth > 0)
 		{
 			render_info.stereo_enabled = true;
 			gfxSet3D(true);
 			render_info.stereo_mode = STEREO_MODE_3DS;
-			/* See oct2.cpp slider drive. */
-			render_info.stereo_eye_sep = _slider * 30.0f;
+			render_info.stereo_eye_sep = stereo_style_eye_sep( _slider, VideoOpts.g_stereo_depth, true );
 		}
 		else
 		{
 			gfxSet3D(false);
 			render_info.stereo_enabled = false;
+			/* See oct2.cpp: stereo_eye_sep keeps its previous value while mono,
+			 * so nothing that divides by it can see a zero. */
 		}
 	}
 #endif
@@ -6215,6 +6278,33 @@ void DrawToggle( MENUITEM *Item )
 			Print4x5Text( LT_ToggleOff/*" OFF"*/, -1 , y , 1 );
 		}
 	}
+}
+
+/*===================================================================
+	Procedure	:		Draw the 3D style slider in the old in-game menu.
+				DrawSlider would print the raw 0/1, which says
+				nothing; the row needs the words, so it borrows
+				DrawToggle's label/value layout and prints the
+				style name where ON/OFF would go.
+	Input		:		MENUITEM * Item...
+	Output		:		Nothing
+===================================================================*/
+void Draw3DStyleSlider( MENUITEM *Item )
+{
+	int	x;
+	int	y;
+	SLIDER *s;
+
+	x = (int) ( ( Item->x >> 1 ) * ModeScaleX );
+	y = (int) ( ( Item->y >> 1 ) * ModeScaleY );
+
+	Print4x5Text( (char*)Item->StrPnt , x , y , InGameMenuColour );
+
+	s = (SLIDER *)(Item->Variable);
+	if ( s && s->value == 0 )
+		Print4x5Text( " CLASSIC", -1 , y , 1 );
+	else
+		Print4x5Text( " DEEP", -1 , y , 1 );
 }
 
 /*===================================================================
@@ -8551,6 +8641,22 @@ void GetGamePrefs( void )
 	VideoOpts.g_object_shine      = config_get_bool( "ObjectShine",     true );
 	VideoOpts.g_wall_detail       = config_get_bool( "WallDetail",      true );
 	VideoOpts.g_stereo_invert     = config_get_bool( "Invert3D",        false );
+	/* The 3D style and depth (issue #6). StereoDeep stores the Deep choice, so
+	 * a config written before this existed, or one with the keys missing, gets
+	 * Deep at full depth — the picture the player already had. The values are
+	 * clamped on the way in because the file is editable on the SD card, and
+	 * both sliders are re-seeded from them so the menu shows what the game
+	 * will actually use rather than what the last session left in the struct. */
+	{
+		bool stereo_deep = config_get_bool( "StereoDeep", STEREO_DEEP_DEFAULT );
+		int stereo_depth = stereo_depth_clamp( config_get_int( "StereoDepth", STEREO_DEPTH_DEFAULT ) );
+		VideoOpts.g_stereo_classic = !stereo_deep;
+		VideoOpts.g_stereo_depth   = stereo_depth;
+		StereoStyleSlider.value = stereo_deep ? 1 : 0;
+		StereoStyleSlider.oldvalue = StereoStyleSlider.value;
+		StereoDepthSlider.value = stereo_depth;
+		StereoDepthSlider.oldvalue = stereo_depth;
+	}
 #endif
 
 	// Stereo options
@@ -8683,6 +8789,16 @@ void SetGamePrefs( void )
 	config_set_bool( "ObjectShine",     VideoOpts.g_object_shine );
 	config_set_bool( "WallDetail",      VideoOpts.g_wall_detail );
 	config_set_bool( "Invert3D",        VideoOpts.g_stereo_invert );
+	/* Sync from the sliders before writing: the menu rows drive the sliders and
+	 * the sliders drive VideoOpts, and a menu can be left with B rather than
+	 * through a slider commit. StereoDepth is written clamped so a bad value
+	 * that was loaded is corrected on the next save. The existing StereoEyeSep /
+	 * StereoFocalDist lines are untouched — StereoFocalDist stays the base
+	 * focal distance the styles scale, never a style's effective value. */
+	VideoOpts.g_stereo_classic = ( StereoStyleSlider.value == 0 );
+	VideoOpts.g_stereo_depth   = stereo_depth_clamp( StereoDepthSlider.value );
+	config_set_bool( "StereoDeep",        !VideoOpts.g_stereo_classic );
+	config_set_int(  "StereoDepth",       VideoOpts.g_stereo_depth );
 #endif
 
 	config_save();

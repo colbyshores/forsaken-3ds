@@ -974,6 +974,11 @@ void Visibility::find_visible( CAMERA *cam, MLOADHEADER *Mloadheader )
 #ifdef __3DS__
 			if (!render_info.stereo_enabled)
 #endif
+				/* Left on the configured focal, not the style's effective one:
+				 * this is the sub-camera (missile chase, rear view) path of a
+				 * mono pass. On 3DS the guard above skips it whenever stereo is
+				 * on, and the PC never sets stereo_classic, so the effective
+				 * focal would be the base here anyway. */
 				switch( render_info.stereo_position )
 				{
 				case ST_LEFT:

@@ -33,6 +33,7 @@
 #include "ui/title.h"
 #include "ui/update.h"
 #include "rendering/screenpolys.h"
+#include "rendering/stereo_style.h"
 #include "input/controls.h"
 #include "net/net.h"
 #include "game/triggers.h"
@@ -352,7 +353,14 @@ void stereo_adjust( RENDERMATRIX *m )
 	float left, right, offset;
 
 	if( render_info.stereo_position != ST_CENTER )
-		offset = 0.5f * render_info.stereo_eye_sep / render_info.stereo_focal_dist;
+		/* The style's effective focal, not the configured one: Classic puts its
+		 * zero plane at half the base focal distance (rendering/stereo_style.h).
+		 * stereo_classic is false everywhere it is not deliberately set — the PC
+		 * build, the anaglyph modes, the pre-stereo paths — and the effective
+		 * focal is then the base unchanged, so those paths compute exactly what
+		 * they did before. The base in render_info.stereo_focal_dist is left
+		 * alone because SetGamePrefs writes that field back to the config. */
+		offset = 0.5f * render_info.stereo_eye_sep / stereo_style_focal( render_info.stereo_focal_dist, render_info.stereo_classic );
 	else
 		return;
 
@@ -3857,22 +3865,39 @@ bool MainGameRender(void)
 		CurrentCamera.UseLowestLOD = false;
 
 #ifdef __3DS__
-		/* [3DS] Drive stereo from the 3D slider. */
+		/* [3DS] Drive stereo from the 3D slider, the player's 3D style and the
+		 * player's 3D depth (3DS Visual Settings, persisted as StereoDeep and
+		 * StereoDepth). Gameplay always uses what the player chose; only the
+		 * front-end overrides the style, and it always shows Classic (see
+		 * DisplayTitle in ui/title.cpp).
+		 *
+		 * Set before anything can read it: SetFOV ran earlier in this frame's
+		 * camera update and the next stereo_adjust is inside the eye passes
+		 * below, so the style is in place for both eyes' projections.
+		 *
+		 * Depth 0 means flat: render one mono pass rather than stereo with a
+		 * zero separation, which would still cost the second eye pass. */
 		{
 
 			float slider = platform_get_3d_slider();
-			if (slider > 0.0f)
+			render_info.stereo_classic = VideoOpts.g_stereo_classic;
+			if (slider > 0.0f && VideoOpts.g_stereo_depth > 0)
 			{
 				render_info.stereo_enabled = true;
 				gfxSet3D(true);
 				render_info.stereo_mode = STEREO_MODE_3DS;
-				/* Slider maps 0..30 eye-sep units, as in May 2026. */
-				render_info.stereo_eye_sep = slider * 30.0f;
+				render_info.stereo_eye_sep = stereo_style_eye_sep( slider, VideoOpts.g_stereo_depth, render_info.stereo_classic );
 			}
 			else
 			{
 				gfxSet3D(false);
 				render_info.stereo_enabled = false;
+				/* stereo_eye_sep deliberately keeps its previous value when the
+				 * picture is mono. world/visi.cpp divides by it on the mono
+				 * sub-camera path (guarded by stereo_position, which is back to
+				 * ST_CENTER outside a stereo pass); leaving a zero there would
+				 * turn that into a division by zero for a future caller that
+				 * does not hold that guard. */
 			}
 		}
 #endif

@@ -10,7 +10,12 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
 
 - **Native citro3d renderer** written for the 3DS GPU, with no OpenGL layer
   in between.
-- **Hardware stereoscopic 3D**, with depth set by the 3D slider.
+- **Hardware stereoscopic 3D**, with depth set by the 3D slider. Under
+  Pause → Options → 3DS Visual Settings (and the same menu on the front-end)
+  you can pick a **3D style** — **Deep** (the shipped look) or **Classic**,
+  which brings more of the world out in front of the screen — and a **3D
+  depth** from 0 (flat) to 10 (full, the default). The front-end always
+  draws in Classic; gameplay uses whatever you picked.
 - **HD textures** from the 4K community pack, compressed to ETC1 with
   Gaussian mipmaps: 512×512 on New 3DS (and Old 3DS with HIMEM), 256×256 on
   a standard Old 3DS install.
@@ -25,7 +30,7 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
 - **One CIA for every 3DS**: it detects the console's memory at start-up and
   picks the matching heap and texture set.
 - **Remappable controls** (Pause → 3DS Controls), saved on the SD card.
-- **Gyroscopic aiming** (New 3DS): turn the console to aim. Off by
+- **Gyroscopic aiming** (3DS): turn the console to aim. Off by
   default; enable **Gyro Aiming** and set **Gyro Speed** (1–10) in the
   same 3DS Controls menu. The gyroscope stays off while the option is
   off, and never steers a menu.
