@@ -12,6 +12,7 @@
 
 #include "platform_3ds/controls_3ds.h"
 #include "input/input.h"
+#include "input/gyro_aim.h"		/* Gyro Speed's range and default */
 #include "ui/title.h"
 #include "rendering/text.h"
 #include "data/config.h"
@@ -27,6 +28,8 @@ constexpr char KEY_PREFIX[] = "Ctl3ds_";
 constexpr char KEY_SAVED[]  = "Ctl3dsSaved";			/* set once the bindings are in the settings */
 constexpr char KEY_SWAP[]   = "Ctl3dsSwapSticks";
 constexpr char KEY_INVERT[] = "Ctl3dsInvertLookPitch";	/* "0" or "1"; absent = the pilot's own flag */
+constexpr char KEY_GYRO_AIM[]   = "Ctl3dsGyroAim";		/* "0" or "1"; gyro aiming on/off */
+constexpr char KEY_GYRO_SPEED[] = "Ctl3dsGyroSpeed";		/* 1..10; how hard a turn of the console pushes the look axes */
 
 namespace {
 
@@ -123,7 +126,7 @@ class ButtonMap {
 	void bind(int action, u32 mask) { controls.button[action] = mask; }
 	const controls_3ds_t &get() const { return controls; }
 	void set(const controls_3ds_t &c) { controls = c; }
-	controls_3ds_t &edit() { return controls; }   /* stick/sensitivity rows */
+	controls_3ds_t &edit() { return controls; }   /* stick, gyro and sensitivity rows */
 
 	private:
 	void apply_defaults(bool is_n3ds);
@@ -169,6 +172,10 @@ void ButtonMap::apply_defaults(bool is_n3ds)
 
 	/* Sticks are not swapped by default: C-stick moves, circle pad looks. */
 	controls.swap_sticks = 0;
+	/* Gyro aiming is off until asked for: it needs the console in the hands,
+	 * and the sensors stay off until it is. Speed 5 is the middle of the row. */
+	controls.gyro_aim = 0;
+	controls.gyro_speed = GYRO_DEFAULT_GYRO_SPEED;
 	/* Reset to Default shows Invert Look Pitch Off; init() replaces this
 	 * with Legacy until the file makes a choice. */
 	controls.invert_look_pitch = LookPitchInvert::Off;
@@ -204,6 +211,8 @@ void ButtonMap::parse_line(char *line)
 	if      (strcasecmp(key, "swap_sticks") == 0) controls.swap_sticks = atoi(val) ? 1 : 0;
 	/* A malformed value leaves the earlier choice (else Legacy) in place. */
 	else if (strcasecmp(key, "invert_look_pitch") == 0) look_pitch_parse(val, &controls.invert_look_pitch);
+	else if (strcasecmp(key, "gyro_aim") == 0) controls.gyro_aim = atoi(val) ? 1 : 0;
+	else if (strcasecmp(key, "gyro_speed") == 0) controls.gyro_speed = gyro_speed_clamp(atoi(val));
 }
 
 void ButtonMap::action_key(int action, char *key, size_t n)
@@ -226,6 +235,11 @@ void ButtonMap::load_settings()
 	config_get_strncpy(val, sizeof(val), KEY_INVERT, "");
 	/* A malformed value leaves Legacy in place. */
 	if (val[0]) look_pitch_parse(val, &controls.invert_look_pitch);
+	/* read as int: a damaged "0" must not become true (Lua booleans are truthy). */
+	controls.gyro_aim = config_get_int(KEY_GYRO_AIM, 0) ? 1 : 0;
+	/* Clamped on the way in, so a damaged value cannot put the poll and the
+	 * row out of step (gyro_speed_clamp also maps a missing key's default). */
+	controls.gyro_speed = gyro_speed_clamp(config_get_int(KEY_GYRO_SPEED, GYRO_DEFAULT_GYRO_SPEED));
 }
 
 void ButtonMap::init(bool is_n3ds)
@@ -273,6 +287,8 @@ bool ButtonMap::save() const
 	config_get_strncpy(was_invert, sizeof(was_invert), KEY_INVERT, "");
 	const bool was_saved = config_get_int(KEY_SAVED, 0) == 1;
 	const int was_swap = config_get_int(KEY_SWAP, 0);
+	const bool was_gyro_aim = config_get_int(KEY_GYRO_AIM, 0) != 0;
+	const int was_gyro_speed = config_get_int(KEY_GYRO_SPEED, GYRO_DEFAULT_GYRO_SPEED);
 
 	for (int i = 0; i < CTRL_NUM_ACTIONS; i++) {
 		action_key(i, key, sizeof(key));
@@ -280,6 +296,8 @@ bool ButtonMap::save() const
 		config_set_str(key, button_name(controls.button[i]));
 	}
 	config_set_bool(KEY_SWAP, controls.swap_sticks != 0);
+	config_set_bool(KEY_GYRO_AIM, controls.gyro_aim != 0);
+	config_set_int(KEY_GYRO_SPEED, gyro_speed_clamp(controls.gyro_speed));
 	/* Only a choice the player made: Legacy stays unwritten, so the look
 	 * pitch keeps following the pilot's flag. */
 	if (controls.invert_look_pitch != LookPitchInvert::Legacy) {
@@ -295,6 +313,8 @@ bool ButtonMap::save() const
 			config_set_str(key, was_button[i]);
 		}
 		config_set_bool(KEY_SWAP, was_swap != 0);
+		config_set_bool(KEY_GYRO_AIM, was_gyro_aim);
+		config_set_int(KEY_GYRO_SPEED, was_gyro_speed);
 		if (controls.invert_look_pitch != LookPitchInvert::Legacy)
 			config_set_str(KEY_INVERT, was_invert);
 		config_set_bool(KEY_SAVED, was_saved);
@@ -324,15 +344,19 @@ ButtonMap g_buttons;
  * ROW_AIM_ASSIST adjusts Config.aim_assist_strength (0.00..1.00, 0.05
  * steps); Save & Exit persists it via write_config. ROW_SWAP toggles Swap
  * Sticks (circle pad <-> C-stick roles). ROW_INVERT_PITCH toggles Invert
- * Look Pitch (LEFT = Off, RIGHT = On). The stick rows persist to the
- * main settings. */
+ * Look Pitch (LEFT = Off, RIGHT = On). ROW_GYRO_AIM toggles Gyro Aiming
+ * (LEFT = Off, RIGHT = On; A toggles) and ROW_GYRO_SPEED steps Gyro Speed
+ * 1..10 (clamped at both ends, shown as < 5>). The stick and gyro rows
+ * persist to the main settings. */
 constexpr int ROW_AIM_ASSIST   = CTRL_NUM_ACTIONS + 0;
 constexpr int ROW_SWAP         = CTRL_NUM_ACTIONS + 1;
 constexpr int ROW_INVERT_PITCH = CTRL_NUM_ACTIONS + 2;
-constexpr int ROW_RESET        = CTRL_NUM_ACTIONS + 3;
-constexpr int ROW_SAVE         = CTRL_NUM_ACTIONS + 4;
-constexpr int ROW_CANCEL       = CTRL_NUM_ACTIONS + 5;
-constexpr int MENU_ROWS        = CTRL_NUM_ACTIONS + 6;
+constexpr int ROW_GYRO_AIM     = CTRL_NUM_ACTIONS + 3;
+constexpr int ROW_GYRO_SPEED   = CTRL_NUM_ACTIONS + 4;
+constexpr int ROW_RESET        = CTRL_NUM_ACTIONS + 5;
+constexpr int ROW_SAVE         = CTRL_NUM_ACTIONS + 6;
+constexpr int ROW_CANCEL       = CTRL_NUM_ACTIONS + 7;
+constexpr int MENU_ROWS        = CTRL_NUM_ACTIONS + 8;
 
 /* The aim-assist row reads/writes the USERCONFIG value the engine uses at
  * runtime; write_config persists it to the main config file
@@ -369,8 +393,8 @@ bool look_pitch_shown_inverted(const controls_3ds_t &c)
 }
 
 /* The rebind menu's state (one instance, g_menu). open() snapshots the
- * bindings, the stick options and aim assist so Cancel / B can restore
- * them. */
+ * bindings, the stick and gyro options and aim assist so Cancel / B can
+ * restore them (the gyro fields ride along in the controls_3ds_t copy). */
 class RemapMenu {
 	public:
 	void open();
@@ -418,6 +442,12 @@ void format_row(int row, char *buf, size_t n)
 	case ROW_INVERT_PITCH:
 		snprintf(buf, n, "%-*s %s", LABEL_W, "Invert Look Pitch", on_off(look_pitch_shown_inverted(c)));
 		break;
+	case ROW_GYRO_AIM:
+		snprintf(buf, n, "%-*s %s", LABEL_W, "Gyro Aiming", on_off(c.gyro_aim));
+		break;
+	case ROW_GYRO_SPEED:
+		snprintf(buf, n, "%-*s <%2d>", LABEL_W, "Gyro Speed", gyro_speed_clamp(c.gyro_speed));
+		break;
 	case ROW_RESET:  snprintf(buf, n, "[RESET TO DEFAULT]"); break;
 	case ROW_SAVE:   snprintf(buf, n, "[SAVE & EXIT]");       break;
 	case ROW_CANCEL: snprintf(buf, n, "[CANCEL]");            break;
@@ -434,6 +464,14 @@ void adjust_row(int row, int dir)
 	case ROW_SWAP:        c.swap_sticks = dir > 0 ? 1 : 0; break;
 	case ROW_INVERT_PITCH:
 		c.invert_look_pitch = dir > 0 ? LookPitchInvert::On : LookPitchInvert::Off;
+		break;
+	case ROW_GYRO_AIM:
+		c.gyro_aim = dir > 0 ? 1 : 0;
+		break;
+	case ROW_GYRO_SPEED:
+		/* clamped, not wrapped: the ends are the ends, and the row shows the
+		 * number it means (the Aim Assist row clamps the same way) */
+		c.gyro_speed = gyro_speed_clamp(gyro_speed_clamp(c.gyro_speed) + dir);
 		break;
 	default: break;   /* action rows and the reset/save/cancel rows */
 	}
@@ -519,6 +557,8 @@ bool RemapMenu::handle_input(u32 kDown)
 			 * from Legacy, where it shows the pilot's own flag). */
 			controls_3ds_t &c = g_buttons.edit();
 			c.invert_look_pitch = look_pitch_toggled(c.invert_look_pitch, look_pitch_legacy_inverted());
+		} else if (selected == ROW_GYRO_AIM) {
+			g_buttons.edit().gyro_aim ^= 1;
 		} else if (selected == ROW_RESET) {
 			/* Restore platform defaults; stay in the menu so the
 			 * change is visible. Persists only on Save & Exit. */
@@ -528,7 +568,7 @@ bool RemapMenu::handle_input(u32 kDown)
 		} else if (selected == ROW_CANCEL) {
 			cancel_and_close();
 		}
-		/* A on the Aim Assist value row is a no-op — use LEFT/RIGHT. */
+		/* A on a value row (Aim Assist, Gyro Speed) is a no-op — use LEFT/RIGHT. */
 	} else if (kDown & KEY_START) {
 		save_and_close();
 	} else if (kDown & KEY_B) {
@@ -588,6 +628,8 @@ u32 controls_3ds_button(controls_action_t action)
 }
 
 int controls_3ds_swap_sticks(void)     { return g_buttons.get().swap_sticks; }
+int controls_3ds_gyro_aim(void)        { return g_buttons.get().gyro_aim; }
+int controls_3ds_gyro_speed(void)      { return gyro_speed_clamp(g_buttons.get().gyro_speed); }
 LookPitchInvert controls_3ds_look_pitch_invert(void) { return g_buttons.get().invert_look_pitch; }
 
 bool controls_3ds_menu_is_open(void) { return g_menu.is_open(); }

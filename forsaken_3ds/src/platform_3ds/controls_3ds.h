@@ -15,6 +15,12 @@
  * stick's up/down, applied by ReadJoystickInput, input/look_pitch.h); the
  * stick->axis routing itself is fixed (C-stick = movement, circle pad =
  * look) in input_3ds.cpp.
+ *
+ * Two more options live in the same overlay and the same settings: Gyro
+ * Aiming (the console's gyroscope turns the view, so the player aims by
+ * turning the console) and Gyro Speed (1..10, how hard a turn of the console
+ * pushes the look axes). The sensors and the math are input_3ds.cpp and
+ * input/gyro_aim.h; this file only owns the two values and their rows.
  */
 
 #include "util/platform.h"
@@ -65,6 +71,13 @@ struct controls_3ds_t {
 	 * and the C-stick looks). */
 	int swap_sticks;         /* 1 = circle pad and C-stick exchange roles */
 
+	/* Gyro aiming (settings Ctl3dsGyroAim, "0" or "1") and its speed
+	 * (Ctl3dsGyroSpeed, 1..10, default 5). Gyro aiming turns the look axes
+	 * from the console's own turn (input/gyro_aim.h, fed by input_3ds.cpp);
+	 * the sensors are only enabled while gyro_aim is on. */
+	int gyro_aim;            /* 1 = the console's gyroscope steers the view */
+	int gyro_speed;          /* 1..10: how hard a turn of the console pushes the look axes */
+
 	/* Invert Look Pitch (setting Ctl3dsInvertLookPitch, "0" or "1"). Legacy means
 	 * neither the file nor the overlay has made a choice: the look pitch
 	 * follows the pilot's joystick Y-axis inverted flag, as it did before
@@ -91,6 +104,11 @@ u32  controls_3ds_button(controls_action_t action);
 
 /* Stick option getter for the input poll. */
 int  controls_3ds_swap_sticks(void);
+
+/* Gyro aiming getters for the input poll: whether the console's gyroscope
+ * steers the view, and the overlay's 1..10 speed behind that. */
+int  controls_3ds_gyro_aim(void);
+int  controls_3ds_gyro_speed(void);
 
 /* Modal bottom-screen rebind menu. Takes over the bottom screen
  * with consoleInit, runs a navigation loop (D-pad to select action,

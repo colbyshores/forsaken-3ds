@@ -18,7 +18,7 @@ PLAT3DS := ../forsaken_3ds/src
 INCLUDE := -I$(CORE) $(shell pkg-config --cflags sdl2)
 CXXFLAGS := -g -Wall -Wextra $(INCLUDE) -std=gnu++17 -fno-exceptions -fno-rtti
 
-all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_enemytxt test_enemytxt_original test_sound_cache test_triggers test_triggers_remaster test_defend test_updater_policy test_pause test_userfiles test_config_lua test_lua_config test_save_check
+all: test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_gyro_aim test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_enemytxt test_enemytxt_original test_sound_cache test_triggers test_triggers_remaster test_defend test_updater_policy test_pause test_userfiles test_config_lua test_lua_config test_save_check
 
 # test_nodeflags and test_nodeathclamp link a whole engine file (node.cpp,
 # enemies.cpp + compobjects.cpp) for one or two functions that need nothing
@@ -72,6 +72,13 @@ test_clipmath: test_clipmath.cpp $(CORE)/world/clipmath.h
 test_look_pitch: test_look_pitch.cpp $(CORE)/input/look_pitch.h
 	$(CXX) $(CXXFLAGS) -o $@ test_look_pitch.cpp
 	./test_look_pitch
+
+# The 3DS gyro aiming math (input/gyro_aim.h): rest learning, the noise floor,
+# the accelerometer's gravity projection, the measured axis signs and the Gyro
+# Speed -> engine axis scale.
+test_gyro_aim: test_gyro_aim.cpp $(CORE)/input/gyro_aim.h
+	$(CXX) $(CXXFLAGS) -o $@ test_gyro_aim.cpp -lm
+	./test_gyro_aim
 
 # The 3DS text editor's draft and key layout (pure code, no libctru) and the
 # core's text-entry session predicate.
@@ -222,8 +229,8 @@ test_lua_config: test_lua_config.cpp $(CORE)/scripting/lua_config.cpp
 	./test_lua_config
 
 clean:
-	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_defend test_pause test_userfiles test_config_lua test_lua_config test_save_check
+	rm -f test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_gyro_aim test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_defend test_pause test_userfiles test_config_lua test_lua_config test_save_check
 	rm -f net_wire_manifest net_wire_manifest.host.txt net_wire_manifest.arm.txt net_wire_values.arm.o net_wire_values.arm.bin
 	rm -rf amap_fixtures
 
-.PHONY: test_updater_policy all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_defend test_pause test_userfiles test_config_lua test_lua_config test_save_check
+.PHONY: test_updater_policy all clean test_secwalk test_checkhitenemy test_stereomemo test_modules test_quat test_sphere test_new3d test_sincos test_clipmath test_look_pitch test_gyro_aim test_text_entry test_net_wire test_net_transport test_net_check test_score_snapshot test_automap_gen test_amap_format test_nodeflags test_nodeathclamp test_sound_cache test_triggers test_triggers_remaster test_defend test_pause test_userfiles test_config_lua test_lua_config test_save_check

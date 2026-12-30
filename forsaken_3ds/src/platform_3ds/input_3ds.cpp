@@ -25,6 +25,16 @@
  * Old 3DS SELECT is held for nitro). old_input / new_input are swapped by
  * ReadInput, not here. The touch screen goes to the bottom-screen map
  * (automap_handle_touch), which takes nothing else.
+ *
+ * Gyro aiming (the Gyro Aiming / Gyro Speed settings) turns the look axes from
+ * the console's own turn: gyro_update() runs once per poll, owns the gyroscope
+ * and accelerometer (enabled only while the option is on, so they stay off for
+ * battery otherwise), learns the console's rest reading and turns the turn rate
+ * into a look-axis contribution (input/gyro_aim.h) that the stick block adds to
+ * the look stick. A menu (title/pause) or the overlays own the view and must not
+ * steer, so the gyro axis is zeroed while one is up (the rest reading still
+ * learns so it is warm on close). See gyro_update for the sensor lifecycle and
+ * axis signs.
  */
 
 #ifdef __3DS__
@@ -34,6 +44,7 @@
 #include "game/main.h"
 #include "ui/title.h"
 #include "input/input.h"
+#include "input/gyro_aim.h"		/* the 3DS gyroscope -> look axes (see gyro_update) */
 #include "util/util.h"
 #include "platform_3ds/controls_3ds.h"
 #include "platform_3ds/keyboard_3ds.h"
@@ -62,6 +73,9 @@ class HidPoller {
 
 	private:
 	void suppress_all();
+	/* Gyro aiming: sensor lifecycle, rest learning and this poll's look-axis
+	 * contribution. Called once per poll before the overlays can early-return. */
+	void gyro_update();
 
 	bool s_is_n3ds = false;
 	bool s_n3ds_checked = false;
@@ -70,6 +84,25 @@ class HidPoller {
 	 * cancelled, or a fire button held while typing, does not act on the
 	 * match. */
 	u32 release_mask = 0;
+
+	/* Gyro aiming (settings Gyro Aiming / Gyro Speed, input/gyro_aim.h).
+	 * gyro_state learns the console's rest reading; gyro_inv_coeff is the
+	 * reciprocal of the raw->dps coefficient (0 until read — the coefficient is
+	 * raw units per degree a second, measured ~14.375, so rate_dps = raw *
+	 * gyro_inv_coeff). gyro_sensor is the lifecycle: 0 off/not enabled, 1 on,
+	 * -1 this console has none (stays -1 until the option is turned off).
+	 * gyro_accel_on tracks whether the accelerometer came up with the gyro (a
+	 * bonus for the gravity projection; gyro_aim_rates still aims without it).
+	 * gyro_tick is the last poll's system tick. gyro_yaw_axis / gyro_pitch_axis
+	 * are this poll's look-axis contribution, added to the look stick in poll()
+	 * and zeroed while a menu owns the view. */
+	GyroAimState gyro_state;
+	float gyro_inv_coeff = 0.0F;
+	int gyro_sensor = 0;
+	bool gyro_accel_on = false;
+	u64 gyro_tick = 0;
+	long gyro_yaw_axis = 0;
+	long gyro_pitch_axis = 0;
 };
 
 } // namespace
@@ -203,6 +236,15 @@ bool HidPoller::poll()
 		controls_3ds_init(s_is_n3ds);
 	}
 
+	/* Gyro aiming: sensor lifecycle, rest learning and this poll's look-axis
+	 * contribution (gyro_yaw_axis / gyro_pitch_axis). Runs every poll here —
+	 * after hidScanInput latched the sensors and after the first-poll
+	 * controls_3ds_init loaded the settings, but before the overlays can
+	 * early-return — so the reading stays warm and the sensors follow the Gyro
+	 * Aiming setting promptly even while a menu is up. The axis it produces is
+	 * spent in the stick block below and is zeroed while a menu owns the view. */
+	gyro_update();
+
 	/* Controls menu input — runs first so menu can intercept B,
 		 * D-pad, A, etc. before the engine's own handlers see them.
 		 * Returns true if menu consumed input, in which case we still
@@ -306,11 +348,26 @@ bool HidPoller::poll()
 		long yaw    = (long)(  lk->dx * CPAD_SCALE);  /* right -> look right   */
 		long pitch  = (long)( -lk->dy * CPAD_SCALE);  /* up -> look up         */
 
+		/* Gyro aiming adds to the look axes. The stick deadzone gates the STICK
+		 * only — a look stick inside the deadzone contributes nothing, but the
+		 * gyro keeps its own fine aim (its noise/rest floor is in
+		 * gyro_aim_rates; a second gate here would swallow slow aim with it).
+		 * The gyro axis (already zeroed in a menu by gyro_update) is added to
+		 * the gated stick and the sum clamped to the engine's +-100. Both are
+		 * positive to the right / up, so they add without a sign change.
+		 * AXIS_YAxis then goes through ReadJoystickInput's Invert Look Pitch
+		 * exactly as the stick's own pitch does — no extra inversion for the
+		 * gyro, so the option inverts stick and gyro together. */
+		long stick_yaw   = (abs(yaw)   > deadzone) ? yaw   : 0;
+		long stick_pitch = (abs(pitch) > deadzone) ? pitch : 0;
+		long total_yaw   = gyro_axis_clamp(stick_yaw   + gyro_yaw_axis);
+		long total_pitch = gyro_axis_clamp(stick_pitch + gyro_pitch_axis);
+
 		memset(joy_axis_state[0], 0, sizeof(joy_axis_state[0]));
 		if (abs(fwd)    > deadzone) joy_axis_state[0][AXIS_ZAxis]  = fwd;
 		if (abs(strafe) > deadzone) joy_axis_state[0][AXIS_RxAxis] = strafe;
-		if (abs(yaw)    > deadzone) joy_axis_state[0][AXIS_XAxis]  = yaw;
-		if (abs(pitch)  > deadzone) joy_axis_state[0][AXIS_YAxis]  = pitch;
+		if (total_yaw   != 0) joy_axis_state[0][AXIS_XAxis]  = total_yaw;
+		if (total_pitch != 0) joy_axis_state[0][AXIS_YAxis]  = total_pitch;
 	}
 
 	/* ---- buttons ---- */
@@ -396,6 +453,95 @@ void HidPoller::suppress_all()
 	memset(_3ds_key_state,      0, sizeof(_3ds_key_state));
 	input_buffer_reset();
 	y_edge = false;
+}
+
+/* Gyro aiming (settings Gyro Aiming / Gyro Speed, input/gyro_aim.h): the
+ * console's own turn turns the look axes. The answer is a RATE (degrees a
+ * second) that the stick block in poll() adds to the look stick, so the engine
+ * applies its axis sensitivity, fine curve and framelag on top exactly as for
+ * the circle pad.
+ *
+ * The sensors run only while the option is on (battery): off->on enables the
+ * gyroscope (and the accelerometer as a bonus for the gravity projection) and
+ * reads its raw->dps coefficient; a console with none, or a failed enable, is
+ * marked unavailable (-1) and stays quiet until the option is turned off, then
+ * retries. on->off puts both back to sleep and forgets the learned rest.
+ *
+ * Axis mapping and signs (see gyro_aim.h): the gyro's HID memory order is
+ * libctru's x, z, y; a turn to the right reads negative on the out-of-screen
+ * and up-along-the-D-pad axes and a tilt up reads negative on the third, so
+ * gyro_aim_rates negates both answers — the axis it returns is positive to the
+ * right and up, matching the look stick's own signs. The accelerometer is read
+ * in its own x, y, z order and only its direction is used. Rest learning and
+ * the noise floor are inside gyro_aim_rates; a menu must not steer, so the axis
+ * output is zeroed while one is up (the rest reading still learns so it is warm
+ * when the menu closes). hidGyroRead/hidAccelRead return what hidScanInput
+ * latched earlier this pass. */
+void HidPoller::gyro_update()
+{
+	const u64 now = svcGetSystemTick();
+	const float dt = (float)(u32)((now - gyro_tick) >> 10) * (1024.0F / (float)SYSCLOCK_ARM11);
+	gyro_tick = now;
+
+	gyro_yaw_axis = 0;
+	gyro_pitch_axis = 0;
+
+	if (!controls_3ds_gyro_aim()) {
+		/* Off: sleep the sensors and reset the state to 0 so a later toggle
+		 * retries from scratch (an unavailable console, -1, also clears here so
+		 * turning the option off and on again re-probes it). */
+		if (gyro_sensor > 0) {
+			HIDUSER_DisableGyroscope();
+			if (gyro_accel_on) HIDUSER_DisableAccelerometer();
+			gyro_accel_on = false;
+		}
+		gyro_sensor = 0;
+		gyro_state = GyroAimState();
+		return;
+	}
+
+	if (gyro_sensor == 0) {
+		/* off -> on. Assume unavailable until proven otherwise. */
+		gyro_sensor = -1;
+		if (R_FAILED(HIDUSER_EnableGyroscope())) return;
+		/* The accelerometer only sharpens the gravity projection; gyro_aim_rates
+		 * still aims without it (zero-accel fallback), so a failure here is not
+		 * fatal to gyro aiming. */
+		gyro_accel_on = R_SUCCEEDED(HIDUSER_EnableAccelerometer());
+		float coeff = 0.0F;
+		if (R_FAILED(HIDUSER_GetGyroscopeRawToDpsCoefficient(&coeff)) || !(coeff > 0.0F)) {
+			HIDUSER_DisableGyroscope();
+			if (gyro_accel_on) HIDUSER_DisableAccelerometer();
+			gyro_accel_on = false;
+			return;	/* stays -1: no usable gyroscope on this console */
+		}
+		gyro_inv_coeff = 1.0F / coeff;	/* coeff is raw units per degree a second */
+		gyro_state = GyroAimState();
+		gyro_tick = svcGetSystemTick();
+		gyro_sensor = 1;
+		return;		/* the first reading comes with the next poll */
+	}
+	if (gyro_sensor < 0) return;	/* unavailable until the option is turned off */
+
+	angularRate r;
+	accelVector a;
+	hidGyroRead(&r);
+	hidAccelRead(&a);
+	/* Gyro in HID memory order (libctru x, z, y); accelerometer in its own
+	 * x, y, z order (only its direction is used). */
+	const float rate_dps[3] = { (float)r.x * gyro_inv_coeff, (float)r.z * gyro_inv_coeff, (float)r.y * gyro_inv_coeff };
+	const float accel[3]    = { (float)a.x, (float)a.y, (float)a.z };
+	float yaw_dps = 0.0F;
+	float pitch_dps = 0.0F;
+	gyro_aim_rates(&gyro_state, rate_dps, accel, dt, &yaw_dps, &pitch_dps);
+
+	/* A menu owns the view: rest learning above still ran, but the console must
+	 * not steer a menu. Out of a menu the rate becomes the engine axis at the
+	 * overlay's Gyro Speed. */
+	if (!_3ds_is_menu_open()) {
+		gyro_yaw_axis   = gyro_axis_from_rate(yaw_dps,   controls_3ds_gyro_speed());
+		gyro_pitch_axis = gyro_axis_from_rate(pitch_dps, controls_3ds_gyro_speed());
+	}
 }
 
 namespace { HidPoller g_hid; }

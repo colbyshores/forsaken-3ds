@@ -25,6 +25,10 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
 - **One CIA for every 3DS**: it detects the console's memory at start-up and
   picks the matching heap and texture set.
 - **Remappable controls** (Pause → 3DS Controls), saved on the SD card.
+- **Gyroscopic aiming** (New 3DS): turn the console to aim. Off by
+  default; enable **Gyro Aiming** and set **Gyro Speed** (1–10) in the
+  same 3DS Controls menu. The gyroscope stays off while the option is
+  off, and never steers a menu.
 
 The technical details — renderer, memory, data pipelines, engine changes —
 are in [docs/PORT_DETAILS.md](docs/PORT_DETAILS.md).
