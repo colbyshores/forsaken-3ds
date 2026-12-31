@@ -555,7 +555,7 @@ P1–P6. Correctness requirements apply in cold paths too.
   against its role. Do not add threads as an unmeasured performance fix.
 - The optional updater worker lives inside the pinned library
   (`forsaken_3ds/third_party/3ds-updater`, a git submodule): it owns a
-  `LightLock`, a 4 MiB SOC buffer, the SD writes, and the install state.
+  `LightLock`, a 1 MiB SOC buffer, the SD writes, and the install state.
   `update_release()` (`forsaken_core/src/ui/update.cpp`) joins it and gives the
   memory back **before every level load** (`ChangeLevel()`, `game/oct2.cpp`)
   and before ENet takes SOC (`platform_net_acquire()`, `net/net_3ds.cpp`);

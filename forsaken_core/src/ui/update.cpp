@@ -351,7 +351,7 @@ void update_poll( void )
 	}
 
 	/* A settled check is over: give the SOC buffer and the worker stack back
-	 * immediately. The 4 MiB SOC buffer is the difference between a title
+	 * immediately. The 1 MiB SOC buffer is the difference between a title
 	 * screen and a level load that aborts on an exhausted main heap, so it
 	 * must not linger. A retry re-initialises the library on demand. */
 	if( terminal( g_snapshot.state ) )
@@ -400,7 +400,7 @@ void update_dismiss( void )
 	g_dismissed = true;
 #ifdef THREEDS_UPDATER
 	/* "Not now" means the session is done with the updater: release its SOC
-	 * buffer and worker stack now rather than holding 4 MiB through play.
+	 * buffer and worker stack now rather than holding 1 MiB through play.
 	 * A running download or install keeps its library: cancelling it there
 	 * would abort work the player already accepted. */
 	if( g_initialized && g_snapshot.state != UpdateState::Downloading &&

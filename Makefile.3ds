@@ -164,7 +164,7 @@ LIBS += -lctru -lpng -lz -llua5.1 -lm
 # Release builds require all four archives.
 #---------------------------------------------------------------------------------
 
-UPDATER_COMMIT := 9a69d9c6a50a2eac702bc431afc56ba6b23de034
+UPDATER_COMMIT := ea803fa339e438a186ce524f8329eb103ac9669a
 UPDATER_SRC    := $(SRCDIR)/forsaken_3ds/third_party/3ds-updater
 UPDATER_BUILD  := $(BUILD)/updater
 UPDATER_OBJ    := $(UPDATER_BUILD)/updater_3ds.o
@@ -179,6 +179,14 @@ UPDATER_LIBS := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto
 # curl before ctru: static resolution is left-to-right, and curl pulls the
 # system calls out of libctru's soc layer.
 LIBS := $(UPDATER_LIBS) $(LIBS)
+# The updater library defines __wrap_poll (3dsDL's socket_wait): libctru's
+# poll() sleeps inside the soc service, so a curl multi_wait would park the soc
+# worker for the whole timeout; the wrap asks the service with poll(0) and
+# sleeps on the calling thread instead. --wrap both redirects poll() and
+# resolves __real_poll — without the flag the link fails (undefined __real_poll
+# in the updater TU), so it belongs to this block where a build that compiles
+# the updater cannot forget it.
+LDFLAGS += -Wl,--wrap=poll
 else
 $(warning 3DS updater disabled; the submodule is not checked out (git submodule update --init --recursive))
 endif
