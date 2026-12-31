@@ -12,8 +12,9 @@ It runs at a mostly steady 60 fps, in stereoscopic 3D, on both Old and New 3DS.
   in between.
 - **Hardware stereoscopic 3D**, with depth set by the 3D slider. Under
   Pause → Options → 3DS Visual Settings (and the same menu on the front-end)
-  you can pick a **3D style** — **Deep** (the shipped look) or **Classic**,
-  which brings more of the world out in front of the screen — and a **3D
+  you can pick a **3D style** — **Deep** (the shipped look) or **Classic**.
+  Deep lets what is near stand out in front of the screen; Classic keeps more
+  of the world behind it, like looking through a window. There is also a **3D
   depth** from 0 (flat) to 10 (full, the default). The front-end always
   draws in Classic; gameplay uses whatever you picked.
 - **800px Mode** (3DS only, off by default): with the option on and the 3D

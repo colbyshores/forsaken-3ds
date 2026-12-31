@@ -381,7 +381,7 @@ struct VideoOptions {
 	/* 3DS only — the Visual Settings rows added for issue #6. The PC build
 	   compiles them and ignores them: nothing outside a __3DS__ block reads
 	   them, so a Linux config is unaffected.
-	   g_stereo_classic: false = Deep (glass at the ship, the shipped look),
+	   g_stereo_classic: false = Deep (the shipped look),
 	   true = Classic. Persisted as StereoDeep, which stores the Deep choice,
 	   so a missing key defaults to Deep (StereoDeep default true).
 	   g_stereo_depth: 0 (flat) .. 10 (full, the shipped look). Persisted as

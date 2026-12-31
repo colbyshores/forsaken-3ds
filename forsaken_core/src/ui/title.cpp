@@ -1430,9 +1430,9 @@ SLIDER StereoModeSlider = {0, 2, 1, 2, 2, 0.0F, 0.0F, 0, true, StereoModeSliderF
  * surface sits; the arithmetic itself is in rendering/stereo_style.h so it can
  * be tested without a console.
  *
- * StereoStyleSlider is the style: value 1 = Deep (the shipped look, glass at
- * the ship), value 0 = Classic (glass at half the focal distance, more of
- * everything popping out). It stores the Deep choice the way the config key
+ * StereoStyleSlider is the style: value 1 = Deep (the shipped look), value
+ * 0 = Classic (the screen surface at half the focal distance, so more of the
+ * world lies behind it and less stands out in front). It stores the Deep choice the way the config key
  * StereoDeep does, so the default value 1 is Deep.
  *
  * StereoDepthSlider is the depth, 0 (flat) to 10 (full, the shipped look).
@@ -4794,9 +4794,9 @@ bool DisplayTitle(void)
 	 * FSBeginScene reads the stereo state this produces (it gates the stereo
 	 * vertex memo on it) and binds the top-screen target this may have just
 	 * swapped. The front-end is ALWAYS Classic whatever the player picked for the
-	 * game — the crate and the holos are staged for a flat screen and sit far
-	 * nearer than a bike ever gets, so Deep's zero plane would leave them behind
-	 * the screen surface (issue #6). The depth is still the player's: it is a
+	 * game — the crate and the holos sit far nearer than a bike ever gets, so
+	 * Deep's zero plane, twice as far away, would push them much further out in
+	 * front of the screen (issue #6). The depth is still the player's: it is a
 	 * comfort setting about how much stereo there is at all, and someone who runs
 	 * with depth 2 to avoid eye strain should not get the full effect on a menu
 	 * they cannot opt out of. Depth 0, or the 3D slider down, means one mono pass;

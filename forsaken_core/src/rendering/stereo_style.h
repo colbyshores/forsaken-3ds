@@ -22,9 +22,10 @@
  * focal 750 (config StereoFocalDist). That is Deep at depth 10, so Deep keeps
  * today's picture exactly. Classic puts the zero plane at half that distance
  * and pulls the separation to 23.4375, which makes the far disparity
- * (sep/focal) 1.5625x Deep's: (23.4375/375)/(30/750). Everything nearer than
- * the zero plane pops further out, which is the shallower, more "classic"
- * look, and it is what the front-end always uses.
+ * (sep/focal) 1.5625x Deep's: (23.4375/375)/(30/750). Only what is nearer
+ * than the zero plane stands in front of the screen, so Classic keeps more of the
+ * world behind it, deeper than Deep does, and what still stands out does so by
+ * less. The front-end always uses it.
  *
  * The depth setting scales the separation only. The focal distance is
  * untouched, so the zero plane stays where the style put it and lowering depth
