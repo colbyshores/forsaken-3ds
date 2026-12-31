@@ -2,7 +2,8 @@
  *
  * Tests the real input/gyro_aim.h logic (no engine, no libctru): a console
  * lying still turns nothing even though its sensor reads about a degree a
- * second, and that reading is learned only while still, never from a turn;
+ * second, or 3.7, and that reading is learned only while still, never from a
+ * turn, a slow one included;
  * the noise floor; the accelerometer's gravity projection, so a sideways turn
  * is a yaw about the world vertical however far back the console leans; the
  * measured axis signs; a long gap between two polls; and the Gyro Speed ->
@@ -71,7 +72,7 @@ static void run(float secs, float lean, float r, float u)
 
 	for (int i = 0; i < polls; i++) {
 		float right, up;
-		gyro_aim_rates(&g_state, rate, accel, k_dt, &right, &up);
+		gyro_aim_rates(&g_state, rate, accel, k_dt, true, &right, &up);
 		g_right += right * k_dt;
 		g_up    += up    * k_dt;
 	}
@@ -81,7 +82,7 @@ static void run(float secs, float lean, float r, float u)
 static void one(const float rate[3], const float accel[3], float *right, float *up)
 {
 	GyroAimState s = {};
-	gyro_aim_rates(&s, rate, accel, k_dt, right, up);
+	gyro_aim_rates(&s, rate, accel, k_dt, true, right, up);
 }
 
 /* A console lying still, with the bias a real console reads. */
@@ -103,7 +104,7 @@ static void test_still_and_rest_learning(void)
 	/* and once learned, a still console answers exactly zero, not nearly */
 	accel_for_lean(40.0F, accel);
 	for (int i = 0; i < 3; i++) rate[i] = k_bias[i];
-	gyro_aim_rates(&g_state, rate, accel, k_dt, &right, &up);
+	gyro_aim_rates(&g_state, rate, accel, k_dt, true, &right, &up);
 	CHECK(right == 0.0F && up == 0.0F,
 		  "a settled, still console answers exactly zero (%.6f, %.6f)", right, up);
 
@@ -112,9 +113,137 @@ static void test_still_and_rest_learning(void)
 	GyroAimState fresh = {};
 	const float slow[3] = { 2.0F, 2.0F, 2.0F };
 	accel_for_lean(0.0F, accel);
-	gyro_aim_rates(&fresh, slow, accel, k_dt, &right, &up);
+	gyro_aim_rates(&fresh, slow, accel, k_dt, true, &right, &up);
 	CHECK(fabsf(fresh.rest[0] - 2.0F * (k_dt / GYRO_SETTLE)) < 1e-6F,
 		  "rest follows at one rest-time constant per GYRO_SETTLE (%.6f)", fresh.rest[0]);
+}
+
+/* What an Old 3DS reads lying still, measured 2026-12-30 over 900 polls: 3.7
+ * degrees a second on the tilt axis, further off than GYRO_STILL, and never more
+ * than 0.13 from the mean. */
+static const float k_far_bias[3] = { -3.698F, -0.458F, 0.569F };
+
+/* `secs` of a console with that sensor turning right at `r` and up at `u`, a
+ * hand's tremor of `shake` degrees a second round it (9 a second, the middle of
+ * what hands do) and the sensor's own noise. Accumulates into g_right / g_up. */
+static void run_far(float secs, float r, float u, float shake, bool aiming)
+{
+	float accel[3];
+	accel_for_lean(0.0F, accel);
+	const int polls = (int)(secs * 60.0F + 0.5F);
+
+	for (int i = 0; i < polls; i++) {
+		const float noise  = 0.02F * (float)((i * 7919) % 13 - 6);
+		const float tremor = shake * sinf((float)i * (6.2831853F * 9.0F / 60.0F));
+		const float rate[3] = { -u + tremor + noise + k_far_bias[0], 0.6F * tremor - noise + k_far_bias[1],
+								-r + 0.8F * tremor + noise + k_far_bias[2] };
+		float right, up;
+		gyro_aim_rates(&g_state, rate, accel, 1.0F / 60.0F, aiming, &right, &up);
+		g_right += right / 60.0F;
+		g_up    += up    / 60.0F;
+	}
+}
+
+/* A sensor that rests further off than GYRO_STILL: the view must not turn by itself. */
+static void test_far_rest_offset(void)
+{
+	/* laid down in play, with gyro aiming just turned on: it stops within the while it takes to be sure */
+	g_state = GyroAimState();
+	g_right = g_up = 0.0F;
+	run_far(GYRO_LAID_DOWN_SECS + 0.1F, 0.0F, 0.0F, 0.0F, true);
+	g_right = g_up = 0.0F;
+	run_far(60.0F, 0.0F, 0.0F, 0.0F, true);
+	CHECK(g_right == 0.0F && g_up == 0.0F, "lying still with an offset of -3.7: no drift in a minute (right %.3f up %.3f)", g_right, g_up);
+	for (int i = 0; i < 3; i++)
+		CHECK(fabsf(g_state.rest[i] - k_far_bias[i]) < 0.1F, "far rest[%d] learned (%.3f vs %.3f)", i, g_state.rest[i], k_far_bias[i]);
+
+	/* held in the hands while a menu is up, then into play still held: a tremor, and no drift under it */
+	g_state = GyroAimState();
+	run_far(3.0F, 0.0F, 0.0F, 2.0F, false);
+	for (int i = 0; i < 3; i++)
+		CHECK(fabsf(g_state.rest[i] - k_far_bias[i]) < 0.5F, "held in a menu: rest[%d] learned (%.3f vs %.3f)", i, g_state.rest[i], k_far_bias[i]);
+	g_right = g_up = 0.0F;
+	run_far(30.0F, 0.0F, 0.0F, 2.0F, true);
+	CHECK(fabsf(g_right) < 1.0F && fabsf(g_up) < 1.0F, "held still in play: no drift in half a minute (right %.2f up %.2f)", g_right, g_up);
+}
+
+/* Slow aiming, in play, by a hand: the turn is all there, and none of it is taken for the offset. */
+static void test_slow_aim_is_not_learned(void)
+{
+	for (int dps = 3; dps <= 15; dps += 2) {
+		for (int dir = -1; dir <= 1; dir += 2) {
+			const float turn = (float)(dps * dir);
+			g_state = GyroAimState();
+			run_far(3.0F, 0.0F, 0.0F, 0.0F, false);
+			g_right = g_up = 0.0F;
+			run_far(10.0F, turn, 0.0F, 1.0F, true);
+			const float want = (turn - (float)dir * GYRO_NOISE) * 10.0F;
+			CHECK(fabsf(g_right - want) < 0.10F * fabsf(want) + 0.5F,
+				  "ten seconds of aiming at %.0f a second: %.1f of %.1f", turn, g_right, want);
+			CHECK(fabsf(g_state.rest[2] - k_far_bias[2]) < 0.5F * GYRO_NOISE, "  and it is not learned (%.3f)", g_state.rest[2]);
+
+			g_up = 0.0F;
+			run_far(10.0F, 0.0F, turn, 1.0F, true);
+			CHECK(fabsf(g_up - want) < 0.10F * fabsf(want) + 0.5F, "ten seconds of tilting at %.0f a second: %.1f of %.1f", turn, g_up, want);
+			CHECK(fabsf(g_state.rest[0] - k_far_bias[0]) < 0.5F * GYRO_NOISE, "  and it is not learned (%.3f)", g_state.rest[0]);
+		}
+	}
+
+	/* a turn too fast for any sensor's offset is not learned even without a tremor, in a menu too */
+	g_state = GyroAimState();
+	run_far(10.0F, 45.0F, 0.0F, 0.0F, false);
+	CHECK(g_state.rest[2] == 0.0F, "a turn of 45 a second is no offset, whatever is up (%.3f)", g_state.rest[2]);
+}
+
+/* The menu closes while the console is slowly raised or lowered: that swing is as
+ * steady as rest, and must not become the offset. */
+static void test_menu_closes_during_a_swing(void)
+{
+	for (int dps = 2; dps <= 12; dps += 2) {
+		for (int dir = -1; dir <= 1; dir += 2) {
+			for (int secs = 1; secs <= 6; secs++) {
+				g_state = GyroAimState();
+				run_far(4.0F, 0.0F, 0.0F, 1.5F, false);								/* the menu, held still */
+				run_far((float)secs, 0.0F, (float)(dps * dir), 1.0F, false);			/* the swing, the menu still up */
+				g_right = g_up = 0.0F;
+				run_far(30.0F, 0.0F, 0.0F, 1.5F, true);								/* in play, held still */
+				CHECK(fabsf(g_up) < 3.0F && fabsf(g_right) < 3.0F,
+					  "a swing of %d a second for %d s as the menu closes: no drift in half a minute (right %.2f up %.2f)",
+					  dps * dir, secs, g_right, g_up);
+			}
+		}
+	}
+
+	/* the same with nothing learned yet: a second of swinging is not enough to learn it */
+	g_state = GyroAimState();
+	run_far(1.5F, 0.0F, 5.0F, 1.0F, false);
+	CHECK(!g_state.learned, "a second and a half of swinging in a menu teaches nothing (%.3f)", g_state.rest[0]);
+}
+
+/* An offset learned wrong is put right by laying the console down, or by holding it still in a menu. */
+static void test_wrong_offset_is_put_right(void)
+{
+	g_state = GyroAimState();
+	run_far(5.0F, 0.0F, 4.0F, 0.5F, false);			/* nothing but swinging: learned wrong */
+	CHECK(fabsf(g_state.rest[0] - k_far_bias[0]) > 3.0F, "the case is what it says (%.3f)", g_state.rest[0]);
+	run_far(GYRO_LAID_DOWN_SECS * 2.0F + 0.1F, 0.0F, 0.0F, 0.0F, true);
+	CHECK(fabsf(g_state.rest[0] - k_far_bias[0]) < 0.1F, "laid down in play: right again (%.3f)", g_state.rest[0]);
+
+	g_state = GyroAimState();
+	run_far(5.0F, 0.0F, 4.0F, 0.5F, false);
+	run_far(GYRO_HELD_SECS * (float)(GYRO_AGREE_CHANGE + 2), 0.0F, 0.0F, 1.0F, false);
+	CHECK(fabsf(g_state.rest[0] - k_far_bias[0]) < 0.5F, "held still in a menu: right again (%.3f)", g_state.rest[0]);
+}
+
+/* A long gap ends the while: what the console did meanwhile nobody saw. */
+static void test_gap_ends_the_while(void)
+{
+	float accel[3], right, up;
+	accel_for_lean(0.0F, accel);
+	g_state = GyroAimState();
+	run_far(GYRO_LAID_DOWN_SECS - 0.2F, 0.0F, 0.0F, 0.0F, true);
+	gyro_aim_rates(&g_state, k_far_bias, accel, 9.0F, true, &right, &up);
+	CHECK(g_state.rest[0] == 0.0F, "a nine second gap does not complete the while (%.3f)", g_state.rest[0]);
 }
 
 /* The noise floor: nothing under it, what is left over above it. */
@@ -255,8 +384,8 @@ static void test_dt_clamp(void)
 	GyroAimState quick = {}, gap = {};
 	float r1, u1, r2, u2;
 
-	gyro_aim_rates(&quick, rate, upright, k_dt, &r1, &u1);
-	gyro_aim_rates(&gap,   rate, upright, 9.0F, &r2, &u2);
+	gyro_aim_rates(&quick, rate, upright, k_dt, true, &r1, &u1);
+	gyro_aim_rates(&gap,   rate, upright, 9.0F, true, &r2, &u2);
 	CHECK(r1 == r2 && u1 == u2, "the answer is a rate, not a distance (%.3f vs %.3f)", r1, r2);
 	CHECK(quick.rest[2] == 0.0F && gap.rest[2] == 0.0F,
 		  "a turn is never learned as rest, whatever the gap (%.3f, %.3f)", quick.rest[2], gap.rest[2]);
@@ -267,8 +396,8 @@ static void test_dt_clamp(void)
 	{
 		const float drift[3] = { 0.0F, 0.0F, 2.0F };	/* still, but not yet learned */
 		GyroAimState slow = {}, long_gap = {};
-		gyro_aim_rates(&slow, drift, upright, k_dt, &r1, &u1);
-		gyro_aim_rates(&long_gap, drift, upright, 9.0F, &r2, &u2);
+		gyro_aim_rates(&slow, drift, upright, k_dt, true, &r1, &u1);
+		gyro_aim_rates(&long_gap, drift, upright, 9.0F, true, &r2, &u2);
 		CHECK(fabsf(long_gap.rest[2]) <= GYRO_STILL * (0.1F / GYRO_SETTLE) + 1e-5F,
 			  "a nine second gap cannot jump the rest reading past the clamped dt (%.3f)", long_gap.rest[2]);
 		CHECK(fabsf(slow.rest[2]) < fabsf(long_gap.rest[2]),
@@ -280,7 +409,7 @@ static void test_dt_clamp(void)
 		GyroAimState none = {};
 		const float zero[3] = { 0.0F, 0.0F, 0.0F };
 		float right, up;
-		gyro_aim_rates(&none, rate, zero, 9.0F, &right, &up);
+		gyro_aim_rates(&none, rate, zero, 9.0F, true, &right, &up);
 		CHECK(right > 0.0F, "no accelerometer, and it still aims (%.2f)", right);
 	}
 }
@@ -379,6 +508,11 @@ int main(void)
 {
 	trig_table_init();
 	test_still_and_rest_learning();
+	test_far_rest_offset();
+	test_slow_aim_is_not_learned();
+	test_menu_closes_during_a_swing();
+	test_wrong_offset_is_put_right();
+	test_gap_ends_the_while();
 	test_noise_floor();
 	test_signs();
 	test_same_way_as_the_stick();

@@ -16,12 +16,16 @@
  * on consoles: a turn to the right reads negative on [1] and [2] and a tilt up
  * reads negative on [0], which is why both answers negate.
  *
- * A console lying still does not read zero — a New 3DS sits about a degree a
- * second off. rest[] learns that offset while the console is still (every axis
- * within GYRO_STILL of the rest reading), following it over GYRO_SETTLE
- * seconds, so a turn never teaches the rest reading its own rate. GYRO_NOISE
- * then swallows what is left of the wobble: an answer is exactly 0 until the
- * turn is past it, and past it the answer is what is left over.
+ * A console lying still does not read zero, and how far off it reads differs a
+ * lot: a New 3DS about a degree a second, an Old 3DS 3.7 on its tilt axis
+ * (measured 2026-12-30). rest[] holds that offset. gyro_learn_offset learns it,
+ * whatever its size, as the mean of a while that was steady enough. What is
+ * left (that mean was a little off, the sensor has warmed up) is followed over
+ * GYRO_SETTLE seconds while the reading is within GYRO_STILL of rest[]. The
+ * follow alone would never reach an offset beyond GYRO_STILL, and the view
+ * would turn by itself for good.
+ * GYRO_NOISE then swallows what is left of the wobble: an answer is exactly 0
+ * until the turn is past it, and past it the answer is what is left over.
  *
  * The console's sideways turn is a yaw about the world vertical however far
  * back the player leans; the accelerometer says how much of that vertical is
@@ -44,7 +48,18 @@
 
 constexpr float GYRO_STILL  = 2.5F;	/* degrees a second round the rest reading: the console lies still */
 constexpr float GYRO_NOISE  = 1.0F;	/* under this it is no turn */
-constexpr float GYRO_SETTLE = 2.0F;	/* seconds over which the rest reading is followed; a New 3DS drifts about 1 degree a second */
+constexpr float GYRO_SETTLE = 20.0F;	/* seconds over which the rest reading is followed: slow enough to leave slow aiming alone */
+
+/* What counts as a steady while, for an offset of any size (gyro_learn_offset): all three axes keep
+ * within this many degrees a second, highest to lowest, for this many seconds. */
+constexpr float GYRO_LAID_DOWN      = 1.0F;	/* while aiming: steadier than a hand can hold or turn a console */
+constexpr float GYRO_LAID_DOWN_SECS = 2.0F;
+constexpr float GYRO_HELD           = 5.0F;	/* while a menu is up, where nobody aims: held in the hands */
+constexpr float GYRO_HELD_SECS      = 1.0F;
+constexpr float GYRO_AGREE          = 1.0F;	/* two whiles agree when their means are this near on every axis */
+constexpr int   GYRO_AGREE_FIRST    = 2;	/* held in the hands: whiles running that must agree to learn an offset */
+constexpr int   GYRO_AGREE_CHANGE   = 10;	/* and to change one already learned */
+constexpr float GYRO_OFFSET_MAX     = 8.0F;	/* further off than this is taken for a turn, not for an offset */
 
 /* The overlay's Gyro Speed: 1 is the slowest, 10 the fastest. */
 constexpr int GYRO_SPEED_MIN = 1;
@@ -60,7 +75,18 @@ constexpr int GYRO_DEFAULT_GYRO_SPEED = 5;
 constexpr float GYRO_FULL_SCALE_DPS = 150.0F;
 
 struct GyroAimState {
-	float rest[3] = { 0.0F, 0.0F, 0.0F };	/* starts at 0: the sensor's rest is always near it */
+	float rest[3] = { 0.0F, 0.0F, 0.0F };	/* what the sensor reads at rest; 0 until learned */
+
+	/* the steady while so far (gyro_learn_offset); secs 0 = none has begun */
+	float low[3]  = { 0.0F, 0.0F, 0.0F };
+	float high[3] = { 0.0F, 0.0F, 0.0F };
+	float sum[3]  = { 0.0F, 0.0F, 0.0F };
+	float secs    = 0.0F;
+	int   polls   = 0;
+
+	float mean[3] = { 0.0F, 0.0F, 0.0F };	/* of the last whole while */
+	int   agree   = 0;						/* whiles running that agreed with it, itself included */
+	bool  learned = false;
 };
 
 /* What is left of a rate once the noise floor has had its share. */
@@ -77,15 +103,82 @@ inline bool gyro_is_still( float v )
 	return fabsf( v ) <= GYRO_STILL;
 }
 
+/* Learns a rest offset of any size, from a while in which the reading hardly
+ * changed. How little it may change depends on `aiming`. In a menu nobody aims,
+ * so a console held in the hands will do -- but it may be on its way up or down
+ * as the menu closes, and a slow swing is as steady as rest. So several whiles
+ * running have to agree, and more of them to change what is learned already: the
+ * offset stays the same, a swing ends. In play only a console that has been laid
+ * down is steady enough: a hand trembles by more than GYRO_LAID_DOWN however
+ * slowly it turns, so slow aiming is never taken for the offset. */
+inline void gyro_learn_offset( GyroAimState *g, const float rate_dps[3], float dt, bool aiming )
+{
+	const float band = aiming ? GYRO_LAID_DOWN : GYRO_HELD;
+	const float secs = aiming ? GYRO_LAID_DOWN_SECS : GYRO_HELD_SECS;
+	const int   need = aiming ? 1 : g->learned ? GYRO_AGREE_CHANGE : GYRO_AGREE_FIRST;
+	bool steady = true;
+	bool offset = true;
+
+	if ( dt > 0.1F )	/* a suspend or a long load: nobody saw what the console did */
+		g->secs = 0.0F;
+
+	for ( int i = 0; i < 3; i++ ) {
+		const float r = rate_dps[i];
+		if ( g->secs <= 0.0F || r < g->low[i] )  g->low[i]  = r;
+		if ( g->secs <= 0.0F || r > g->high[i] ) g->high[i] = r;
+		if ( g->high[i] - g->low[i] > band )     steady = false;
+		if ( fabsf( r ) > GYRO_OFFSET_MAX )      offset = false;
+	}
+
+	if ( !offset ) {
+		g->secs = 0.0F;
+		return;
+	}
+
+	if ( !steady || g->secs <= 0.0F ) {	/* the while begins with this reading */
+		for ( int i = 0; i < 3; i++ )
+			g->low[i] = g->high[i] = g->sum[i] = rate_dps[i];
+		g->polls = 1;
+		g->secs  = dt > 0.1F ? 0.1F : dt;
+		return;
+	}
+
+	for ( int i = 0; i < 3; i++ )
+		g->sum[i] += rate_dps[i];
+	g->polls++;
+	g->secs += dt;
+
+	if ( g->secs >= secs ) {
+		const float share = 1.0F / (float)g->polls;
+		bool same = g->agree > 0;
+		for ( int i = 0; i < 3; i++ ) {
+			const float mean = g->sum[i] * share;
+			if ( fabsf( mean - g->mean[i] ) > GYRO_AGREE ) same = false;
+			g->mean[i] = mean;
+		}
+		g->agree = same ? g->agree + 1 : 1;
+		if ( g->agree >= need ) {
+			for ( int i = 0; i < 3; i++ )
+				g->rest[i] = g->mean[i];
+			g->learned = true;
+		}
+		g->secs = 0.0F;
+	}
+}
+
 /* One poll. `rate_dps` in degrees a second in the HID memory order ([0] left
  * along the D-pad, [1] out of the screen, [2] up along the D-pad), `accel` in
- * any unit (only its direction is used), `dt` in seconds. *yaw_right_dps and
+ * any unit (only its direction is used), `dt` in seconds, `aiming` whether the
+ * answer steers (false in a menu; see gyro_learn_offset). *yaw_right_dps and
  * *pitch_up_dps: how fast the view turns, degrees a second, positive to the
  * right and up. */
 inline void gyro_aim_rates( GyroAimState *g, const float rate_dps[3], const float accel[3], float dt,
-							float *yaw_right_dps, float *pitch_up_dps )
+							bool aiming, float *yaw_right_dps, float *pitch_up_dps )
 {
 	const float settle = dt > 0.1F ? 0.1F : dt;	/* a suspend or a long load is no turn */
+
+	gyro_learn_offset( g, rate_dps, dt, aiming );
+
 	const float v0 = rate_dps[0] - g->rest[0];
 	const float v1 = rate_dps[1] - g->rest[1];
 	const float v2 = rate_dps[2] - g->rest[2];

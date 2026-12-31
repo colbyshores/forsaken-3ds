@@ -529,12 +529,13 @@ void HidPoller::gyro_update()
 	const float accel[3]    = { (float)a.x, (float)a.y, (float)a.z };
 	float yaw_dps = 0.0F;
 	float pitch_dps = 0.0F;
-	gyro_aim_rates(&gyro_state, rate_dps, accel, dt, &yaw_dps, &pitch_dps);
+	const bool aiming = !_3ds_is_menu_open();
+	gyro_aim_rates(&gyro_state, rate_dps, accel, dt, aiming, &yaw_dps, &pitch_dps);
 
 	/* A menu owns the view: rest learning above still ran, but the console must
 	 * not steer a menu. Out of a menu the rate becomes a look amount at the
 	 * overlay's Gyro Speed. */
-	if (!_3ds_is_menu_open()) {
+	if (aiming) {
 		gyro_yaw   = gyro_look_from_rate(yaw_dps, controls_3ds_gyro_speed());
 		gyro_pitch = gyro_look_from_rate(gyro_engine_pitch(pitch_dps), controls_3ds_gyro_speed());
 	}
