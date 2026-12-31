@@ -537,50 +537,11 @@ bool c3d_renderer_init(void)
 
 void c3d_renderer_cleanup(void)
 {
-	/* The targets go before the shader and before C3D_Fini (c3d_context_exit
-	 * calls this first): citro3d's target list is context state, and freeing it
-	 * after C3D_Fini would be freeing into a torn-down allocator. Whatever the
-	 * last mode was, this frees whichever top pair is live plus the bottom
-	 * target, and nulls every pointer that could name one — including the ones
-	 * the frame state and a queued clear still hold.
-	 *
-	 * The GPU has to be finished with them first. C3D_FrameEnd(0) flushes the last
-	 * frame but does not wait for it, so the draws and the display transfer that
-	 * read a target's colour buffer can still be queued when the app exits, and
-	 * C3D_RenderTargetDelete hands that linear memory straight back to the
-	 * allocator. Issue #8 made this worth fixing rather than merely untidy: the
-	 * wide target is a single 240x800 colour+depth image, ~1.5 MB that the next
-	 * allocation can be handed over while the panel is still reading it.
-	 *
-	 * An open frame is closed first — FrameSync on a frame that was never ended
-	 * would wait on work that has not been submitted yet.
-	 *
-	 * The two waits are not guarded alike, deliberately:
-	 * - C3D_FrameSync() waits for OUR command queue to drain. It needs nothing
-	 *   from the LCD and nothing from the HOME menu, so it runs unconditionally;
-	 *   c3d_set_top_mode already calls it, unguarded, on every mode switch.
-	 * - gspWaitForVBlank() needs VBlank events, which stop being ours once the app
-	 *   is closing. c3d_release_level_cache (04_hud_screen.inc) records the
-	 *   measured incident: waiting for the GPU after HOME -> Close Software hung
-	 *   teardown with the music still playing, because the HOME menu holds the GPU
-	 *   by then. That path skips the wait for the same reason, and so does this. */
-	if (g_frame.inFrame)
-	{
-		C3D_FrameEnd(0);
-		g_frame.inFrame = false;
-	}
-	C3D_FrameSync();
-	if (!aptShouldClose())
-		gspWaitForVBlank();
-
-	free_top_targets();
-
-	if (g_frame.targetBottom)
-	{
-		C3D_RenderTargetDelete(g_frame.targetBottom);
-		g_frame.targetBottom = nullptr;
-	}
-
+	/* The render targets are left to C3D_Fini, which c3d_context_exit calls
+	 * next: it waits for the GPU queue and then frees every target. Do not wait
+	 * here with C3D_FrameSync: it waits for a VBlank on both screens, not for the
+	 * queue, and after HOME -> Close Software those are not ours (the hang
+	 * c3d_release_level_cache, 04_hud_screen.inc, records). */
 	if (g_shader.shaderReady)
 	{
 		shaderProgramFree(&g_shader.shaderProgram);
