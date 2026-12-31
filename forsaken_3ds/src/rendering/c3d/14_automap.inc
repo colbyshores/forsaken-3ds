@@ -533,7 +533,12 @@ void *c3d_automap_to_vram( const void *src, size_t bytes )
 {
 	if( g_frame.inFrame || ( bytes & 15 ) != 0 || bytes == 0 )
 		return nullptr;
-	void *dst = vramAlloc( bytes );
+	/* The reserve first (05_shader.inc): anywhere else, the companion can keep
+	 * the largest top target from fitting. */
+	const bool reserved = g_frame.amapVram && !g_frame.amapVramUsed && bytes <= AMAP_VRAM_RESERVE;
+	void *dst = reserved ? g_frame.amapVram : vramAlloc( bytes );
+	if( reserved )
+		g_frame.amapVramUsed = true;
 	if( !dst )
 		return nullptr;
 	GSPGPU_FlushDataCache( src, (u32)bytes );
@@ -548,7 +553,9 @@ void *c3d_automap_to_vram( const void *src, size_t bytes )
 void c3d_automap_free( void *mem )
 {
 	uintptr_t a = (uintptr_t)mem;
-	if( a >= OS_VRAM_VADDR && a < OS_VRAM_VADDR + OS_VRAM_SIZE )
+	if( mem && mem == g_frame.amapVram )
+		g_frame.amapVramUsed = false;
+	else if( a >= OS_VRAM_VADDR && a < OS_VRAM_VADDR + OS_VRAM_SIZE )
 		vramFree( mem );
 	else if( mem )
 		linearFree( mem );

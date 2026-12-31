@@ -168,6 +168,9 @@ class FrameState {
 	 * so the retry-every-frame path does not write a log line every frame. Cleared
 	 * by the first successful rebuild. */
 	bool topFailureLogged = false;
+	/* The map companion's VRAM (AMAP_VRAM_RESERVE), and whether one is in it. */
+	void *amapVram    = nullptr;
+	bool  amapVramUsed = false;
 	C3D_RenderTarget *targetCurrent = nullptr;  /* active render target */
 	C3D_RenderTarget *targetSaved   = nullptr;  /* stashed target for HUD restore */
 	bool hudDrawnThisFrame = false;          /* HUD drawn once per frame */

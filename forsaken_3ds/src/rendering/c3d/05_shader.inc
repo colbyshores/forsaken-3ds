@@ -59,7 +59,13 @@ void build_gamma_table(double gamma)
  * axis is doubled, never both: SCALE_XY quadruples fill and takes half of VRAM,
  * which on an Old 3DS costs real milliseconds for edges nobody can see at panel
  * size. VRAM: ~1.5 MB per eye at 2x (colour and depth each 480x400), so the pair
- * is ~3.0 MB against the ~1.5 MB it replaces. */
+ * is ~3.0 MB against the ~1.5 MB it replaces.
+ *
+ * The 480x800 target is the tight one: its colour and its depth are 1536000 bytes
+ * each, in one piece, one per 3 MB VRAM bank. The framebuffers and the bottom
+ * target leave 2032128 bytes a bank, so it fits only if nothing else cuts that
+ * space up. Hence the order in c3d_renderer_init: what lives as long as the game
+ * (the bottom target, the map's reserve) is allocated first, the top targets last. */
 constexpr int TOP_PICA_W         = 240;
 constexpr int TOP_LONG_EDGE      = 400;
 constexpr int TOP_LONG_EDGE_WIDE = 800;
@@ -87,6 +93,17 @@ constexpr u32 TARGET_TRANSFER_FLAGS =
 	GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
 	GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
 	GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+
+/* VRAM set aside for the bottom-screen map's companion (14_automap.inc), which is
+ * loaded and freed per level: allocated wherever it fell, it sat between the top
+ * targets and the free space and the 480x800 target no longer fitted. What one bank
+ * has left beside that target is 496128 bytes; the largest companion is 249872. */
+constexpr size_t AMAP_VRAM_RESERVE = 480 * 1024;
+
+/* Per bank: gfxInit's framebuffers (one 240x800 and one 240x320, 3 bytes a pixel),
+ * half the bottom target (4 bytes a pixel), the reserve, then half the 2x wide one. */
+static_assert(240 * 800 * 3 + 240 * 320 * 3 + 240 * 320 * 4 + AMAP_VRAM_RESERVE +
+	(TOP_PICA_W * 2) * TOP_LONG_EDGE_WIDE * 4 <= OS_VRAM_SIZE / 2, "2x AA in 800px mode must fit in VRAM");
 
 constexpr GPU_COLORBUF TARGET_COLOR_FMT  = GPU_RB_RGBA8;
 constexpr GPU_DEPTHBUF TARGET_DEPTH_FMT  = GPU_RB_DEPTH24_STENCIL8;
@@ -334,10 +351,6 @@ bool c3d_renderer_init(void)
 	 * (platform_init_video), so the eye pair is the live top target here and
 	 * c3d_set_top_mode swaps it later if the player turns 800px Mode on. */
 	{
-		if (!make_eye_targets(1)) {
-			return false;
-		}
-
 		/* Bottom screen (320×240, mono). Stored in GPU as 240×320 portrait
 		 * like the top. Used for gameplay HUD text so the stereo 3D image
 		 * above isn't cluttered. It is never swapped: wide mode is a top-screen
@@ -348,6 +361,14 @@ bool c3d_renderer_init(void)
 			return false;
 		}
 		C3D_RenderTargetSetOutput(g_frame.targetBottom, GFX_BOTTOM, GFX_LEFT, TARGET_TRANSFER_FLAGS);
+
+		/* No reserve only means the map takes whatever VRAM it finds. */
+		g_frame.amapVram = vramAlloc(AMAP_VRAM_RESERVE);
+
+		/* Last: see the VRAM note at the top of this file section. */
+		if (!make_eye_targets(1)) {
+			return false;
+		}
 	}
 
 	/* Depth map scale 1.0, offset 1.0 (the values the earlier PICA200 GL shim used). */
