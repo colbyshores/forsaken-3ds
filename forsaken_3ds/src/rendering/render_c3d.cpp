@@ -21,7 +21,7 @@
  * rendered frame before FSBeginScene, with the player's 800px Mode switch, the 3D
  * slider and the model's capability already resolved (rendering/wide_mode.h). The
  * swap is only legal between frames: the mode is read when a finished frame is
- * swapped in, so it drains the GPU queue and waits for a blank first, and it frees
+ * swapped in, so it waits for a blank first (deleting a target drains the GPU queue), and it frees
  * the old targets before making the new ones because the two configurations
  * together do not fit in VRAM. A switch that cannot get its target back restores
  * the 400x240 pair and says so rather than leaving the panel in a mode with

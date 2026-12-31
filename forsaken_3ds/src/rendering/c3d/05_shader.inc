@@ -170,8 +170,8 @@ static bool make_wide_target(int scale)
 
 /* Free whichever top-screen targets are live.
 
-   Only ever called between frames, after the GPU queue has drained, so nothing
-   can still be drawing into them. citro3d and this backend both keep pointers to
+   Only ever called between frames, and C3D_RenderTargetDelete waits for the GPU
+   queue before it frees one, so nothing can still be drawing into them. citro3d and this backend both keep pointers to
    the target that was last bound and to a clear queued outside a frame, so those
    go null here too: a stale one is a use-after-free on the next frame. */
 static void free_top_targets(void)
@@ -227,8 +227,9 @@ static C3D_RenderTarget *top_target(void)
    either size is refused.
 
    Ordering rules, both of them learned the hard way elsewhere:
-   - the display mode is read when a finished frame is swapped in, so the queue
-     is drained and a blank waited for before anything changes;
+   - the display mode is read when a finished frame is swapped in, so a
+     blank is waited for before anything changes (C3D_FrameSync waits for a VBlank on
+     both screens; it is C3D_RenderTargetDelete that drains the queue);
    - the wide target exists before gfxSetWide(true), and gfxSetWide(false)
      happens before the 400-column targets are made and before anything re-enables
      stereo — libctru keeps stereo and wide in one mode byte, so the last of the

@@ -63,7 +63,7 @@ float platform_get_3d_slider(void);		/* 0..1, 0 = mono */
  * the Old 2DS can drive the top panel at 800 columns, and libctru's gfxSetWide
  * says the same. The CFGU model query is done once and cached; if the service or
  * the query fails the answer is false, so a console we cannot identify is
- * treated as one that cannot do it and the menu row is grayed.
+ * treated as one that cannot do it and the menu row is hidden.
  *
  * platform_update_top_screen(force_classic) is the whole frame decision and
  * must be called before FSBeginScene, which reads the stereo state it sets and

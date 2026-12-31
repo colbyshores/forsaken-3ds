@@ -240,7 +240,7 @@ bool platform_init(void)
 
 	/* CFGU: the model query behind platform_wide_mode_supported(). Failure is
 	 * not fatal — the wide-mode support query then answers "no", the menu row is
-	 * grayed and the option is forced off, which is the safe side of a service
+	 * hidden and the option is forced off, which is the safe side of a service
 	 * we cannot read. */
 	_cfgu_initialized = R_SUCCEEDED(cfguInit());
 
