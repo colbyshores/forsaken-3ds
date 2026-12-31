@@ -151,6 +151,15 @@ constexpr long gyro_axis_clamp( long axis )
 	return axis;
 }
 
+/* The pitch rate as the engine's look-pitch axis counts it. That axis is
+ * NEGATIVE to look up: input_3ds.cpp feeds it -dy of the look stick, and
+ * SHIPACTION_RotateUp adds it to Angle.x, where a positive angle is nose down.
+ * Yaw needs no such step, both are positive to the right. */
+constexpr float gyro_engine_pitch( float pitch_up_dps )
+{
+	return -pitch_up_dps;
+}
+
 /* One poll's rate -> the engine's virtual-stick axis, -100..100. The response
  * here is linear; ReadJoystickInput applies the axis's own fine curve on top.
  * No deadzone: gyro_aim_rates already swallowed the noise, and a second gate

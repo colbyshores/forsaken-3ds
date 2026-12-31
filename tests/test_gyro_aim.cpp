@@ -19,6 +19,12 @@
 #include <math.h>
 
 #include "input/gyro_aim.h"
+#include "math/quat.h"
+#include "math/new3d.h"
+
+/* quat.cpp's externs (oct2.cpp owns them in the game) */
+VECTOR Forward = { 0.0F, 0.0F, 1.0F };
+VECTOR SlideUp = { 0.0F, 1.0F, 0.0F };
 
 static int failures = 0;
 
@@ -172,6 +178,48 @@ static void test_signs(void)
 	rate[0] = 50.0F;
 	one(rate, upright, &right, &up);
 	CHECK(up < 0.0F && right == 0.0F, "and down pitches it down (%.1f, %.1f)", up, right);
+}
+
+/* Where the ship looks after one step of the engine's look axes, uninverted:
+ * DoShipAction adds the pitch axis to Angle.x and the yaw axis to Angle.y, and
+ * ships.cpp turns the ship by MakeEuler of those angles. */
+static VECTOR look_after(float yaw_axis, float pitch_axis)
+{
+	QUAT step, ident, turned;
+	MATRIX mat;
+	VECTOR ahead = { 0.0F, 0.0F, 1.0F }, out;
+
+	ident.MakeEuler(0.0F, 0.0F, 0.0F);
+	step.MakeEuler(pitch_axis * 0.1F, yaw_axis * 0.1F, 0.0F);
+	ident.Multiply(&step, &turned);
+	turned.ToMatrix(&mat);
+	ApplyMatrix(&mat, &ahead, &out);
+	return out;
+}
+
+/* The gyro and the look stick share the engine's axes, so the same intent must
+ * reach them with the same sign, and that sign must turn the view that way. */
+static void test_same_way_as_the_stick(void)
+{
+	const float upright[3] = { 0.0F, 0.0F, -512.0F };
+	const float tilt_up[3] = { -60.0F, 0.0F, 0.0F };
+	const float turn_right[3] = { 0.0F, 0.0F, -60.0F };
+	const float stick_up = -100.0F;		/* input_3ds.cpp: pitch = -dy, and up is +dy */
+	const float stick_right = 100.0F;	/* yaw = +dx */
+	float right, up;
+
+	CHECK(look_after(0.0F, stick_up).y > 0.01F, "the look stick pushed up looks up");
+	CHECK(look_after(stick_right, 0.0F).x > 0.01F, "the look stick pushed right looks right");
+
+	one(tilt_up, upright, &right, &up);
+	const float pitch = (float)gyro_axis_from_rate(gyro_engine_pitch(up), GYRO_DEFAULT_GYRO_SPEED);
+	CHECK(pitch * stick_up > 0.0F, "tilting up pushes the axis the way the stick's up does (%.1f)", pitch);
+	CHECK(look_after(0.0F, pitch).y > 0.01F, "tilting the console up looks up (%.3f)", look_after(0.0F, pitch).y);
+
+	one(turn_right, upright, &right, &up);
+	const float yaw = (float)gyro_axis_from_rate(right, GYRO_DEFAULT_GYRO_SPEED);
+	CHECK(yaw * stick_right > 0.0F, "turning right pushes the axis the way the stick's right does (%.1f)", yaw);
+	CHECK(look_after(yaw, 0.0F).x > 0.01F, "turning the console right looks right (%.3f)", look_after(yaw, 0.0F).x);
 }
 
 /* A sideways turn is a yaw about the world vertical at any lean. */
@@ -339,9 +387,11 @@ static void test_speed_and_axis(void)
 
 int main(void)
 {
+	trig_table_init();
 	test_still_and_rest_learning();
 	test_noise_floor();
 	test_signs();
+	test_same_way_as_the_stick();
 	test_gravity_projection();
 	test_dt_clamp();
 	test_no_creep();

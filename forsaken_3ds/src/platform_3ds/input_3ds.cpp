@@ -353,8 +353,9 @@ bool HidPoller::poll()
 		 * gyro keeps its own fine aim (its noise/rest floor is in
 		 * gyro_aim_rates; a second gate here would swallow slow aim with it).
 		 * The gyro axis (already zeroed in a menu by gyro_update) is added to
-		 * the gated stick and the sum clamped to the engine's +-100. Both are
-		 * positive to the right / up, so they add without a sign change.
+		 * the gated stick and the sum clamped to the engine's +-100. Both are in
+		 * the engine's own signs, yaw positive to the right and pitch negative to
+		 * look up (gyro_engine_pitch), so they add as they are.
 		 * AXIS_YAxis then goes through ReadJoystickInput's Invert Look Pitch
 		 * exactly as the stick's own pitch does — no extra inversion for the
 		 * gyro, so the option inverts stick and gyro together. */
@@ -470,8 +471,9 @@ void HidPoller::suppress_all()
  * Axis mapping and signs (see gyro_aim.h): the gyro's HID memory order is
  * libctru's x, z, y; a turn to the right reads negative on the out-of-screen
  * and up-along-the-D-pad axes and a tilt up reads negative on the third, so
- * gyro_aim_rates negates both answers — the axis it returns is positive to the
- * right and up, matching the look stick's own signs. The accelerometer is read
+ * gyro_aim_rates negates both answers: positive to the right and up. The look
+ * stick's yaw is positive to the right too, but its pitch is negative to look up,
+ * so the pitch goes through gyro_engine_pitch. The accelerometer is read
  * in its own x, y, z order and only its direction is used. Rest learning and
  * the noise floor are inside gyro_aim_rates; a menu must not steer, so the axis
  * output is zeroed while one is up (the rest reading still learns so it is warm
@@ -540,7 +542,7 @@ void HidPoller::gyro_update()
 	 * overlay's Gyro Speed. */
 	if (!_3ds_is_menu_open()) {
 		gyro_yaw_axis   = gyro_axis_from_rate(yaw_dps,   controls_3ds_gyro_speed());
-		gyro_pitch_axis = gyro_axis_from_rate(pitch_dps, controls_3ds_gyro_speed());
+		gyro_pitch_axis = gyro_axis_from_rate(gyro_engine_pitch(pitch_dps), controls_3ds_gyro_speed());
 	}
 }
 

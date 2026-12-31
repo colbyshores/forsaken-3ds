@@ -76,8 +76,8 @@ test_look_pitch: test_look_pitch.cpp $(CORE)/input/look_pitch.h
 # The 3DS gyro aiming math (input/gyro_aim.h): rest learning, the noise floor,
 # the accelerometer's gravity projection, the measured axis signs and the Gyro
 # Speed -> engine axis scale.
-test_gyro_aim: test_gyro_aim.cpp $(CORE)/input/gyro_aim.h
-	$(CXX) $(CXXFLAGS) -o $@ test_gyro_aim.cpp -lm
+test_gyro_aim: test_gyro_aim.cpp $(CORE)/input/gyro_aim.h $(CORE)/math/quat.cpp $(CORE)/math/new3d.cpp
+	$(CXX) $(CXXFLAGS) -o $@ test_gyro_aim.cpp $(CORE)/math/quat.cpp $(CORE)/math/new3d.cpp -lm
 	./test_gyro_aim
 
 # The Deep / Classic stereoscopic styles and the 3D depth setting
