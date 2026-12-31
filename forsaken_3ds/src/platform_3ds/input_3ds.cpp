@@ -65,6 +65,7 @@ namespace {
 class HidPoller {
 	public:
 	bool poll();
+	void shutdown() { gyro_sensors_off(); }
 	float gyro_look(int axis) const { return axis == AXIS_XAxis ? gyro_yaw : axis == AXIS_YAxis ? gyro_pitch : 0.0F; }
 	/* The Y button's edge, for the title's update prompt (platform.h).
 	 * Recomputed on every poll instead of accumulated: Y is MOVE_BACK in
@@ -77,6 +78,7 @@ class HidPoller {
 	/* Gyro aiming: sensor lifecycle, rest learning and this poll's look-axis
 	 * contribution. Called once per poll before the overlays can early-return. */
 	void gyro_update();
+	void gyro_sensors_off();
 
 	bool s_is_n3ds = false;
 	bool s_n3ds_checked = false;
@@ -162,11 +164,6 @@ bool joysticks_init(void)
 	}
 
 	DebugPrintf("joysticks_init: 3DS HID initialized\n");
-	return true;
-}
-
-bool joysticks_cleanup(void)
-{
 	return true;
 }
 
@@ -443,6 +440,21 @@ void HidPoller::suppress_all()
 	y_edge = false;
 }
 
+/* Put the sensors this poller started back to sleep and forget the learned
+ * rest. Safe to call when none are on, so shutdown may run it twice. */
+void HidPoller::gyro_sensors_off()
+{
+	if (gyro_sensor > 0) {
+		HIDUSER_DisableGyroscope();
+		if (gyro_accel_on) HIDUSER_DisableAccelerometer();
+	}
+	gyro_accel_on = false;
+	gyro_sensor = 0;
+	gyro_state = GyroAimState();
+	gyro_yaw = 0.0F;
+	gyro_pitch = 0.0F;
+}
+
 /* Gyro aiming (settings Gyro Aiming / Gyro Speed, input/gyro_aim.h): the
  * console's own turn turns the look axes. The answer is a RATE (degrees a
  * second), turned into a fraction of the ship's full turn rate that
@@ -480,13 +492,7 @@ void HidPoller::gyro_update()
 		/* Off: sleep the sensors and reset the state to 0 so a later toggle
 		 * retries from scratch (an unavailable console, -1, also clears here so
 		 * turning the option off and on again re-probes it). */
-		if (gyro_sensor > 0) {
-			HIDUSER_DisableGyroscope();
-			if (gyro_accel_on) HIDUSER_DisableAccelerometer();
-			gyro_accel_on = false;
-		}
-		gyro_sensor = 0;
-		gyro_state = GyroAimState();
+		gyro_sensors_off();
 		return;
 	}
 
@@ -500,10 +506,10 @@ void HidPoller::gyro_update()
 		gyro_accel_on = R_SUCCEEDED(HIDUSER_EnableAccelerometer());
 		float coeff = 0.0F;
 		if (R_FAILED(HIDUSER_GetGyroscopeRawToDpsCoefficient(&coeff)) || !(coeff > 0.0F)) {
-			HIDUSER_DisableGyroscope();
-			if (gyro_accel_on) HIDUSER_DisableAccelerometer();
-			gyro_accel_on = false;
-			return;	/* stays -1: no usable gyroscope on this console */
+			gyro_sensor = 1;	/* it did start, so this puts it back to sleep */
+			gyro_sensors_off();
+			gyro_sensor = -1;
+			return;	/* no usable gyroscope on this console */
 		}
 		gyro_inv_coeff = 1.0F / coeff;	/* coeff is raw units per degree a second */
 		gyro_state = GyroAimState();
@@ -537,6 +543,15 @@ void HidPoller::gyro_update()
 namespace { HidPoller g_hid; }
 
 bool handle_events(void) { return g_hid.poll(); }
+
+/* CleanUpAndPostQuit calls this on every way out of the game; HID itself is
+ * libctru's and closes after main. The sensors would stay on past the game. */
+bool joysticks_cleanup(void)
+{
+	g_hid.shutdown();
+	return true;
+}
+
 float platform_gyro_look(int axis) { return g_hid.gyro_look(axis); }
 
 /* The Y button's edge for the title's update prompt (platform.h). It is a
