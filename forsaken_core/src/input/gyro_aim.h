@@ -49,6 +49,7 @@
 constexpr float GYRO_STILL  = 2.5F;	/* degrees a second round the rest reading: the console lies still */
 constexpr float GYRO_NOISE  = 1.0F;	/* under this it is no turn */
 constexpr float GYRO_SETTLE = 20.0F;	/* seconds over which the rest reading is followed: slow enough to leave slow aiming alone */
+constexpr float GYRO_SETTLE_UNLEARNED = 2.0F;	/* the same before an offset is learned: in the hands this follow is all there is */
 
 /* What counts as a steady while, for an offset of any size (gyro_learn_offset): all three axes keep
  * within this many degrees a second, highest to lowest, for this many seconds. */
@@ -84,7 +85,7 @@ struct GyroAimState {
 	float secs    = 0.0F;
 	int   polls   = 0;
 
-	float mean[3] = { 0.0F, 0.0F, 0.0F };	/* of the last whole while */
+	float first[3] = { 0.0F, 0.0F, 0.0F };	/* mean of the first while of the running agreement */
 	int   agree   = 0;						/* whiles running that agreed with it, itself included */
 	bool  learned = false;
 };
@@ -153,13 +154,15 @@ inline void gyro_learn_offset( GyroAimState *g, const float rate_dps[3], float d
 		bool same = g->agree > 0;
 		for ( int i = 0; i < 3; i++ ) {
 			const float mean = g->sum[i] * share;
-			if ( fabsf( mean - g->mean[i] ) > GYRO_AGREE ) same = false;
-			g->mean[i] = mean;
+			if ( fabsf( mean - g->first[i] ) > GYRO_AGREE ) same = false;
 		}
+		if ( !same )	/* every while is held to the first one, so a swing that builds up slowly does not agree */
+			for ( int i = 0; i < 3; i++ )
+				g->first[i] = g->sum[i] * share;
 		g->agree = same ? g->agree + 1 : 1;
 		if ( g->agree >= need ) {
 			for ( int i = 0; i < 3; i++ )
-				g->rest[i] = g->mean[i];
+				g->rest[i] = g->sum[i] * share;
 			g->learned = true;
 		}
 		g->secs = 0.0F;
@@ -192,7 +195,7 @@ inline void gyro_aim_rates( GyroAimState *g, const float rate_dps[3], const floa
 	/* Only a still console teaches the rest reading, and only slowly: a turn
 	 * must not be learned as rest. */
 	if ( gyro_is_still( v0 ) && gyro_is_still( v1 ) && gyro_is_still( v2 ) ) {
-		const float follow = settle * ( 1.0F / GYRO_SETTLE );
+		const float follow = settle * ( 1.0F / ( g->learned ? GYRO_SETTLE : GYRO_SETTLE_UNLEARNED ) );
 		g->rest[0] += v0 * follow;
 		g->rest[1] += v1 * follow;
 		g->rest[2] += v2 * follow;

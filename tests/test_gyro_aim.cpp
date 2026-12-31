@@ -114,8 +114,8 @@ static void test_still_and_rest_learning(void)
 	const float slow[3] = { 2.0F, 2.0F, 2.0F };
 	accel_for_lean(0.0F, accel);
 	gyro_aim_rates(&fresh, slow, accel, k_dt, true, &right, &up);
-	CHECK(fabsf(fresh.rest[0] - 2.0F * (k_dt / GYRO_SETTLE)) < 1e-6F,
-		  "rest follows at one rest-time constant per GYRO_SETTLE (%.6f)", fresh.rest[0]);
+	CHECK(fabsf(fresh.rest[0] - 2.0F * (k_dt / GYRO_SETTLE_UNLEARNED)) < 1e-6F,
+		  "rest follows at one rest-time constant per GYRO_SETTLE_UNLEARNED (%.6f)", fresh.rest[0]);
 }
 
 /* What an Old 3DS reads lying still, measured 2026-12-30 over 900 polls: 3.7
@@ -233,6 +233,26 @@ static void test_wrong_offset_is_put_right(void)
 	run_far(5.0F, 0.0F, 4.0F, 0.5F, false);
 	run_far(GYRO_HELD_SECS * (float)(GYRO_AGREE_CHANGE + 2), 0.0F, 0.0F, 1.0F, false);
 	CHECK(fabsf(g_state.rest[0] - k_far_bias[0]) < 0.5F, "held still in a menu: right again (%.3f)", g_state.rest[0]);
+}
+
+/* A menu left before two whiles have agreed leaves nothing learned: the follow alone must still close in. And a swing that
+ * builds up slowly, each second near the one before, must not agree its way into the offset. */
+static void test_unlearned_and_gradual_swing(void)
+{
+	g_state = GyroAimState();
+	run_far(1.4F, 0.0F, 0.0F, 2.0F, false);
+	g_right = g_up = 0.0F;
+	run_far(30.0F, 0.0F, 0.0F, 2.0F, true);
+	CHECK(fabsf(g_up) < 40.0F, "left the menu before anything was learned, then held (up %.2f)", g_up);
+
+	g_state = GyroAimState();
+	run_far(20.0F, 0.0F, 0.0F, 1.5F, false);
+	for (int i = 1; i <= 8; i++)
+		run_far(0.5F, 0.0F, 0.5F * (float)i, 1.0F, false);
+	run_far(1.0F, 0.0F, 4.0F, 1.0F, false);
+	g_right = g_up = 0.0F;
+	run_far(30.0F, 0.0F, 0.0F, 1.5F, true);
+	CHECK(fabsf(g_up) < 8.0F, "a swing that builds up after a long hold is not learned (up %.2f)", g_up);
 }
 
 /* A long gap ends the while: what the console did meanwhile nobody saw. */
@@ -398,7 +418,7 @@ static void test_dt_clamp(void)
 		GyroAimState slow = {}, long_gap = {};
 		gyro_aim_rates(&slow, drift, upright, k_dt, true, &r1, &u1);
 		gyro_aim_rates(&long_gap, drift, upright, 9.0F, true, &r2, &u2);
-		CHECK(fabsf(long_gap.rest[2]) <= GYRO_STILL * (0.1F / GYRO_SETTLE) + 1e-5F,
+		CHECK(fabsf(long_gap.rest[2]) <= GYRO_STILL * (0.1F / GYRO_SETTLE_UNLEARNED) + 1e-5F,
 			  "a nine second gap cannot jump the rest reading past the clamped dt (%.3f)", long_gap.rest[2]);
 		CHECK(fabsf(slow.rest[2]) < fabsf(long_gap.rest[2]),
 			  "and a normal poll follows less (%.3f vs %.3f)", slow.rest[2], long_gap.rest[2]);
@@ -512,6 +532,7 @@ int main(void)
 	test_slow_aim_is_not_learned();
 	test_menu_closes_during_a_swing();
 	test_wrong_offset_is_put_right();
+	test_unlearned_and_gradual_swing();
 	test_gap_ends_the_while();
 	test_noise_floor();
 	test_signs();
