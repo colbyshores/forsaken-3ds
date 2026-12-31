@@ -28,11 +28,12 @@
  * the screen's own axis ([1]) and how much the D-pad's ([2]).
  *
  * Both answers are RATES, degrees a second, not an accumulated turn: the
- * engine's virtual stick takes "how hard is the stick pushed", so
- * gyro_axis_from_rate turns a rate into the engine's +-100 axis and
- * ReadJoystickInput (input/controls.cpp) applies the axis sensitivity, the
- * axis's own fine curve and framelag on top, exactly as it does for the circle
- * pad. dt only drives the rest learning; a long dt (a suspend, a level load)
+ * engine's look actions take "how hard", so gyro_look_from_rate turns a rate
+ * into a fraction of the ship's full turn rate and ReadJoystickInput
+ * (input/controls.cpp) adds it to the look stick's amount, after the stick's
+ * sensitivity and fine curve. It does not go through the stick's whole-number
+ * +-100 axis: rounding there dropped slow turns, and the fine curve squared
+ * what was left. dt only drives the rest learning; a long dt (a suspend, a level load)
  * is clamped so it can jump neither the rest reading nor the view.
  *
  * Menu suppression belongs to the caller: this header always answers, and
@@ -50,16 +51,13 @@ constexpr int GYRO_SPEED_MIN = 1;
 constexpr int GYRO_SPEED_MAX = 10;
 constexpr int GYRO_DEFAULT_GYRO_SPEED = 5;
 
-/* The console turn rate that reaches the full axis at the default speed 5 —
- * about the fastest comfortable turn of a console held at arm's length. A
- * higher Gyro Speed reaches the full axis with a SMALLER turn, so the full
- * scale is inversely proportional to the speed: speed 10 needs half the turn
- * (75 dps, twice as responsive) and speed 1 needs five times it (750 dps,
- * five times finer). The axis itself is linear in the speed at a fixed rate. */
+/* The console turn rate that reaches the ship's full turn rate at the default
+ * speed 5 -- about the fastest comfortable turn of a console held at arm's
+ * length. A higher Gyro Speed gets there with a SMALLER turn, so the full scale
+ * is inversely proportional to the speed: speed 10 needs half the turn (75 dps,
+ * twice as responsive) and speed 1 needs five times it (750 dps, five times
+ * finer). Below the full scale the answer is proportional to the turn. */
 constexpr float GYRO_FULL_SCALE_DPS = 150.0F;
-
-/* The engine's virtual-stick range (joy_axis_state, input/input.h). */
-constexpr long GYRO_AXIS_LIMIT = 100;
 
 struct GyroAimState {
 	float rest[3] = { 0.0F, 0.0F, 0.0F };	/* starts at 0: the sensor's rest is always near it */
@@ -134,21 +132,13 @@ constexpr int gyro_speed_clamp( int speed )
 	return speed;
 }
 
-/* The turn rate, degrees a second, that reaches the full axis at `speed`.
+/* The turn rate, degrees a second, that reaches the full turn at `speed`.
  * Inversely proportional to the speed: a faster setting needs a smaller turn
- * to reach the full axis (speed 5 = 150 dps, speed 10 = 75 dps, speed 1 =
+ * to reach the full turn (speed 5 = 150 dps, speed 10 = 75 dps, speed 1 =
  * 750 dps), so a higher speed is a faster, more responsive view. */
 inline float gyro_full_scale_dps( int speed )
 {
 	return GYRO_FULL_SCALE_DPS * ( (float)GYRO_DEFAULT_GYRO_SPEED / (float)gyro_speed_clamp( speed ) );
-}
-
-/* An axis value inside the engine's virtual-stick range. */
-constexpr long gyro_axis_clamp( long axis )
-{
-	if ( axis >  GYRO_AXIS_LIMIT ) return  GYRO_AXIS_LIMIT;
-	if ( axis < -GYRO_AXIS_LIMIT ) return -GYRO_AXIS_LIMIT;
-	return axis;
 }
 
 /* The pitch rate as the engine's look-pitch axis counts it. That axis is
@@ -160,11 +150,22 @@ constexpr float gyro_engine_pitch( float pitch_up_dps )
 	return -pitch_up_dps;
 }
 
-/* One poll's rate -> the engine's virtual-stick axis, -100..100. The response
- * here is linear; ReadJoystickInput applies the axis's own fine curve on top.
- * No deadzone: gyro_aim_rates already swallowed the noise, and a second gate
- * here would swallow slow aim with it. */
-inline long gyro_axis_from_rate( float dps, int speed )
+/* One poll's rate -> a fraction of the ship's full turn rate, -1..1. A turn
+ * past the noise floor always answers, however slow. */
+inline float gyro_look_from_rate( float dps, int speed )
 {
-	return gyro_axis_clamp( (long)( dps * ( 100.0F / gyro_full_scale_dps( speed ) ) ) );
+	const float look = dps / gyro_full_scale_dps( speed );
+	if ( look >  1.0F ) return  1.0F;
+	if ( look < -1.0F ) return -1.0F;
+	return look;
+}
+
+/* One axis's amount for DoShipAction: the stick's own response (sensitivity,
+ * then the optional fine curve, which squares it) plus the gyro's share. */
+inline float gyro_plus_stick( float stick, float sensitivity, bool fine, float gyro )
+{
+	float amount = stick * sensitivity;
+	if ( fine )
+		amount *= fabsf( amount );
+	return amount + gyro;
 }

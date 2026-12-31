@@ -95,6 +95,7 @@ bool platform_single_panel_backlight(void);
 void controls_3ds_remap_menu(void);		/* open the button-remap overlay */
 bool controls_3ds_menu_is_open(void);
 void controls_3ds_render_overlay(void);	/* draw the remap overlay (bottom screen) */
+float platform_gyro_look(int axis);		/* the gyro's share of a virtual-stick axis, -1..1; 0 for all but the look axes */
 LookPitchInvert controls_3ds_look_pitch_invert(void);	/* the overlay's Invert Look Pitch choice */
 
 /* The Y button, as a one-shot edge, for the title's update prompt (the line

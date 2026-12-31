@@ -5,6 +5,7 @@
 
 #include "input/input.h"
 #include "input/look_pitch.h"
+#include "input/gyro_aim.h"
 #include "util/platform.h"
 #include "game/oct2.h"
 /* Definitions for input.h externs (were tentative definitions in the header;
@@ -987,7 +988,14 @@ void ReadJoystickInput(SHIPCONTROL *ctrl, int joysticknum)
 
 		amount = (float) joy_axis_state[ joysticknum ][ axis ];
 
-		if ((JoystickInfo[joysticknum].Axis[axis].exists) && amount)
+		/* gyro aiming's share of this axis (3DS only) */
+#ifdef __3DS__
+		const float gyro = ( joysticknum == 0 ) ? platform_gyro_look( axis ) : 0.0F;
+#else
+		constexpr float gyro = 0.0F;
+#endif
+
+		if ((JoystickInfo[joysticknum].Axis[axis].exists) && ( amount || gyro ))
 		{
 			/* the axis were looking at */
 			joyaxis = &JoystickInfo[ joysticknum ].Axis[ axis ];
@@ -999,12 +1007,9 @@ void ReadJoystickInput(SHIPCONTROL *ctrl, int joysticknum)
 			if ( ShipAction == SHIPACTION_Nothing )
 				continue;
 
-			/* amount of movement detected */
-			amount = amount * joyaxis->sensitivity;
-
-			/* if were using fine control */
-			if ( joyaxis->fine )
-				amount *= (float) fabsf( amount );
+			/* amount of movement detected: the stick, squared if we're
+			 * using fine control, plus the gyro */
+			amount = gyro_plus_stick( amount, joyaxis->sensitivity, joyaxis->fine, gyro );
 
 			/* if the axis is inverted; the 3DS look stick's pitch (the
 			 * virtual stick's Y axis, whichever physical stick feeds it)

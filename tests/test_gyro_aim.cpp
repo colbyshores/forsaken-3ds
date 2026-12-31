@@ -6,7 +6,7 @@
  * the noise floor; the accelerometer's gravity projection, so a sideways turn
  * is a yaw about the world vertical however far back the console leans; the
  * measured axis signs; a long gap between two polls; and the Gyro Speed ->
- * engine axis scale the overlay's row drives.
+ * turn rate scale the overlay's row drives.
  *
  * The rates fed here carry the signs measured on consoles (the header's
  * comment): a turn to the right is negative on the out-of-screen axis [1] and
@@ -197,7 +197,7 @@ static VECTOR look_after(float yaw_axis, float pitch_axis)
 	return out;
 }
 
-/* The gyro and the look stick share the engine's axes, so the same intent must
+/* The gyro and the look stick share the engine's look actions, so the same intent must
  * reach them with the same sign, and that sign must turn the view that way. */
 static void test_same_way_as_the_stick(void)
 {
@@ -212,12 +212,12 @@ static void test_same_way_as_the_stick(void)
 	CHECK(look_after(stick_right, 0.0F).x > 0.01F, "the look stick pushed right looks right");
 
 	one(tilt_up, upright, &right, &up);
-	const float pitch = (float)gyro_axis_from_rate(gyro_engine_pitch(up), GYRO_DEFAULT_GYRO_SPEED);
+	const float pitch = 100.0F * gyro_look_from_rate(gyro_engine_pitch(up), GYRO_DEFAULT_GYRO_SPEED);
 	CHECK(pitch * stick_up > 0.0F, "tilting up pushes the axis the way the stick's up does (%.1f)", pitch);
 	CHECK(look_after(0.0F, pitch).y > 0.01F, "tilting the console up looks up (%.3f)", look_after(0.0F, pitch).y);
 
 	one(turn_right, upright, &right, &up);
-	const float yaw = (float)gyro_axis_from_rate(right, GYRO_DEFAULT_GYRO_SPEED);
+	const float yaw = 100.0F * gyro_look_from_rate(right, GYRO_DEFAULT_GYRO_SPEED);
 	CHECK(yaw * stick_right > 0.0F, "turning right pushes the axis the way the stick's right does (%.1f)", yaw);
 	CHECK(look_after(yaw, 0.0F).x > 0.01F, "turning the console right looks right (%.3f)", look_after(yaw, 0.0F).x);
 }
@@ -303,8 +303,8 @@ static void test_no_creep(void)
 		  "eight seconds round and round: as fast at the end as at the start (%.2f of %.2f)", g_right, 472.0F);
 }
 
-/* The overlay's Gyro Speed and the axis it drives. */
-static void test_speed_and_axis(void)
+/* The overlay's Gyro Speed and the turn it asks for. */
+static void test_speed(void)
 {
 	CHECK(GYRO_SPEED_MIN == 1 && GYRO_SPEED_MAX == 10 && GYRO_DEFAULT_GYRO_SPEED == 5,
 		  "the row's range and default are 1..10 default 5");
@@ -317,31 +317,19 @@ static void test_speed_and_axis(void)
 	CHECK(gyro_speed_clamp(11) == GYRO_SPEED_MAX, "11 clamps down to 10");
 	CHECK(gyro_speed_clamp(9999) == GYRO_SPEED_MAX, "a damaged setting clamps down to 10");
 
-	CHECK(gyro_axis_from_rate(0.0F, GYRO_SPEED_MIN) == 0, "no turn, no axis (speed 1)");
-	CHECK(gyro_axis_from_rate(0.0F, GYRO_DEFAULT_GYRO_SPEED) == 0, "no turn, no axis (speed 5)");
-	CHECK(gyro_axis_from_rate(0.0F, GYRO_SPEED_MAX) == 0, "no turn, no axis (speed 10)");
-
-	/* speed 5: a full-scale turn reaches the full axis (within the one unit of
-	 * float slack a multiply and a divide leave) */
 	for (int s = GYRO_SPEED_MIN; s <= GYRO_SPEED_MAX; s++) {
 		const float full = gyro_full_scale_dps(s);
-		const long top = gyro_axis_from_rate(full, s);
-		const long bottom = gyro_axis_from_rate(-full, s);
-		CHECK(top >= 99 && top <= 100, "speed %d: a full-scale turn reaches the axis (%ld)", s, top);
-		CHECK(bottom >= -100 && bottom <= -99, "speed %d: and the other way (%ld)", s, bottom);
-		/* half the turn is half the axis */
-		CHECK(fabsf((float)gyro_axis_from_rate(full * 0.5F, s) - 50.0F) <= 1.0F,
-			  "speed %d: half a turn is half the axis (%ld)", s, gyro_axis_from_rate(full * 0.5F, s));
-		CHECK(fabsf((float)gyro_axis_from_rate(-full * 0.5F, s) + 50.0F) <= 1.0F,
-			  "speed %d: the other half too (%ld)", s, gyro_axis_from_rate(-full * 0.5F, s));
+		CHECK(gyro_look_from_rate(0.0F, s) == 0.0F, "speed %d: no turn, no answer", s);
+		CHECK(fabsf(gyro_look_from_rate(full, s) - 1.0F) < 1e-5F, "speed %d: a full-scale turn is the full turn", s);
+		CHECK(fabsf(gyro_look_from_rate(full * 0.5F, s) - 0.5F) < 1e-5F, "speed %d: half the turn is half", s);
 		/* well past full scale it saturates, exactly and symmetrically */
-		CHECK(gyro_axis_from_rate(4.0F * full, s) == 100, "speed %d: saturates at +100", s);
-		CHECK(gyro_axis_from_rate(-4.0F * full, s) == -100, "speed %d: and at -100", s);
+		CHECK(gyro_look_from_rate(4.0F * full, s) == 1.0F, "speed %d: saturates at +1", s);
+		CHECK(gyro_look_from_rate(-4.0F * full, s) == -1.0F, "speed %d: and at -1", s);
 	}
 
 	/* The full-scale rate is inversely proportional to the speed: 150 dps is
-	 * the full axis at 5, HALF of it (75) at 10, and FIVE times it (750) at 1,
-	 * so a higher speed reaches the full axis with a smaller turn (is faster). */
+	 * the full turn at 5, HALF of it (75) at 10, and FIVE times it (750) at 1,
+	 * so a higher speed reaches the full turn with a smaller turn (is faster). */
 	CHECK(fabsf(gyro_full_scale_dps(GYRO_DEFAULT_GYRO_SPEED) - GYRO_FULL_SCALE_DPS) < 1e-4F,
 		  "speed 5 is the full scale as documented (%.1f)", gyro_full_scale_dps(GYRO_DEFAULT_GYRO_SPEED));
 	CHECK(fabsf(gyro_full_scale_dps(GYRO_SPEED_MAX) - GYRO_FULL_SCALE_DPS * 0.5F) < 1e-4F,
@@ -352,37 +340,39 @@ static void test_speed_and_axis(void)
 	CHECK(gyro_full_scale_dps(0) == gyro_full_scale_dps(GYRO_SPEED_MIN), "speed 0 asks for speed 1");
 	CHECK(gyro_full_scale_dps(50) == gyro_full_scale_dps(GYRO_SPEED_MAX), "speed 50 asks for speed 10");
 
-	/* At one fixed moderate rate the axis is proportional to the speed: twice
-	 * the speed is twice the axis, a fifth of the speed is a fifth of the axis.
-	 * 30 dps is well inside every speed's range (nothing saturates) and lands on
-	 * exact whole units (4 / 20 / 40), so the (long) truncation cannot move it;
-	 * one unit of slack is allowed anyway for float rounding. */
-	{
-		const long a1  = gyro_axis_from_rate(30.0F, GYRO_SPEED_MIN);
-		const long a5  = gyro_axis_from_rate(30.0F, GYRO_DEFAULT_GYRO_SPEED);
-		const long a10 = gyro_axis_from_rate(30.0F, GYRO_SPEED_MAX);
-		CHECK(a5 == 20, "30 dps at speed 5 is a fifth of the full axis (%ld)", a5);
-		CHECK((a10 - 2 * a5) <= 1 && (2 * a5 - a10) <= 1,
-			  "twice the speed is twice the axis (30 dps: %ld vs 2*%ld)", a10, a5);
-		CHECK((5 * a1 - a5) <= 1 && (a5 - 5 * a1) <= 1,
-			  "a fifth of the speed is a fifth of the axis (30 dps: 5*%ld vs %ld)", a1, a5);
-	}
-
-	/* symmetric, in range and never slower at a higher speed */
+	/* symmetric, and at one rate proportional to the speed: twice the speed is
+	 * twice the answer (30 dps saturates nowhere) */
 	for (int s = GYRO_SPEED_MIN; s <= GYRO_SPEED_MAX; s++) {
-		for (int dps = 0; dps <= 240; dps += 7) {
-			const long pos = gyro_axis_from_rate((float)dps, s);
-			const long neg = gyro_axis_from_rate(-(float)dps, s);
-			CHECK(pos == -neg, "axis is symmetric (speed %d, %d dps: %ld / %ld)", s, dps, pos, neg);
-			CHECK(pos >= 0 && pos <= 100, "axis stays inside the stick range (speed %d, %d dps: %ld)", s, dps, pos);
+		const float look = gyro_look_from_rate(30.0F, s);
+		CHECK(look == -gyro_look_from_rate(-30.0F, s), "speed %d: symmetric", s);
+		CHECK(fabsf(look - 0.04F * (float)s) < 1e-5F, "speed %d: 30 dps answers %.3f", s, look);
+	}
+}
+
+/* A slow turn must reach the ship: no rounding to whole axis units, and the
+ * stick's fine curve (on by default, sensitivity 0.02) must not square it away. */
+static void test_slow_turns_reach_the_ship(void)
+{
+	const float upright[3] = { 0.0F, 0.0F, -512.0F };
+
+	for (int s = GYRO_SPEED_MIN; s <= GYRO_SPEED_MAX; s++) {
+		float last = 0.0F;
+		for (float dps = GYRO_NOISE + 0.25F; dps < 20.0F; dps += 0.25F) {
+			const float rate[3] = { 0.0F, 0.0F, -dps };
+			float right, up;
+			one(rate, upright, &right, &up);
+			const float amount = gyro_plus_stick(0.0F, 0.02F, true, gyro_look_from_rate(right, s));
+			CHECK(amount > last, "speed %d: %.2f dps turns, and more than a slower turn (%.5f)", s, dps, amount);
+			CHECK(fabsf(amount - (dps - GYRO_NOISE) / gyro_full_scale_dps(s)) < 1e-5F,
+				  "speed %d: %.2f dps is its own share of the full turn (%.5f)", s, dps, amount);
+			last = amount;
 		}
 	}
-	/* a higher speed is never less responsive: at a fixed rate its axis is
-	 * greater than or equal to a lower speed's (the axis grows with the speed) */
-	for (int dps = 1; dps <= 240; dps += 11)
-		for (int s = GYRO_SPEED_MIN; s < GYRO_SPEED_MAX; s++)
-			CHECK(gyro_axis_from_rate((float)dps, s) <= gyro_axis_from_rate((float)dps, s + 1),
-				  "a faster speed never turns less (%d dps, speed %d)", dps, s);
+
+	/* and the stick's own response is what it was: linear, or squared if fine */
+	CHECK(fabsf(gyro_plus_stick(50.0F, 0.02F, false, 0.0F) - 1.0F) < 1e-6F, "a plain stick is linear");
+	CHECK(fabsf(gyro_plus_stick(-25.0F, 0.02F, true, 0.0F) + 0.25F) < 1e-6F, "a fine stick is squared, sign kept");
+	CHECK(fabsf(gyro_plus_stick(-25.0F, 0.02F, true, 0.1F) + 0.15F) < 1e-6F, "the gyro adds to the finished stick");
 }
 
 int main(void)
@@ -395,7 +385,8 @@ int main(void)
 	test_gravity_projection();
 	test_dt_clamp();
 	test_no_creep();
-	test_speed_and_axis();
+	test_speed();
+	test_slow_turns_reach_the_ship();
 	if (failures) {
 		printf("test_gyro_aim: %d failure(s)\n", failures);
 		return 1;
